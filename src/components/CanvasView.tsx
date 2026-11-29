@@ -9,7 +9,8 @@ import { layerPhoto, withPhoto } from '../editor/photoFill.ts'
 import { HideStroke, type HideBrush, type HideMode } from '../editor/hide.ts'
 import { onGapFilled } from '../editor/gapFill.ts'
 import { startMove, type MoveSession } from '../editor/move.ts'
-import { renderScene, type LayerOverride } from '../editor/render.ts'
+import { facingRect, renderScene, type FacingPage, type LayerOverride } from '../editor/render.ts'
+import { allPages, facingPage } from '../editor/pages.ts'
 import { sampleColor } from '../editor/sample.ts'
 import { layoutFrames } from '../editor/pageLayout.ts'
 import { gridLines, gridPositions, gridStep } from '../editor/grid.ts'
@@ -101,6 +102,13 @@ export interface ShapeDrawing {
   onPick: (layerId: string) => void
 }
 
+// The page beside the open one when pages show side by side, like an open book.
+function facingOf(doc: EditorDocument): (FacingPage & { index: number }) | null {
+  const facing = facingPage(doc)
+  if (!facing) return null
+  return { ...facing, page: allPages(doc)[facing.index] }
+}
+
 export interface CanvasViewProps {
   // Squared paper over the page; things line up with its lines while moved.
   grid?: boolean
@@ -162,6 +170,8 @@ export interface CanvasViewProps {
   fade: { brush: HideBrush; mode: HideMode; onStroke: (layerId: string, hide: LayerHide, mode: HideMode) => void } | null
   // While "Move photo" is on, dragging on the selected shape slides the photo inside it.
   photoMove: { onMove: (layerId: string, x: number, y: number) => void } | null
+  // Goes to work on another page: the one beside this page when pages show side by side.
+  onGoToPage?: (index: number) => void
   textTool: TextTool | null
   // Text being typed right now.
   textEditing: TextEditing | null
@@ -875,7 +885,7 @@ export function CanvasView(props: CanvasViewProps) {
     const dpr = window.devicePixelRatio || 1
     sizeCanvas(canvas, p.width, p.height, dpr)
     const ctx = canvas.getContext('2d')
-    if (ctx) renderScene(ctx, { width: p.width, height: p.height, dpr }, p.doc, p.viewport, sceneOverride())
+    if (ctx) renderScene(ctx, { width: p.width, height: p.height, dpr }, p.doc, p.viewport, sceneOverride(), facingOf(p.doc))
   }
 
   function drawSelection(ctx: CanvasRenderingContext2D, p: CanvasViewProps) {
@@ -1756,6 +1766,16 @@ export function CanvasView(props: CanvasViewProps) {
     if (props.textEditing) {
       props.textEditing.onDone()
       return
+    }
+    // A press on the page beside this one, in a book, goes to work on it.
+    const facing = facingOf(doc)
+    if (facing && props.onGoToPage) {
+      const at = localPoint(event.clientX, event.clientY)
+      const rect = facingRect(doc, viewport, facing)
+      if (at.x >= rect.x && at.x <= rect.x + rect.width && at.y >= rect.y && at.y <= rect.y + rect.height) {
+        props.onGoToPage(facing.index)
+        return
+      }
     }
 
     if (tool === 'zoom') {

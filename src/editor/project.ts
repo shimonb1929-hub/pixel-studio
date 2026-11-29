@@ -16,7 +16,7 @@ import { tidyGroups } from './layers.ts'
 import { allPages, pageIndex } from './pages.ts'
 import { hasLayout } from './pageLayout.ts'
 import { hasGuides, MAX_GUIDES } from './guides.ts'
-import type { DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableLines, TextFlow, TextSpan, TextStyle, TextWrap } from './types.ts'
+import type { DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap } from './types.ts'
 import type { Gradient, GradientStop } from './gradient.ts'
 import { PATTERN_KINDS, type Pattern, type PatternKind } from './pattern.ts'
 import { paintPage } from './gradient.ts'
@@ -174,6 +174,8 @@ export interface ProjectManifest {
   page?: number
   layout?: PageLayout
   guides?: Guides
+  // Facing pages shown side by side.
+  spreads?: boolean
   // The design's own colors and text styles. Older files don't have them.
   colors?: string[]
   textStyles?: SavedTextStyle[]
@@ -486,7 +488,7 @@ function readFlow(value: unknown): TextFlow {
 
 function readTextStyle(value: unknown): TextStyle {
   if (!isRecord(value)) damaged()
-  const { font, size, weight, italic, color, align, direction, letterSpacing, lineHeight, paragraphSpace, dropCap, gradient, list, bend, underline, strike } = value
+  const { font, size, weight, italic, color, align, direction, letterSpacing, lineHeight, paragraphSpace, dropCap, gradient, list, bend, underline, strike, smallCaps, tabLeader, hyphenate } = value
   if (typeof font !== 'string' || font.length === 0 || font.length > 100) damaged()
   if (!isBetween(size, 0.1, 100000) || !isBetween(weight, 1, 1000) || typeof italic !== 'boolean') damaged()
   if (!TEXT_ALIGNS.includes(align as TextAlign) || !TEXT_DIRECTIONS.includes(direction as TextDirection)) damaged()
@@ -496,6 +498,8 @@ function readTextStyle(value: unknown): TextStyle {
   if (paragraphSpace !== undefined && !isBetween(paragraphSpace, 0, 10)) damaged()
   if (dropCap !== undefined && !isBetween(dropCap, 0, 10)) damaged()
   if ((underline !== undefined && typeof underline !== 'boolean') || (strike !== undefined && typeof strike !== 'boolean')) damaged()
+  if ((smallCaps !== undefined && typeof smallCaps !== 'boolean') || (hyphenate !== undefined && typeof hyphenate !== 'boolean')) damaged()
+  if (tabLeader !== undefined && tabLeader !== null && tabLeader !== 'dots' && tabLeader !== 'line') damaged()
   return {
     font,
     size,
@@ -513,6 +517,9 @@ function readTextStyle(value: unknown): TextStyle {
     ...(bend ? { bend: bend as number } : {}),
     ...(underline ? { underline: true } : {}),
     ...(strike ? { strike: true } : {}),
+    ...(smallCaps ? { smallCaps: true } : {}),
+    ...(tabLeader ? { tabLeader: tabLeader as TabLeader } : {}),
+    ...(hyphenate ? { hyphenate: true } : {}),
   }
 }
 
@@ -563,9 +570,9 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
   if (!Array.isArray(value) || value.length > MAX_TEXT_LENGTH) damaged()
   const spans = value.map((span): TextSpan => {
     if (!isRecord(span) || !Number.isInteger(span.start) || !Number.isInteger(span.end) || !isRecord(span.style)) damaged()
-    const { font, weight, italic, color, underline, strike, raise } = span.style
+    const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps } = span.style
     const style: SpanStyle = {}
-    for (const [key, flag] of [['underline', underline], ['strike', strike]] as const) {
+    for (const [key, flag] of [['underline', underline], ['strike', strike], ['smallCaps', smallCaps]] as const) {
       if (flag === undefined) continue
       if (typeof flag !== 'boolean') damaged()
       style[key] = flag
@@ -587,6 +594,10 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
       style.italic = italic
     }
     if (color !== undefined) style.color = readColor(color)
+    if (letterSpacing !== undefined) {
+      if (!isBetween(letterSpacing, -1, 5)) damaged()
+      style.letterSpacing = letterSpacing
+    }
     return { start: span.start as number, end: span.end as number, style }
   })
   return tidySpans(spans, base, length)
@@ -728,6 +739,7 @@ export function validateManifest(value: unknown): ProjectManifest {
     ...(pages ? { pages, page } : {}),
     ...(value.layout === undefined ? {} : { layout: readLayout(value.layout) }),
     ...(value.guides === undefined ? {} : { guides: readGuides(value.guides) }),
+    ...(value.spreads === true ? { spreads: true } : {}),
     ...(value.colors === undefined ? {} : { colors: readColors(value.colors) }),
     ...(value.textStyles === undefined ? {} : { textStyles: readTextStyles(value.textStyles) }),
     ...(value.fonts === undefined ? {} : { fonts: readFonts(value.fonts) }),
@@ -882,6 +894,7 @@ export async function encodeProject(doc: EditorDocument): Promise<Blob> {
     ...(several ? { pages: described, page: pageIndex(doc) } : {}),
     ...(hasLayout(doc.layout) ? { layout: doc.layout } : {}),
     ...(hasGuides(doc.guides) ? { guides: doc.guides } : {}),
+    ...(doc.spreads ? { spreads: true } : {}),
     ...(doc.colors?.length ? { colors: doc.colors } : {}),
     ...(doc.textStyles?.length ? { textStyles: doc.textStyles } : {}),
     ...(fonts.length ? { fonts: fonts.map(({ data, ...font }) => ({ ...font, bytes: data.size })) } : {}),
@@ -1002,6 +1015,7 @@ export async function decodeProject(file: Blob, id = createDesignId()): Promise<
     ...(pages.length > 1 ? { pages, pageIndex: index } : {}),
     ...(manifest.layout ? { layout: manifest.layout } : {}),
     ...(hasGuides(manifest.guides) ? { guides: manifest.guides } : {}),
+    ...(manifest.spreads ? { spreads: true } : {}),
     ...(manifest.colors ? { colors: manifest.colors } : {}),
     ...(manifest.textStyles ? { textStyles: manifest.textStyles } : {}),
   }

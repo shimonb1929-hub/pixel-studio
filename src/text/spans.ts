@@ -4,7 +4,9 @@ import type { SpanStyle, TextSpan, TextStyle } from '../editor/types.ts'
 // only the letters that differ and how. They're worked on letter by letter (texts are short), and
 // always kept tidy: in order, never overlapping, never empty, and saying only what really differs.
 
-const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'raise'] as const
+// Letter spacing on a few letters is the space after each of them: on one letter, it's the room
+// between it and the next (pro: Kerning).
+export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'raise', 'letterSpacing', 'smallCaps'] as const
 
 // Raised and lowered letters are this much of the text's size.
 export const RAISE_SIZE = 0.62
@@ -24,7 +26,8 @@ function differences(style: SpanStyle, base: TextStyle): SpanStyle {
   for (const key of KEYS) {
     const value = style[key]
     if (value === undefined) continue
-    const same = key === 'color' ? String(value).toLowerCase() === base.color.toLowerCase() : (value || false) === (base[key] || false)
+    const same =
+      key === 'color' ? String(value).toLowerCase() === base.color.toLowerCase() : key === 'letterSpacing' ? Math.abs(Number(value) - base.letterSpacing) < 1e-6 : (value || false) === (base[key] || false)
     if (!same) (kept as Record<string, unknown>)[key] = value
   }
   return kept

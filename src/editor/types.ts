@@ -191,12 +191,22 @@ export interface TextStyle {
   // Small letters raised above the line (m², 1st) or lowered below it (H₂O). Only words picked
   // inside a text get it. Missing means on the line.
   raise?: TextRaise | null
+  // Small letters drawn as small capitals (pro: Small Caps). Missing means ordinary letters.
+  smallCaps?: boolean
+  // What fills the gap a Tab makes (pro: Tab Leader): dots or a line, like between a dish and its
+  // price on a menu. The words after the last Tab on a line go to the far edge. Missing: an empty gap.
+  tabLeader?: TabLeader | null
+  // Long English words may break at the end of a line with a hyphen (pro: Hyphenation), for text
+  // wrapped in a box. Missing means words never break.
+  hyphenate?: boolean
 }
+
+export type TabLeader = 'dots' | 'line'
 
 export type TextRaise = 'up' | 'down'
 
 // How some letters look different from the rest of their text: only what differs is kept.
-export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | 'color' | 'underline' | 'strike' | 'raise'>>
+export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | 'color' | 'underline' | 'strike' | 'raise' | 'letterSpacing' | 'smallCaps'>>
 
 // Letters from `start` up to `end` that look different. Spans never overlap and are in order.
 export interface TextSpan {
@@ -327,6 +337,9 @@ export interface EditorDocument {
   // Guide lines pulled out of the rulers: across lines at each `y`, up-and-down lines at each `x`,
   // in design pixels. Things line up with them. Shared by every page; never printed.
   guides?: Guides
+  // Facing pages shown side by side, like an open book (pro: Spreads, Facing Pages). Missing: one
+  // page at a time.
+  spreads?: boolean
   // The design's own colors, kept to use again anywhere in it. Shared by every page.
   colors?: string[]
   // The design's own text styles ("Title", "Details"): texts that use one change with it.

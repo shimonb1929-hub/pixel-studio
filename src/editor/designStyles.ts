@@ -168,7 +168,7 @@ function lookOf(style: TextStyle): TextStyle {
 // What applying a style changes on a text.
 export function lookPatch(look: TextStyle): Partial<TextStyle> {
   const { direction: _, bend: __, ...rest } = look
-  return { ...rest, gradient: look.gradient ?? null }
+  return { ...rest, gradient: look.gradient ?? null, smallCaps: !!look.smallCaps, tabLeader: look.tabLeader ?? null, hyphenate: !!look.hyphenate }
 }
 
 function sameGradientLook(a: Gradient | null | undefined, b: Gradient | null | undefined): boolean {
@@ -188,6 +188,9 @@ export function matchesStyle(style: TextStyle, look: TextStyle): boolean {
     Math.abs(style.lineHeight - look.lineHeight) < 1e-6 &&
     Math.abs((style.paragraphSpace ?? 0) - (look.paragraphSpace ?? 0)) < 1e-6 &&
     (style.dropCap ?? 0) === (look.dropCap ?? 0) &&
+    !!style.smallCaps === !!look.smallCaps &&
+    (style.tabLeader ?? null) === (look.tabLeader ?? null) &&
+    !!style.hyphenate === !!look.hyphenate &&
     sameGradientLook(style.gradient, look.gradient)
   )
 }

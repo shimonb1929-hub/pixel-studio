@@ -4,8 +4,8 @@ import { mapPath } from '../editor/path.ts'
 import { boxPoint, type TransformBox } from '../editor/transform.ts'
 import type { EditorDocument, Point, TextLayer, TextStyle } from '../editor/types.ts'
 import { cssFont, fontReady, fontStack, fontsVersion, loadFont } from './fonts.ts'
-import { indexAt, layoutText, type DropCap, listStartAt, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
-import { raiseShift, styledPieces, tidySpans } from './spans.ts'
+import { indexAt, layoutText, type DropCap, type TabGap, listStartAt, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
+import { raiseShift, styleAt, styledPieces, tidySpans } from './spans.ts'
 import { avoidSlots } from './avoid.ts'
 import { curvedIndexAt, curvedText, isCurved, type CurvedText } from './textCurve.ts'
 import { t } from '../i18n/i18n.ts'
@@ -283,6 +283,12 @@ export function drawText(ctx: CanvasRenderingContext2D, layer: TextLayer): void 
     // Each piece reads one way; they're placed left to right in the order they appear.
     let x = line.x
     for (const run of line.runs) {
+      // A Tab draws only what fills its gap.
+      if (run.tab) {
+        drawTabLeader(ctx, run.tab, x, line.baseline, style)
+        x += run.width
+        continue
+      }
       ctx.direction = run.rtl ? 'rtl' : 'ltr'
       // Inside a piece, each look is drawn on its own; right to left, the first one is on the right.
       const looks = styledPieces(layer.spans, style, run.start, run.end)
@@ -290,6 +296,7 @@ export function drawText(ctx: CanvasRenderingContext2D, layer: TextLayer): void 
         const piece = layer.text.slice(look.start, look.end)
         if (look.style !== style) {
           ctx.font = cssFont(look.style)
+          ctx.letterSpacing = `${look.style.letterSpacing * style.size}px`
           // Words with a color of their own show it; the others keep the text's photo or gradient.
           ctx.fillStyle = look.style.color !== style.color ? look.style.color : fill
         }
@@ -310,12 +317,36 @@ export function drawText(ctx: CanvasRenderingContext2D, layer: TextLayer): void 
         }
         if (look.style !== style) {
           ctx.font = cssFont(style)
+          ctx.letterSpacing = `${style.letterSpacing * style.size}px`
           ctx.fillStyle = fill
         }
       }
     }
+    // A word broken at the line's end gets its hyphen, in the look of the letter before it.
+    if (line.hyphen) {
+      const look = styleAt(layer.spans, style, line.end - 1)
+      ctx.save()
+      ctx.direction = 'ltr'
+      ctx.font = cssFont(look)
+      if (look.color !== style.color) ctx.fillStyle = look.color
+      ctx.fillText('-', x, line.baseline + raiseShift(look, style.size))
+      ctx.restore()
+    }
   }
   ctx.restore()
+}
+
+// The dots or line that fill a Tab's gap, starting `x` from the text's left.
+export function drawTabLeader(ctx: CanvasRenderingContext2D, tab: TabGap, x: number, baseline: number, style: TextStyle): void {
+  if (tab.leader === 'line') {
+    const thickness = Math.max(1, style.size * 0.05)
+    if (tab.to > tab.from) ctx.fillRect(x + tab.from, baseline - thickness, tab.to - tab.from, thickness)
+  } else if (tab.dots) {
+    ctx.save()
+    ctx.direction = 'ltr'
+    ctx.fillText(tab.dots, x + tab.from, baseline)
+    ctx.restore()
+  }
 }
 
 // Where the lines under and through letters go (their middles) and how thick they are.
@@ -378,6 +409,10 @@ export function placeText(layer: TextLayer): { matrix: DOMMatrix; lines: PlacedL
     const glyphs: PlacedGlyph[] = []
     let x = line.x
     for (const run of line.runs) {
+      if (run.tab) {
+        x += run.width
+        continue
+      }
       ctx.direction = run.rtl ? 'rtl' : 'ltr'
       // Word by word on a line with even edges, exactly as drawText draws it.
       for (const word of justifiedWords(layer.text.slice(run.start, run.end), run.rtl, line.wordSpacing)) {

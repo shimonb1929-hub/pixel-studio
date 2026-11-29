@@ -1,4 +1,5 @@
 import { FONTS, type FontInfo } from './fontCatalog.ts'
+import { onHyphenationReady } from './hyphenate.ts'
 
 // The fonts that come with Pixel Studio: found by id, loaded only when used, and drawn with a
 // Hebrew font standing in for any letters a font doesn't have, so nothing ever shows as boxes.
@@ -66,6 +67,7 @@ export interface FontChoice {
   weight: number
   italic: boolean
   size: number
+  smallCaps?: boolean
 }
 
 // The font list: the chosen font, then stand-ins for letters it doesn't have.
@@ -81,7 +83,7 @@ export function fontStackIds(id: string): string[] {
 
 // A CSS font for canvas and the typing box.
 export function cssFont(choice: FontChoice): string {
-  return `${choice.italic ? 'italic ' : ''}${choice.weight} ${choice.size}px ${fontStack(choice.font)}`
+  return `${choice.italic ? 'italic ' : ''}${choice.smallCaps ? 'small-caps ' : ''}${choice.weight} ${choice.size}px ${fontStack(choice.font)}`
 }
 
 // The weight a font can show that's nearest the one asked for.
@@ -116,6 +118,9 @@ function fontsChanged() {
   version++
   for (const listener of listeners) listener()
 }
+
+// Once the patterns for breaking long words arrive, texts that break words are laid out again.
+onHyphenationReady(fontsChanged)
 
 export function onFontsLoaded(listener: () => void): () => void {
   listeners.add(listener)
