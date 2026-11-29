@@ -1,4 +1,5 @@
 import { BendEditor } from './BendEditor.tsx'
+import { ReshapeTools } from './ReshapeTools.tsx'
 import type { Warp } from '../editor/warp.ts'
 import { ArrowRight, Blend, CircleHelp, Grid2x2, Focus, ImagePlus, Move, PenTool, Square, X } from 'lucide-react'
 import { cssGradient, type Gradient } from '../editor/gradient.ts'
@@ -71,6 +72,11 @@ interface ShapePanelProps {
   onGradientStop: (index: number) => void
   // Shows the shape's points with the Pen, so they can be moved one by one.
   onEditPoints?: () => void
+  // Cutting and joining: join line ends, turn an outline into a shape, grow or shrink.
+  join?: 'join' | 'close' | null
+  onJoin?: () => void
+  onLineIntoShape?: () => void
+  onGrow?: (amount: number, key: string) => void
   // Only for a shape already on the design.
   onChoosePhoto?: () => void
   photo: ShapePhotoControls | null
@@ -263,6 +269,10 @@ export function ShapePanel(props: ShapePanelProps) {
           <PenTool size={15} />
           {t('Edit points')}
         </Button>
+      )}
+
+      {props.editing && (
+        <ReshapeTools join={props.join ?? null} onJoin={() => props.onJoin?.()} onLineIntoShape={props.onLineIntoShape} onGrow={props.onGrow} side={props.side ?? 100} />
       )}
 
       {props.editing && !line && (

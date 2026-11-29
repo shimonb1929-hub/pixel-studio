@@ -78,6 +78,11 @@ export const PRO_NAMES: Record<string, string> = {
   'Join into one layer': 'Merge Layers, Merge Down',
   // Shapes and drawing
   'Make one shape': 'Pathfinder, Shape Builder',
+  Scissors: 'Scissors tool, Knife tool',
+  'Join ends': 'Join (paths)',
+  'Close the line': 'Close path, Join',
+  'Line into shape': 'Outline Stroke, Expand',
+  'Grow or shrink': 'Offset Path',
   Join: 'Unite',
   'Cut out': 'Minus Front',
   Overlap: 'Intersect',

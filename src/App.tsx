@@ -111,6 +111,7 @@ import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type
 import { FadePanel } from './components/FadeOptions.tsx'
 import { fitPathToBox, geometryToPath, type ShapePath } from './editor/path.ts'
 import { combinable, combineAreas, combinedShape, type CombineMode } from './editor/combine.ts'
+import { cutDesign, eraseOnShape, growShape, joinable, joinEnds, outlineToShape, type CutResult } from './editor/cutActions.ts'
 import { gradientFrom, type Gradient } from './editor/gradient.ts'
 import { onGapFilled, type GapFill } from './editor/gapFill.ts'
 import { healRegion } from './editor/healRegion.ts'
@@ -841,6 +842,39 @@ export default function App() {
       return { ...doc, layers: kept, activeLayerId: shape.id, selection: null }
     })
     pickOne(shape.id)
+  }
+
+  // Cutting, joining and reshaping shapes (cutActions.ts): each one step to undo.
+  function applyCut(label: string, make: (d: EditorDocument) => CutResult, mergeKey?: string) {
+    const d = current()
+    if (!d) return
+    const result = make(d)
+    if ('problem' in result) return problem(result.problem)
+    editor.change(label, () => result.doc, mergeKey ? { mergeKey } : undefined)
+    // Several pieces stay picked together, which only Arrange does, so they can be moved or joined.
+    if (result.picked.length > 1) {
+      setTool('move')
+      pickMany(result.picked)
+    } else pickOne(result.picked[0] ?? '')
+  }
+  const cutShapes = (from: Point, to: Point, click: boolean, reach: number) => applyCut(click ? t('Cut line') : t('Cut shape'), (d) => cutDesign(d, from, to, click, reach))
+  const eraseShapePart = (layerId: string, line: Point[], radius: number) => applyCut(t('Erase'), (d) => eraseOnShape(d, layerId, line, radius))
+  const joinLineEnds = (ids: string[]) => applyCut(ids.length > 1 ? t('Join ends') : t('Close the line'), (d) => joinEnds(d, ids))
+  const lineIntoShape = (layerId: string) => applyCut(t('Line into shape'), (d) => outlineToShape(d, layerId))
+  // Growing starts again from the shape as it was when the slider was first moved.
+  const growFrom = useRef<{ key: string; layer: ShapeLayer } | null>(null)
+  function growOrShrink(layerId: string, amount: number, key: string) {
+    const d = current()
+    const layer = d?.layers.find((l) => l.id === layerId)
+    if (!d || layer?.kind !== 'shape') return
+    if (growFrom.current?.key !== key) growFrom.current = { key, layer }
+    const original = growFrom.current.layer
+    const from = { ...d, layers: d.layers.map((l) => (l.id === layerId ? original : l)) }
+    if (amount === 0) {
+      editor.change(t('Grow or shrink'), () => from, { mergeKey: key })
+      return
+    }
+    applyCut(t('Grow or shrink'), () => growShape(from, layerId, amount), key)
   }
 
   // Turns any shape into a pen shape with the same look, so its points can be changed one by one.
@@ -4050,6 +4084,8 @@ export default function App() {
                 onHeal={healArea}
                 onNewDrawing={newDrawingForStroke}
                 onStrokeCancelled={() => editor.cancelDrawing()}
+                onCut={cutShapes}
+                onEraseShape={eraseShapePart}
                 onStrokeActiveChange={(activeStroke) => (strokeActiveRef.current = activeStroke)}
                 onPickColor={handlePickColor}
                 onMove={handleMove}
@@ -4310,6 +4346,10 @@ export default function App() {
                     }}
                     onEditPoints={editingShape && pickedShapes < 2 && !editingShape.geometry.parts && !(tool === 'pen' && editingShape.geometry.type === 'path' && !isWarped(editingShape.geometry)) ? () => editPoints(editingShape.id) : undefined}
                     onChoosePhoto={editingShape && pickedShapes < 2 ? () => pickFile({ into: editingShape.id }) : undefined}
+                    join={doc && joinable(doc, targets()) ? (targets().length > 1 ? 'join' : 'close') : null}
+                    onJoin={() => joinLineEnds(targets())}
+                    onLineIntoShape={editingShape && pickedShapes < 2 && editingShape.outline && editingShape.outline.width > 0 ? () => lineIntoShape(editingShape.id) : undefined}
+                    onGrow={editingShape && pickedShapes < 2 && canFill(editingShape.geometry) ? (amount, key) => growOrShrink(editingShape.id, amount, key) : undefined}
                     photo={photoControls(editingShape)}
                   />
                 )}

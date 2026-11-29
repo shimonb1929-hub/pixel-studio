@@ -39,7 +39,7 @@ function flatten(path: ShapePath): Ring {
 type Pair = [number, number]
 
 // One shape's area: its outlines, filled where an odd number of them go around (so holes stay holes).
-function area(layer: ShapeLayer): MultiPolygon {
+export function shapeArea(layer: ShapeLayer): MultiPolygon {
   const [first, ...rest] = rings(layer).map((ring): Polygon => [ring])
   return rest.length ? polygonClipping.xor(first, ...rest) : [first]
 }
@@ -50,7 +50,7 @@ const TIDY_TOLERANCE = 0.05
 // Leaves out points that lie on a straight line from the last point kept to the next one, so a
 // straight side is two points while a curve keeps every point that bends it (a curve's points are
 // close together, so each is nearly in line with its neighbors; the last kept point stays put).
-function tidy(ring: Ring): Point[] {
+export function tidyRing(ring: Ring): Point[] {
   const points = ring.map(([x, y]) => ({ x, y }))
   const first = points[0]
   const last = points[points.length - 1]
@@ -73,7 +73,7 @@ export function combinable(layer: ShapeLayer): boolean {
 // The outlines of the combined shape, in the design. Shapes come bottom first. Empty when nothing
 // is left (shapes that don't overlap have no overlap).
 export function combineAreas(shapes: ShapeLayer[], mode: CombineMode): Point[][] {
-  const [bottom, ...others] = shapes.map(area)
+  const [bottom, ...others] = shapes.map(shapeArea)
   if (!bottom) return []
   const result =
     others.length === 0
@@ -85,7 +85,7 @@ export function combineAreas(shapes: ShapeLayer[], mode: CombineMode): Point[][]
           : mode === 'overlap'
             ? polygonClipping.intersection(bottom, ...others)
             : polygonClipping.xor(bottom, ...others)
-  return result.flatMap((polygon) => polygon.map(tidy)).filter((ring) => ring.length >= 3)
+  return result.flatMap((polygon) => polygon.map(tidyRing)).filter((ring) => ring.length >= 3)
 }
 
 // A shape made from outlines in the design: its box fits them all, and it looks like `look` (the

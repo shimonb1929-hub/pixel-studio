@@ -162,6 +162,22 @@ export const GOALS: Goal[] = [
     keywords: ['unite', 'merge', 'subtract', 'intersect', 'exclude', 'boolean'],
   },
   {
+    id: 'cut-shape',
+    goal: msg('Cut a shape or a line into pieces'),
+    how: msg('Choose Scissors. Click a line to cut it there (a circle opens into an arc), or drag a line across a shape to cut it in two. To rub out part of a shape, pick it and use the Eraser.'),
+    tool: 'cut',
+    pro: 'Scissors tool, Knife tool, Eraser on vectors',
+    keywords: ['cut', 'scissors', 'knife', 'split', 'slice', 'divide', 'half', 'arc', 'open path', 'erase shape'],
+  },
+  {
+    id: 'join-lines',
+    goal: msg('Join two lines, or turn a line into a shape'),
+    how: msg('With Arrange, pick one or two lines and press Join ends (or Close the line) in the Shape panel. Line into shape turns an outline into a shape of its own; Grow or shrink makes a shape bigger or thinner all round.'),
+    tool: 'move',
+    pro: 'Join, Outline Stroke, Offset Path',
+    keywords: ['join', 'connect', 'close path', 'outline stroke', 'expand', 'offset', 'grow', 'shrink', 'thicker', 'thinner'],
+  },
+  {
     id: 'copies',
     goal: msg('Make many copies in a row, a grid or around a circle'),
     how: msg('Pick the thing with Arrange and press Copies in the bar at the top. Choose Row, Column, Grid, Circle or Mirror, see them on your design, then press Apply.'),
