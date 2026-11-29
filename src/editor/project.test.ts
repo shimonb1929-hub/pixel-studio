@@ -365,6 +365,26 @@ describe('effects in projects', () => {
     expect(read.layers[0].blend).toBe('multiply')
   })
 
+  it('keeps effects inside the object', () => {
+    const effects = {
+      shadow: null,
+      glow: null,
+      outline: null,
+      innerShadow: { color: '#000000', opacity: 0.5, blur: 12, distance: 4, angle: 90 },
+      raised: { color: '#ffffff', size: 8, strength: 0.7, angle: 225, inward: true },
+      colorOver: { color: '#ffb703', to: '#ff4f9a', angle: 45, opacity: 0.8 },
+    }
+    const read = validateManifest(manifest({ activeLayer: 0, layers: [shape({ effects })] }))
+    expect(read.layers[0].effects).toEqual(effects)
+    expect(() => validateManifest(manifest({ activeLayer: 0, layers: [shape({ effects: { ...effects, raised: { ...effects.raised, strength: 5 } } })] }))).toThrow(ProjectError)
+  })
+
+  it('keeps creative looks', () => {
+    const adjust = { ...NO_ADJUSTMENTS, twoColor: 1, twoColors: ['#000000', '#ffffff'] as [string, string], motion: 0.4, motionAngle: 30, focusStrip: 0.5, focusAt: 0.3 }
+    expect(validateManifest(manifest({ layers: [pixels({ adjust })], activeLayer: 0 })).layers[0].adjust).toEqual(adjust)
+    expect(() => validateManifest(manifest({ layers: [pixels({ adjust: { ...adjust, focusAt: 2 } })], activeLayer: 0 }))).toThrow(ProjectError)
+  })
+
   it('refuses made-up effects and blend modes', () => {
     expect(() => validateManifest(manifest({ activeLayer: 0, layers: [shape({ blend: 'sparkle' as never })] }))).toThrow(ProjectError)
     expect(() => validateManifest(manifest({ activeLayer: 0, layers: [shape({ effects: { shadow: null, glow: { color: 'red', opacity: 1, size: 3 }, outline: null } })] }))).toThrow(ProjectError)
