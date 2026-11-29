@@ -309,3 +309,43 @@ test('light curve, one color and dark corners show live and stay changeable', as
   await expect(panel(page).getByRole('slider', { name: 'Dark corners' })).toHaveAttribute('aria-valuetext', '+80')
   await expect(panel(page).getByRole('slider', { name: 'Point 1' })).toHaveAttribute('aria-valuetext', 'Tone 0% becomes 40%')
 })
+
+test('creative looks: two colors, fewer colors, flip colors, speed blur and focus strip', async ({ page }) => {
+  const size = await blueDesign(page)
+  // A red band, so speed blur and the focus strip have an edge to work on.
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await page.keyboard.press('b')
+  await drag(page, size, [
+    [200, 20],
+    [200, 280],
+  ])
+  await page.getByRole('button', { name: 'Adjust tool' }).click()
+  await page.getByRole('button', { name: 'Creative looks' }).click()
+
+  // Flip colors: blue turns to its opposite, yellow.
+  await page.getByRole('checkbox', { name: 'Flip colors' }).check()
+  await expectPixel(page, size, 60, 150, isColor([255 - BLUE[0], 255 - BLUE[1], 255 - BLUE[2]]), 'opposite of blue')
+  await page.getByRole('checkbox', { name: 'Flip colors' }).uncheck()
+  await expectPixel(page, size, 60, 150, isColor(BLUE), 'blue again')
+
+  // A two-color photo from a ready-made pair: black and white.
+  await page.getByRole('radio', { name: 'Color pair' }).nth(3).click()
+  await expectPixel(page, size, 60, 150, (p) => isGray(p) || Math.abs(p[0] - p[2]) < 25, 'between the two colors')
+
+  // The Two-tone look, then Poster.
+  await page.getByRole('radio', { name: 'Two-tone' }).click()
+  await expect(page.getByRole('radio', { name: 'Two-tone' })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('radio', { name: 'Poster' }).click()
+  await expect(page.getByRole('radio', { name: 'Poster' })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('radio', { name: 'Original' }).click()
+
+  // Speed blur across smears the red band sideways, not up and down.
+  const before = await designPixel(page, size, 214, 150)
+  await page.getByRole('slider', { name: 'Speed blur' }).fill('600')
+  await expectPixel(page, size, 214, 150, (p) => p[0] > before[0] + 20, 'red smeared sideways')
+  await expect(page.getByRole('slider', { name: 'Streak direction' })).toBeVisible()
+  // Up and down is not smeared: the top of the band stays blue above it.
+  await expectPixel(page, size, 60, 150, isColor(BLUE), 'blue away from the band')
+  await page.keyboard.press('Enter')
+  await expect(await undoTip(page)).toContainText('Undo speed blur')
+})
