@@ -49,6 +49,7 @@ import { MAX_DESIGN_COLORS, MAX_TEXT_STYLES } from './designStyles.ts'
 // picture after the layer's other pictures.
 // Version 19 added pattern fills for shapes (a fill of kind 'pattern'). Version 20 added linked
 // copies (linked), bent shapes (geometry.warp) and the contents list (contents).
+// Any layer can also have a web link (link); older versions just leave it out.
 // Older files still open.
 
 export const PROJECT_VERSION = 20
@@ -75,6 +76,7 @@ interface ProjectLayerBase {
   everyPage?: string
   linked?: string
   textWrap?: TextWrap
+  link?: string
   // The hidden parts' picture comes after the layer's other pictures.
   hide?: { rect: LayerHide['rect']; width: number; height: number; bytes: number }
 }
@@ -622,6 +624,10 @@ function readLayer(layer: unknown): ProjectLayer {
     if (typeof layer.linked !== 'string' || !layer.linked || layer.linked.length > 100) damaged()
     base.linked = layer.linked
   }
+  if (layer.link !== undefined) {
+    if (typeof layer.link !== 'string' || layer.link.length > 2000) damaged()
+    if (layer.link) base.link = layer.link
+  }
   if (layer.hide !== undefined && layer.hide !== null) base.hide = readHide(layer.hide)
   if (layer.textWrap !== undefined && layer.textWrap !== null) {
     const wrap = layer.textWrap
@@ -817,6 +823,7 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
     blend: layer.blend && layer.blend !== 'normal' ? layer.blend : undefined,
     ...(layer.everyPage ? { everyPage: layer.everyPage } : {}),
     ...(layer.linked ? { linked: layer.linked } : {}),
+    ...(layer.link ? { link: layer.link } : {}),
     ...(layer.hide ? { hide: { rect: layer.hide.rect, width: layer.hide.canvas.width, height: layer.hide.canvas.height, bytes: sizes[sizes.length - 1] } } : {}),
     ...(layer.textWrap && layer.kind !== 'text' ? { textWrap: layer.textWrap } : {}),
   }
@@ -914,8 +921,9 @@ async function decodeLayer(info: ProjectLayer, pngs: Blob[]): Promise<Layer> {
 
 async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer> {
   const { name, visible, opacity, locked, adjust } = info
-  const extras: Pick<Layer, 'effects' | 'blend' | 'everyPage' | 'linked' | 'textWrap'> = {}
+  const extras: Pick<Layer, 'effects' | 'blend' | 'everyPage' | 'linked' | 'textWrap' | 'link'> = {}
   if (info.everyPage) extras.everyPage = info.everyPage
+  if (info.link) extras.link = info.link
   if (info.linked) extras.linked = info.linked
   if (info.textWrap && info.kind !== 'text') extras.textWrap = info.textWrap
   if (info.effects) extras.effects = info.effects

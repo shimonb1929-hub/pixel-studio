@@ -21,6 +21,12 @@ import { NewDocumentDialog, type NewDocumentOptions } from './components/NewDocu
 import { RenameDialog } from './components/RenameDialog.tsx'
 import { ResizeDialog } from './components/ResizeDialog.tsx'
 import { SizesDialog } from './components/SizesDialog.tsx'
+import { FromListDialog } from './components/FromListDialog.tsx'
+import { LinkDialog } from './components/LinkDialog.tsx'
+import { BatchDialog } from './components/BatchDialog.tsx'
+import { cutOutForBatch, runBatch } from './editor/batchRun.ts'
+import { designFromList, readList, type ListChoices } from './editor/fromList.ts'
+import type { BatchRecipe } from './editor/batch.ts'
 import { makeOtherSizes } from './editor/otherSizes.ts'
 import { PageLayoutDialog } from './components/PageLayoutDialog.tsx'
 import { defaultGap, hasLayout } from './editor/pageLayout.ts'
@@ -173,7 +179,7 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
@@ -230,10 +236,10 @@ const HEAL_MIN_MARGIN = 48
 const MAGIC_PREPARE_DELAY_MS = 600
 const HEAL_MAX_MARGIN = 400
 
-// Phone photos (HEIC) don't always count as pictures on Windows, so they're named too.
-const PICTURE_FILES = 'image/*,.heic,.heif'
+// Phone photos (HEIC) and Photoshop files don't always count as pictures, so they're named too.
+const PICTURE_FILES = 'image/*,.heic,.heif,.psd'
 // Opening a design also takes PDFs (each page becomes a page of the design).
-const OPEN_FILES = `${PICTURE_FILES},.pdf,application/pdf`
+const OPEN_FILES = `${PICTURE_FILES},.pdf,application/pdf,.psd,.psb`
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
@@ -1993,8 +1999,9 @@ export default function App() {
   // A picture becomes a new design; a project file comes back with all its layers.
   async function openFile(file: File) {
     try {
-      const { doc: next, skipped } = await openDesignFileWithNote(file)
+      const { doc: next, skipped, note } = await openDesignFileWithNote(file)
       await leaveDesign(() => showDocument(next))
+      if (note) inform(note)
       if (skipped > 0) inform(t('Only the first {count} pages were opened; {skipped} more were left out.', { count: MAX_PDF_PAGES, skipped }))
     } catch (e) {
       problem(errorMessage(e))
@@ -2139,13 +2146,46 @@ export default function App() {
     }
   }
 
-  async function download({ format, quality, fileName, pdf }: ExportOptions) {
+  async function download({ format, quality, fileName, pdf, extras }: ExportOptions) {
     const d = current()
     if (!d) return
     try {
-      downloadBlob(await exportDocument(d, format, quality / 100, pdf), fileName)
+      downloadBlob(await exportDocument(d, format, quality / 100, pdf, extras), fileName)
       editor.markSaved()
       setDialog(null)
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  // Make one for each: a new design with a page for every line of the list.
+  function makeFromList(list: { text: string; csv: boolean }, choices: ListChoices) {
+    const d = current()
+    if (!d) return
+    setDialog(null)
+    try {
+      const next = designFromList(d, readList(list.text, list.csv), choices, t('{name} for each', { name: d.name }))
+      const count = next.pages?.length ?? 1
+      void leaveDesign(() => {
+        setTool('move')
+        showDocument(next)
+        inform(t('Made {count} designs, one on each page. Download them as one PDF to print, or as pictures with Every page.', { count }))
+      })
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  // Change many photos at once: each one changed in turn, then all of them downloaded in one zip.
+  async function changeManyPhotos(files: File[], recipe: BatchRecipe) {
+    setDialog(null)
+    try {
+      const result = await runBatch(files, recipe, (done) =>
+        setNotice({ message: t('Changing the photos: {done} of {count} done…', { done, count: files.length }), tone: 'info' }),
+      )
+      if (result.done > 0) downloadBlob(result.zip, `${t('Changed photos')}.zip`)
+      if (result.failed.length) problem(t('{done} photos were changed. These couldn’t be opened: {names}', { done: result.done, names: result.failed.join(', ') }))
+      else inform(t('All {count} photos were changed. They are in one zip file, usually in your Downloads folder.', { count: result.done }))
     } catch (e) {
       problem(errorMessage(e))
     }
@@ -2879,6 +2919,24 @@ export default function App() {
       setExportFormat('svg')
       setDialog('export')
     },
+    downloadAs: (format) => {
+      settle()
+      if (!current()) return
+      setExportFormat(format)
+      setDialog('export')
+    },
+    makeFromList: () => {
+      settle()
+      if (current()) setDialog('fromList')
+    },
+    changeManyPhotos: () => {
+      settle()
+      setDialog('batch')
+    },
+    addLink: () => {
+      const d = current()
+      if (d && activeLayer(d)) setDialog('link')
+    },
     renameDesign: () => {
       if (current()) setDialog('rename')
     },
@@ -3342,7 +3400,7 @@ export default function App() {
         actionsById(['cut', 'copy', 'paste', 'layer-duplicate', 'layer-delete']),
         actionsById(['layer-front', 'layer-up', 'layer-down', 'layer-back']),
         [...fitting(['keep-together', 'take-apart']), ...actionsById(['layer-join'])],
-        [...actionsById(['effects']), ...fitting(['remove-background', 'select-shape'])],
+        [...actionsById(['effects', 'add-link']), ...fitting(['remove-background', 'select-shape'])],
       ]
     : [actionsById(['paste', 'select-all']), actionsById(['color-page', 'add-photo', 'add-table']), actionsById(['fit'])]
 
@@ -4498,6 +4556,29 @@ export default function App() {
               return next
             })
           }}
+        />
+      )}
+      {dialog === 'link' && activeNow && (
+        <LinkDialog
+          link={activeNow.link}
+          onClose={() => setDialog(null)}
+          onDone={(link) => {
+            setDialog(null)
+            const id = activeNow.id
+            editor.change(link ? t('Add a link') : t('Take the link off'), (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id ? (link ? { ...l, link } : { ...l, link: undefined }) : l)) }))
+            inform(link ? t('Linked. It opens when clicked in the downloaded PDF.') : t('The link is off.'))
+          }}
+        />
+      )}
+      {dialog === 'fromList' && doc && <FromListDialog doc={doc} pickedId={doc.activeLayerId} onMake={makeFromList} onClose={() => setDialog(null)} />}
+      {dialog === 'batch' && (
+        <BatchDialog
+          lookFrom={activeNow?.kind === 'raster' ? activeNow : null}
+          designShape={doc ? doc.width / doc.height : 1}
+          decode={imageFileToCanvas}
+          cutOut={cutOutForBatch}
+          onStart={(files, recipe) => void changeManyPhotos(files, recipe)}
+          onClose={() => setDialog(null)}
         />
       )}
       {dialog === 'sizes' && doc && (
