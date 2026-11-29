@@ -36,6 +36,16 @@ export const SLIDER_KEYS = [
   // Positive darkens the corners, negative lightens them.
   'vignette',
   'grain',
+  // Creative looks, all 0 to 1. A photo in two colors only (pro: Gradient Map, Duotone).
+  'twoColor',
+  // Fewer, flat colors, like a poster (pro: Posterize).
+  'posterize',
+  // Light becomes dark and colors turn to their opposites, like a film negative (pro: Invert).
+  'invert',
+  // A streaky blur in one direction, as if moving fast (pro: Motion Blur).
+  'motion',
+  // Sharp in a strip and blurred above and below, so it looks like a tiny model (pro: Tilt-Shift).
+  'focusStrip',
 ] as const
 
 export type AdjustmentKey = (typeof SLIDER_KEYS)[number]
@@ -67,6 +77,18 @@ export type Adjustments = Record<AdjustmentKey, number> & {
   colors?: ColorChanges
   // Only the curves that aren't a straight line are listed.
   curve?: ToneCurves
+  // The dark and light colors of a two-color photo, when they aren't the usual ones.
+  twoColors?: [string, string]
+  // Which way speed blur streaks, in degrees (0 is across), when it isn't across.
+  motionAngle?: number
+  // Where the sharp strip is, from the top (0) to the bottom (1) of the photo, when not the middle.
+  focusAt?: number
+}
+
+export const DEFAULT_TWO_COLORS: [string, string] = ['#14213d', '#fca311']
+
+export function twoColorsOf(a: Adjustments): [string, string] {
+  return a.twoColors ?? DEFAULT_TWO_COLORS
 }
 
 export const NO_ADJUSTMENTS: Adjustments = Object.fromEntries(SLIDER_KEYS.map((key) => [key, 0])) as unknown as Adjustments
@@ -90,6 +112,11 @@ export const ADJUSTMENT_NAMES: Record<AdjustmentKey, string> = live({
   dehaze: msg('Clear haze'),
   vignette: msg('Dark corners'),
   grain: msg('Film grain'),
+  twoColor: msg('Two-color photo'),
+  posterize: msg('Fewer colors'),
+  invert: msg('Flip colors'),
+  motion: msg('Speed blur'),
+  focusStrip: msg('Focus strip'),
 })
 
 // Sliders that go both ways start in the middle; blur, sharpen and both grains start at the left.
@@ -99,7 +126,15 @@ export const TWO_WAY: Record<AdjustmentKey, boolean> = {
   sharpen: false,
   denoise: false,
   grain: false,
+  twoColor: false,
+  posterize: false,
+  invert: false,
+  motion: false,
+  focusStrip: false,
 }
+
+// Sliders that only go one way: 0 changes nothing.
+export const ONE_WAY_KEYS: AdjustmentKey[] = SLIDER_KEYS.filter((key) => !TWO_WAY[key])
 
 export interface Look {
   id: string
@@ -151,9 +186,27 @@ export const LOOKS: Look[] = live([
     brightness: 0.14,
     contrast: -0.18,
   }),
+  look('two-tone', msg('Two-tone'), msg('Only two colors: deep blue in the dark parts and gold in the light parts. Choose your own two colors after.'), ['duotone', 'two tone', 'gradient map', 'two colors', 'poster'], {
+    twoColor: 1,
+  }),
+  look('poster', msg('Poster'), msg('A few flat, bold colors, like a printed poster or a comic.'), ['posterize', 'poster', 'pop art', 'flat colors', 'comic', 'cartoon'], {
+    posterize: 0.75,
+    saturation: 0.3,
+    contrast: 0.1,
+  }),
+  look('tiny-world', msg('Tiny world'), msg('Sharp in the middle and blurred above and below, so a big place looks like a tiny model.'), ['tilt shift', 'tilt-shift', 'miniature', 'tiny', 'model', 'toy'], {
+    focusStrip: 0.6,
+    saturation: 0.3,
+    contrast: 0.1,
+  }),
 ])
 
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6
+
+// The settings that only matter while their slider is on, with their usual values.
+function extrasOf(a: Adjustments): { twoColors: [string, string]; motionAngle: number; focusAt: number } {
+  return { twoColors: twoColorsOf(a), motionAngle: a.motionAngle ?? 0, focusAt: a.focusAt ?? 0.5 }
+}
 
 export function isStraightCurve(points: CurvePoint[] | undefined): boolean {
   return !points || points.every(([x, y]) => same(x, y))
@@ -166,8 +219,12 @@ function isNoColorChange(change: ColorChange | undefined): boolean {
 // The same settings without color families that don't change or curves that are straight, so
 // settings that look the same are the same.
 export function tidyAdjustments(a: Adjustments): Adjustments {
-  const { colors, curve, ...sliders } = a
+  const { colors, curve, twoColors, motionAngle, focusAt, ...sliders } = a
   const out: Adjustments = { ...sliders }
+  // Settings for a slider that's off, or that are the usual ones, are left out.
+  if (a.twoColor !== 0 && twoColors && (twoColors[0] !== DEFAULT_TWO_COLORS[0] || twoColors[1] !== DEFAULT_TWO_COLORS[1])) out.twoColors = [twoColors[0], twoColors[1]]
+  if (a.motion !== 0 && motionAngle !== undefined && !same(motionAngle, 0)) out.motionAngle = motionAngle
+  if (a.focusStrip !== 0 && focusAt !== undefined && !same(focusAt, 0.5)) out.focusAt = focusAt
   const changedColors = COLOR_RANGES.filter((range) => !isNoColorChange(colors?.[range]))
   if (changedColors.length) out.colors = Object.fromEntries(changedColors.map((range) => [range, colors![range]]))
   const bentCurves = CURVE_CHANNELS.filter((channel) => !isStraightCurve(curve?.[channel]))
@@ -190,6 +247,11 @@ function sameCurve(a: CurvePoint[] | undefined, b: CurvePoint[] | undefined): bo
 
 export function sameAdjustments(a: Adjustments, b: Adjustments): boolean {
   if (!SLIDER_KEYS.every((key) => same(a[key], b[key]))) return false
+  const x = extrasOf(a)
+  const y = extrasOf(b)
+  if (a.twoColor !== 0 && (x.twoColors[0] !== y.twoColors[0] || x.twoColors[1] !== y.twoColors[1])) return false
+  if (a.motion !== 0 && !same(x.motionAngle, y.motionAngle)) return false
+  if (a.focusStrip !== 0 && !same(x.focusAt, y.focusAt)) return false
   const zero = { hue: 0, strength: 0, light: 0 }
   for (const range of COLOR_RANGES) {
     const x = a.colors?.[range] ?? zero
@@ -293,6 +355,15 @@ export function describeAdjustment(key: AdjustmentKey, value: number): string {
       [t('Corners a little lighter.'), t('Light corners.'), t('Very light, white corners.')],
     ],
     grain: () => [t('No grain.'), [t('A little grain, like film.'), t('Grainy, like old film.'), t('Very grainy.')], []],
+    twoColor: () => [t('Its own colors.'), [t('A hint of the two colors.'), t('Mostly the two colors.'), amount >= 0.995 ? t('Only the two colors.') : t('Almost only the two colors.')], []],
+    posterize: () => [
+      t('All its colors.'),
+      [t('A few fewer shades, hardly seen.'), t('Fewer, flatter colors.'), t('Very few, bold flat colors, like a poster.')],
+      [],
+    ],
+    invert: () => [t('Colors as they are.'), [t('A little washed toward the opposite colors.'), t('Gray, halfway to the opposite colors.'), t('Opposite colors, like a film negative.')], []],
+    motion: () => [t('No streaks.'), [t('A little streaky.'), t('Streaks, as if moving fast.'), t('Long streaks, as if racing past.')], []],
+    focusStrip: () => [t('Sharp all over.'), [t('A little soft above and below.'), t('Blurred above and below the strip.'), t('Very blurred above and below: it looks tiny.')], []],
   }
   const [nothing, more, less] = words[key]()
   if (tier === 0) return nothing
@@ -310,10 +381,28 @@ export function sharpenSigma(size: number): number {
   return Math.max(0.6, size / 1600)
 }
 
+// How long the streaks of speed blur are, in the same units as `size`.
+export function motionLength(motion: number, size: number): number {
+  return Math.pow(Math.max(0, motion), 1.3) * 0.2 * size
+}
+
+// How blurred the parts outside the focus strip are.
+export function focusStripSigma(focusStrip: number, size: number): number {
+  return Math.pow(Math.max(0, focusStrip), 1.3) * 0.03 * size
+}
+
 // How far a change can reach past the pixels it starts from, in the same units as `size`.
 export function adjustmentReach(a: Adjustments, size: number): number {
   const blur = blurSigma(a.blur, size)
-  return Math.ceil(3 * (blur >= 0.3 ? blur : 0) + (a.sharpen > 0 ? 3 * sharpenSigma(size) : 0))
+  const strip = focusStripSigma(a.focusStrip, size)
+  return Math.ceil(
+    3 * (blur >= 0.3 ? blur : 0) + (a.sharpen > 0 ? 3 * sharpenSigma(size) : 0) + motionLength(a.motion, size) / 2 + (strip >= 0.3 ? 3 * strip : 0),
+  )
+}
+
+// Whether speed blur or the focus strip have anything to do.
+export function changesBlurLooks(a: Adjustments): boolean {
+  return a.motion > 0 || a.focusStrip > 0
 }
 
 // The light of dark parts, bright parts and clear details depends on how light a pixel's
@@ -347,9 +436,14 @@ export function changesColors(a: Adjustments): boolean {
   )
 }
 
+// Whether two-color photo, fewer colors or flip colors have anything to do.
+export function changesCreativeColors(a: Adjustments): boolean {
+  return a.twoColor > 0 || a.posterize > 0 || a.invert > 0
+}
+
 // Whether anything is left to do after blur and sharpen.
 export function changesAfterDetail(a: Adjustments): boolean {
-  return changesColors(a) || changesLocalLight(a) || a.vignette !== 0 || a.grain !== 0
+  return changesColors(a) || changesLocalLight(a) || changesCreativeColors(a) || a.vignette !== 0 || a.grain !== 0
 }
 
 // One lookup table for brightness and contrast, the same for red, green and blue.
@@ -762,11 +856,55 @@ export function finishPixels(data: Uint8ClampedArray, width: number, height: num
   }
 }
 
-// Everything after blur and sharpen, in place: the light of dark and bright parts, colors, then
-// corners and grain. `size` is the design's longer side in these pixels.
+function hexChannels(hex: string): [number, number, number] {
+  const value = parseInt(hex.slice(1, 7), 16)
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
+}
+
+// Two-color photo, fewer colors and flip colors, changing `data` (RGBA) in place. They come after
+// the other colors, so light and contrast still shape a two-color photo or a poster.
+export function creativeColors(data: Uint8ClampedArray, a: Adjustments): void {
+  if (!changesCreativeColors(a)) return
+  const mix = clamp01(a.twoColor)
+  const [dark, light] = twoColorsOf(a).map(hexChannels)
+  // Fewer colors: 16 shades of each of red, green and blue a little way in, down to 2 at the end.
+  const levels = a.posterize > 0 ? Math.max(2, Math.round(16 - 14 * clamp01(a.posterize))) : 0
+  const flip = clamp01(a.invert)
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue
+    let r = data[i]
+    let g = data[i + 1]
+    let b = data[i + 2]
+    if (mix > 0) {
+      // Each spot's lightness picks its place between the dark and the light color.
+      const k = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+      r += (dark[0] + (light[0] - dark[0]) * k - r) * mix
+      g += (dark[1] + (light[1] - dark[1]) * k - g) * mix
+      b += (dark[2] + (light[2] - dark[2]) * k - b) * mix
+    }
+    if (levels) {
+      const step = 255 / (levels - 1)
+      r = Math.round(r / step) * step
+      g = Math.round(g / step) * step
+      b = Math.round(b / step) * step
+    }
+    if (flip > 0) {
+      r += (255 - 2 * r) * flip
+      g += (255 - 2 * g) * flip
+      b += (255 - 2 * b) * flip
+    }
+    data[i] = r
+    data[i + 1] = g
+    data[i + 2] = b
+  }
+}
+
+// Everything after blur and sharpen, in place: the light of dark and bright parts, colors, creative
+// colors, then corners and grain. `size` is the design's longer side in these pixels.
 export function adjustToneAndColor(data: Uint8ClampedArray, width: number, height: number, a: Adjustments, size: number, place?: PixelPlace): void {
   adjustLocalLight(data, width, height, a, size)
   if (changesColors(a)) adjustColors(data, a)
+  creativeColors(data, a)
   finishPixels(data, width, height, a, place ?? { x: 0, y: 0, scale: 1, frame: { x: 0, y: 0, width, height }, size: Math.max(width, height) })
 }
 
@@ -877,6 +1015,98 @@ export function blurPixels(data: Uint8ClampedArray, width: number, height: numbe
   }
 }
 
+// One premultiplied value of `src` at a spot between pixels, for each of red, green, blue and alpha.
+// Past the edges, the edge pixel repeats.
+function sampleInto(src: Float32Array, width: number, height: number, x: number, y: number, out: Float32Array): void {
+  const fx = x < 0 ? 0 : x > width - 1 ? width - 1 : x
+  const fy = y < 0 ? 0 : y > height - 1 ? height - 1 : y
+  const x0 = Math.floor(fx)
+  const y0 = Math.floor(fy)
+  const x1 = x0 + 1 < width ? x0 + 1 : x0
+  const y1 = y0 + 1 < height ? y0 + 1 : y0
+  const tx = fx - x0
+  const ty = fy - y0
+  const a = (y0 * width + x0) * 4
+  const b = (y0 * width + x1) * 4
+  const c = (y1 * width + x0) * 4
+  const d = (y1 * width + x1) * 4
+  for (let k = 0; k < 4; k++) {
+    const top = src[a + k] + (src[b + k] - src[a + k]) * tx
+    const bottom = src[c + k] + (src[d + k] - src[c + k]) * tx
+    out[k] = top + (bottom - top) * ty
+  }
+}
+
+// Speed blur: each pixel becomes the average of a line `length` pixels long through it, at `angle`
+// degrees. Done as a few passes that each average two copies, the gap between them doubling each
+// time, which is quick however long the streaks are.
+export function motionBlurPixels(data: Uint8ClampedArray, width: number, height: number, length: number, angle: number): void {
+  if (length < 1) return
+  let src: Float32Array = premultiplied(data)
+  let dst: Float32Array = new Float32Array(src.length)
+  const passes = Math.max(1, Math.ceil(Math.log2(length)))
+  const spacing = length / Math.pow(2, passes)
+  const ux = Math.cos((angle * Math.PI) / 180)
+  const uy = Math.sin((angle * Math.PI) / 180)
+  const one = new Float32Array(4)
+  const two = new Float32Array(4)
+  for (let pass = 0; pass < passes; pass++) {
+    const half = (spacing * Math.pow(2, pass)) / 2
+    const ox = ux * half
+    const oy = uy * half
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        sampleInto(src, width, height, x - ox, y - oy, one)
+        sampleInto(src, width, height, x + ox, y + oy, two)
+        const o = (y * width + x) * 4
+        dst[o] = (one[0] + two[0]) / 2
+        dst[o + 1] = (one[1] + two[1]) / 2
+        dst[o + 2] = (one[2] + two[2]) / 2
+        dst[o + 3] = (one[3] + two[3]) / 2
+      }
+    }
+    ;[src, dst] = [dst, src]
+  }
+  for (let i = 0; i < data.length; i += 4) {
+    const alpha = src[i + 3]
+    const k = alpha > 0.01 ? 255 / alpha : 0
+    data[i] = src[i] * k
+    data[i + 1] = src[i + 1] * k
+    data[i + 2] = src[i + 2] * k
+    data[i + 3] = alpha
+  }
+}
+
+// The focus strip: a blurred copy shows above and below the sharp strip, fading in smoothly.
+export function focusStripPixels(data: Uint8ClampedArray, width: number, height: number, sigma: number, at: number, place: PixelPlace): void {
+  if (sigma < 0.3) return
+  const soft = data.slice()
+  blurPixels(soft, width, height, sigma)
+  const { frame, scale } = place
+  const frameHeight = Math.max(1e-6, frame.height)
+  for (let y = 0; y < height; y++) {
+    const along = (place.y + (y + 0.5) / scale - frame.y) / frameHeight
+    // Sharp within about a tenth of the photo's height from the strip, fully blurred past a third.
+    const w = smoothstep(0.1, 0.34, Math.abs(along - at))
+    if (w <= 0) continue
+    for (let x = 0; x < width; x++) {
+      const o = (y * width + x) * 4
+      data[o] += (soft[o] - data[o]) * w
+      data[o + 1] += (soft[o + 1] - data[o + 1]) * w
+      data[o + 2] += (soft[o + 2] - data[o + 2]) * w
+      data[o + 3] += (soft[o + 3] - data[o + 3]) * w
+    }
+  }
+}
+
+// Speed blur and the focus strip, in place. `size` is the design's longer side in these pixels.
+export function blurLooks(data: Uint8ClampedArray, width: number, height: number, a: Adjustments, size: number, place?: PixelPlace): void {
+  if (!changesBlurLooks(a)) return
+  const where = place ?? { x: 0, y: 0, scale: 1, frame: { x: 0, y: 0, width, height }, size: Math.max(width, height) }
+  if (a.motion > 0) motionBlurPixels(data, width, height, motionLength(a.motion, size), a.motionAngle ?? 0)
+  if (a.focusStrip > 0) focusStripPixels(data, width, height, focusStripSigma(a.focusStrip, size), a.focusAt ?? 0.5, where)
+}
+
 // How strongly Sharpen pushes edges apart.
 export function sharpenAmount(a: Adjustments): number {
   return a.sharpen * 1.6
@@ -900,6 +1130,7 @@ export function sharpenWith(data: Uint8ClampedArray, soft: Uint8ClampedArray, am
 export function adjustPixels(data: Uint8ClampedArray, width: number, height: number, a: Adjustments, size: number, place?: PixelPlace): void {
   const sigma = blurSigma(a.blur, size)
   if (sigma >= 0.3) blurPixels(data, width, height, sigma)
+  blurLooks(data, width, height, a, size, place)
   if (a.denoise > 0) denoisePixels(data, width, height, a.denoise, size)
   if (a.dehaze !== 0) dehazePixels(data, width, height, a.dehaze, size)
   if (a.sharpen > 0) {

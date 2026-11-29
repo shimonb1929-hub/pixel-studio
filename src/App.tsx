@@ -57,7 +57,7 @@ import { EffectsPanel } from './components/EffectsPanel.tsx'
 import { PhotoColors, ReadableNote, SmartPreviewBar } from './components/SmartHelpers.tsx'
 import { useSmartDesign } from './hooks/useSmartDesign.ts'
 import { drawLayer, effectThumbnails, flattenDocument, mergeLayers } from './editor/compose.ts'
-import { blendInfo, EFFECT_LOOKS, effectUnit, effectsLabel, hasEffects, type BlendMode, type EffectKind, type LayerEffects } from './editor/effects.ts'
+import { blendInfo, EFFECT_COLOR_NAMES, EFFECT_LOOKS, effectColorOf, effectUnit, effectsLabel, hasEffects, withEffectColor, type BlendMode, type EffectColorKind, type LayerEffects } from './editor/effects.ts'
 import { adjustmentLabel, autoColor, autoLight, isNeutral, LOOKS, NO_ADJUSTMENTS, sameAdjustments, tidyAdjustments, type Adjustments } from './editor/adjust.ts'
 import { adjustArea, lookThumbnails, paintAdjusted, pixelsToMeasure, previewParts } from './editor/adjustSession.ts'
 import { DEFAULT_PPI, documentPpi } from './editor/units.ts'
@@ -552,7 +552,7 @@ export default function App() {
   // Which color of a gradient fill the Color panel colors.
   const [gradientStop, setGradientStop] = useState(0)
   // Which effect's color the Color panel colors, while one is picked in the Effects panel.
-  const [effectColor, setEffectColor] = useState<{ layerId: string; kind: EffectKind } | null>(null)
+  const [effectColor, setEffectColor] = useState<{ layerId: string; kind: EffectColorKind } | null>(null)
   // The Effects panel starts folded, so the Layers panel stays in view until effects are wanted.
   const [effectsOpen, setEffectsOpen] = useState(false)
   // While on, dragging on the selected shape slides the photo inside it.
@@ -1208,7 +1208,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [effectsLayer, effectsOpen, editor.revision, doc?.background, unit],
   )
-  const effectTarget = effectsLayer && effectColor?.layerId === effectsLayer.id && effectsLayer.effects?.[effectColor.kind] ? effectColor.kind : null
+  const effectTarget = effectsLayer && effectColor?.layerId === effectsLayer.id && effectColorOf(effectsLayer.effects, effectColor.kind) ? effectColor.kind : null
 
   function changeEffects(effects: LayerEffects, label: string, slider?: string) {
     const layer = effectsLayer
@@ -1225,10 +1225,9 @@ export default function App() {
   function colorEffect(hex: string) {
     const layer = effectsLayer
     const kind = effectTarget
-    const effect = kind && layer?.effects?.[kind]
-    if (!layer || !kind || !effect) return
+    if (!layer || !kind || !layer.effects || !effectColorOf(layer.effects, kind)) return
     rememberColor(hex)
-    changeEffects({ ...layer.effects!, [kind]: { ...effect, color: hex } }, kind === 'shadow' ? t('Shadow color') : kind === 'glow' ? t('Glow color') : t('Outline color'), `${kind}-color`)
+    changeEffects(withEffectColor(layer.effects, kind, hex), EFFECT_COLOR_NAMES[kind], `${kind}-color`)
   }
 
   // Text: typed right on the design. The Text panel changes the text being typed, or the text
@@ -3864,7 +3863,7 @@ export default function App() {
     : shapeShown ? [t('Shape'), Shapes]
     : tool === 'fade' ? [t('Fade'), Eclipse]
     : [t('Color'), Palette]
-  const effectColorShown = effectTarget ? (effectsLayer?.effects?.[effectTarget]?.color ?? null) : null
+  const effectColorShown = effectTarget ? effectColorOf(effectsLayer?.effects, effectTarget) : null
   // With several things picked, the Shape and Text panels change all the shapes or texts among them.
   const pickedShapes = picked && doc ? doc.layers.filter((l) => picked.includes(l.id) && l.kind === 'shape').length : 0
   // Capitals or small letters for the picked texts (pro: Change Case).
