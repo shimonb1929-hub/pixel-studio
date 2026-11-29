@@ -243,6 +243,8 @@ test('a link on a shape', async ({ page }) => {
   await expect(dialog).toContainText('Opens https://example.com/shop')
   await dialog.getByRole('button', { name: 'Add the link' }).click()
   await expect(page.getByText('Linked. It opens when clicked in the downloaded PDF.')).toBeVisible()
+  const svg = await download(page, 'Sharp at any size', false)
+  expect(svg.bytes.toString('utf8')).toContain('<a href="https://example.com/shop" target="_blank">')
   await runAction(page, 'Link to a website')
   await expect(dialog.getByLabel('Web address or email')).toHaveValue('example.com/shop')
   await dialog.getByRole('button', { name: 'Take the link off' }).click()

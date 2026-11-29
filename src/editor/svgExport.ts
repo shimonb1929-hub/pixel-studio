@@ -397,7 +397,9 @@ export async function exportSvg(doc: EditorDocument): Promise<Blob> {
     if (!content) continue
     const opacity = layer.opacity < 1 ? ` opacity="${n(layer.opacity)}"` : ''
     const blend = layer.blend && layer.blend !== 'normal' ? ` style="mix-blend-mode:${layer.blend}"` : ''
-    body.push(`<g data-name="${escape(layer.name)}"${opacity}${blend}>${content}</g>`)
+    const group = `<g data-name="${escape(layer.name)}"${opacity}${blend}>${content}</g>`
+    // A link opens its address when it is clicked where the SVG is shown.
+    body.push(layer.link ? `<a href="${escape(layer.link)}" target="_blank">${group}</a>` : group)
   }
   const fonts = await fontFaces(doc.layers.flatMap((l) => (!l.visible ? [] : l.kind === 'text' ? [l] : l.kind === 'table' ? tableTexts(l) : [])))
   const style = fonts ? `<style>${fonts}</style>` : ''
