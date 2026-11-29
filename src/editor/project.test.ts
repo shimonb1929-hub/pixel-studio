@@ -385,3 +385,18 @@ describe('effects in projects', () => {
     expect(() => validateManifest(manifest({ layers: [words({ styleId: 5 as never })], activeLayer: 0 }))).toThrow(ProjectError)
   })
 })
+
+describe('outline looks in project files', () => {
+  it('keeps ends, corners, where the outline sits, a gradient and thick and thin', () => {
+    const gradient = { type: 'linear' as const, angle: 30, stops: [{ at: 0, color: '#ff0000', opacity: 1 }, { at: 1, color: '#0000ff', opacity: 1 }] }
+    const outline = { color: '#1b1d23', width: 6, ends: 'square' as const, corners: 'sharp' as const, place: 'outside' as const, gradient, thickThin: 'hand' as const, widths: [0.2, 1, 0.5] }
+    const kept = validateManifest(manifest({ layers: [shape({ outline })], activeLayer: 0 }))
+    expect((kept.layers[0] as Extract<ProjectLayer, { kind: 'shape' }>).outline).toEqual(outline)
+  })
+
+  it('turns away outline looks it doesn’t know', () => {
+    for (const outline of [{ ends: 'pointy' }, { corners: 7 }, { place: 'above' }, { thickThin: 'wobbly' }, { widths: [2] }, { widths: 'thin' }]) {
+      expect(() => validateManifest(manifest({ layers: [shape({ outline: { color: '#000000', width: 2, ...outline } as never })], activeLayer: 0 })), JSON.stringify(outline)).toThrow(ProjectError)
+    }
+  })
+})

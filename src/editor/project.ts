@@ -465,6 +465,24 @@ function readOutline(value: unknown): ShapeOutline | null {
   if (value.dash !== undefined && value.dash !== 'dashed' && value.dash !== 'dotted' && value.dash !== 'solid') damaged()
   const outline: ShapeOutline = { color: readColor(value.color), width: value.width }
   if (value.dash === 'dashed' || value.dash === 'dotted') outline.dash = value.dash
+  const oneOf = <T extends string>(v: unknown, kinds: T[]): T | undefined => {
+    if (v === undefined) return undefined
+    if (!kinds.includes(v as T)) damaged()
+    return v as T
+  }
+  const ends = oneOf(value.ends, ['round', 'flat', 'square'])
+  if (ends) outline.ends = ends
+  const corners = oneOf(value.corners, ['round', 'sharp', 'cut'])
+  if (corners) outline.corners = corners
+  const place = oneOf(value.place, ['middle', 'inside', 'outside'])
+  if (place && place !== 'middle') outline.place = place
+  if (value.gradient !== undefined) outline.gradient = readGradient(value.gradient)
+  const thickThin = oneOf(value.thickThin, ['pointed', 'grow', 'shrink', 'hand'])
+  if (thickThin) outline.thickThin = thickThin
+  if (value.widths !== undefined) {
+    if (!Array.isArray(value.widths) || value.widths.length > 512 || !value.widths.every((v) => isBetween(v, 0, 1))) damaged()
+    outline.widths = value.widths as number[]
+  }
   return outline
 }
 

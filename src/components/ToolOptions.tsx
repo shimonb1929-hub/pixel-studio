@@ -1716,6 +1716,9 @@ function Hint({ children }: { children: ReactNode }) {
 
 interface ToolOptionsProps {
   tool: ToolId
+  // Draw: how much shaky lines are smoothed, 0 to 1.
+  drawSteady: number
+  onDrawSteady: (steady: number) => void
   selectionShape: SelectionShape
   selectionMode: SelectionMode
   onSelectionShapeChange: (shape: SelectionShape) => void
@@ -1800,6 +1803,15 @@ export function ToolOptions(props: ToolOptionsProps) {
         <Segmented label={t("Shape to draw")} value={props.shapeType} choices={SHAPE_TYPES} onChange={props.onShapeTypeChange} />
       ) : props.tool === 'pen' ? (
         <PenOptions controls={props.pen} />
+      ) : props.tool === 'draw' ? (
+        <Slider
+          className="w-28 shrink-0 xl:w-36"
+          label={t('Steady hand')}
+          help={t('Smooths out shaky lines as you draw, so they come out clean and flowing. Turn it down to keep every little turn.')}
+          value={props.drawSteady}
+          display={`${Math.round(props.drawSteady * 100)}%`}
+          onChange={(position) => props.onDrawSteady(Math.round(position * 100) / 100)}
+        />
       ) : props.tool === 'text' ? (
         <>
           <div className="flex shrink-0 gap-1.5">
