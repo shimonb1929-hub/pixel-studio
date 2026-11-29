@@ -1,6 +1,6 @@
 import { brushShapes, removeBrushShape, shapePreset, subscribeBrushShapes } from '../editor/brushShapes.ts'
 import type { PushMode, PushSettings } from '../editor/push.ts'
-import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus } from 'lucide-react'
+import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -534,6 +534,7 @@ export interface SelectionCommands {
   deselect: () => void
   invert: () => void
   mainThing: () => void
+  sky: () => void
   fill: () => void
   remove: () => void
   toNewLayer: () => void
@@ -625,6 +626,7 @@ function SelectOptions({
       <Divider />
       <div className="flex shrink-0 items-center">
         <BarButton icon={Focus} label={t('Main thing')} title={t('Select main thing')} description={t('AI finds what your design or photo is mostly of and selects it right to its edges. Press Swap after it to select the background.')} onClick={commands.mainThing} />
+        <BarButton icon={Cloud} label={t('Sky')} title={t('Select the sky')} description={t('Finds the sky, clouds and all, and selects it, so you can change just the sky with Adjust. Press Swap after it to select everything but the sky.')} onClick={commands.sky} />
         <BarButton icon={SquareDashed} label={t("All")} title={t("Select all")} description={t("Select the whole design.")} onClick={commands.selectAll} />
         <BarButton icon={SquareSlash} roomy label={t("Let go")} description={t('Stop selecting (Deselect), so the whole design can be changed again. Nothing in your design changes.')} disabledReason={nothing} onClick={commands.deselect} />
         <BarButton icon={Contrast} label={t("Swap")} title={t("Select everything else")} description={t("Swap what is selected and what is not.")} onClick={commands.invert} />
@@ -696,6 +698,8 @@ export interface ArrangeBarControls {
   // Set when one photo is picked: turns it so its lines are level.
   straighten?: () => void
   moveCorners?: () => void
+  // Set when one photo is picked: makes a photo of a page look scanned.
+  cleanScan?: () => void
   // Set when one picture or shape is picked: whether text flows around it, and how.
   textWrap?: TextWrapControls
   // Set with one photo or drawing picked: open Bigger and sharper, or Words from a picture.
@@ -1463,7 +1467,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
           />
         )}
         {controls.textWrap && <TextWrapMenu controls={controls.textWrap} />}
-        {(controls.straighten || controls.moveCorners || controls.removeBackground || controls.blurBackground || controls.turnIntoShapes || controls.upscale || controls.findWords) && (
+        {(controls.straighten || controls.moveCorners || controls.cleanScan || controls.removeBackground || controls.blurBackground || controls.turnIntoShapes || controls.upscale || controls.findWords) && (
           <PhotoToolsMenu
             name={target.name}
             items={[
@@ -1478,6 +1482,12 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
                 label: t('Move the corners'),
                 description: t('Drag the four corners of “{name}” to put it onto a sign, a screen or a box, or to make a slanted page or sign face front. You see it before you keep it.', { name: target.name }),
                 run: controls.moveCorners,
+              },
+              controls.cleanScan && {
+                icon: FileText,
+                label: t('Clean up a scan'),
+                description: t('Makes “{name}”, a photo of a page or a drawing, look scanned: white paper, no shadows, dark and crisp writing (pro: document enhance). You see it before you keep it.', { name: target.name }),
+                run: controls.cleanScan,
               },
               controls.removeBackground && {
                 icon: Eraser,

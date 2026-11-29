@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { readWords, type OcrProgress } from '../ai/ocr.ts'
 import { OCR_ENGINE_BYTES, OCR_LANGUAGE_BYTES, type OcrLanguage } from '../ai/ocrFiles.ts'
 import { addWordLayers, defaultOcrLanguages, wordLayers, type FoundLine } from '../ai/ocrLayout.ts'
+import { takeWordsOff } from '../ai/wordsOff.ts'
 import { createId } from '../editor/document.ts'
 import { replaceLayer } from '../editor/layers.ts'
 import type { EditorDocument, PixelLayer } from '../editor/types.ts'
@@ -280,6 +281,8 @@ type WordsStage = { stage: 'choose' } | { stage: 'reading'; progress: OcrProgres
 function WordsDialog({ layer, change, inform, onClose }: PictureHelperProps) {
   const [languages, setLanguages] = useState<OcrLanguage[]>(() => defaultOcrLanguages(language()))
   const [state, setState] = useState<WordsStage>({ stage: 'choose' })
+  // Whether the words are also taken off the photo, so only the new text shows.
+  const [takeOff, setTakeOff] = useState(false)
   const openRef = useRef(true)
   useEffect(() => {
     openRef.current = true
@@ -305,9 +308,18 @@ function WordsDialog({ layer, change, inform, onClose }: PictureHelperProps) {
   function add(lines: FoundLine[]) {
     const words = wordLayers(lines, layer, canvasPixels(layer.canvas), { ...DEFAULT_TEXT_STYLE, font: DEFAULT_FONT }, textMeasure, () => createId('layer'), textName)
     const name = t('Words from picture')
-    change(name, (d) => addWordLayers(d, layer.id, words, { id: createId('group'), name }))
+    // The letters are measured for color and size on the photo as it was, before they're taken off.
+    let cleaned: PixelLayer | null = null
+    if (takeOff) {
+      const pixels = canvasPixels(layer.canvas)
+      takeWordsOff(pixels.data, pixels.width, pixels.height, lines)
+      cleaned = { ...layer, canvas: pixelsCanvas(pixels) }
+    }
+    change(name, (d) => addWordLayers(cleaned ? replaceLayer(d, cleaned) : d, layer.id, words, { id: createId('group'), name }), cleaned ? { bytes: cleaned.canvas.width * cleaned.canvas.height * 4 } : undefined)
     inform(
-      words.length === 1
+      cleaned
+        ? t('Took the words off “{name}” and put them back as text you can change. Double-click a line to change its words.', { name: layer.name })
+        : words.length === 1
         ? t('Added 1 line of words above “{name}”. Double-click it to change the words.', { name: layer.name })
         : t('Added {count} lines of words above “{name}”, kept together. Double-click a line to change its words.', { count: words.length, name: layer.name }),
     )
@@ -320,7 +332,7 @@ function WordsDialog({ layer, change, inform, onClose }: PictureHelperProps) {
   return (
     <Dialog
       title={t('Words from a picture')}
-      subtitle={t('Finds the words in “{name}” and puts them on your design as real text you can change, where they were and about the same size and color. The photo stays as it is.', { name: layer.name })}
+      subtitle={t('Finds the words in “{name}” and puts them on your design as real text you can change, where they were and about the same size and color. The photo stays as it is, unless you choose to take the words off it.', { name: layer.name })}
       submitLabel={submitLabel}
       submitDisabled={state.stage === 'reading' || languages.length === 0}
       onSubmit={() => (found?.length ? add(found) : void read())}
@@ -379,6 +391,15 @@ function WordsDialog({ layer, change, inform, onClose }: PictureHelperProps) {
               </li>
             ))}
           </ul>
+          <label className="flex cursor-pointer items-start gap-2.5 text-[13px]">
+            <input type="checkbox" checked={takeOff} onChange={(e) => setTakeOff(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              <span className="font-medium text-ink">{t('Take the words off the photo')}</span>
+              <span className="block text-ink-2">
+                {t('The old letters are filled in with the paper or wall around them, so only the new text shows and you can change it freely (pro: Content-Aware Fill, edit text in image).')}
+              </span>
+            </span>
+          </label>
           <p className="text-xs leading-relaxed text-ink-2">{t('Press Add as text to put them on your design. You can undo it.')}</p>
         </div>
       )}

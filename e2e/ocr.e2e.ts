@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, newDesign, photoTool } from './helpers.ts'
+import { clickAt, inkIn, newDesign, photoTool } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // Words from a picture reads the words with files from our own site only. These tests block every
@@ -116,4 +116,35 @@ test('Words from a picture reads Yiddish', async ({ page }) => {
   await expect(found).toBeVisible({ timeout: OCR_TIMEOUT })
   await expect(found).toContainText('מיר זיינען דא')
   expect(outside).toEqual([])
+})
+
+test('Words from a picture can take the old words off the photo', async ({ page }) => {
+  test.setTimeout(OCR_TIMEOUT + 60_000)
+  const size = await newDesign(page, 600, 280)
+  await addFlyer(page, [
+    { text: 'Summer Sale', size: 72, x: 60, y: 140 },
+    { text: 'Fresh bread', size: 72, x: 60, y: 320 },
+  ])
+  const before = await inkIn(page, size, 0, 0, size.width, size.height)
+  expect(before).toBeGreaterThan(500)
+
+  const dialog = await openWords(page, size)
+  await dialog.getByRole('button', { name: 'Find the words' }).click()
+  await expect(dialog.getByTestId('found-words')).toContainText('Summer Sale', { timeout: OCR_TIMEOUT })
+  await dialog.getByRole('checkbox', { name: /Take the words off the photo/ }).check()
+  await dialog.getByRole('button', { name: 'Add as text' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText(/Took the words off/)).toBeVisible()
+
+  // With the new text taken away, the photo shows no letters any more: they were filled in white.
+  await page.getByRole('button', { name: 'Kept together: Words from picture' }).click()
+  await page.keyboard.press('Delete')
+  await expect(page.getByRole('button', { name: 'Kept together: Words from picture' })).toHaveCount(0)
+  await expect.poll(() => inkIn(page, size, 0, 0, size.width, size.height)).toBeLessThan(before * 0.03)
+
+  // Undo brings the words back, then the old photo with its letters.
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
+  await expect(page.getByRole('button', { name: 'Kept together: Words from picture' })).toHaveCount(0)
+  await expect.poll(() => inkIn(page, size, 0, 0, size.width, size.height)).toBeGreaterThan(before * 0.9)
 })

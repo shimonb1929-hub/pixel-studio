@@ -47,6 +47,8 @@ export interface AppCommands {
   invert: () => void
   // AI selects what the design is mostly of; or exactly the parts of the picked thing that show.
   selectMainThing: () => void
+  // Finds the sky in the design or the picked photo and selects it (plain math, no AI download).
+  selectSky: () => void
   selectLayerShape: () => void
   fill: () => void
   deleteArea: () => void
@@ -101,8 +103,8 @@ export interface AppCommands {
   setTool: (tool: ToolId) => void
   // Opens Adjust with a ready-made look ready to try.
   showLook: (lookId: string) => void
-  // Opens Adjust at "Match another photo" or at "Clean grain".
-  showAdjustPart: (part: 'match' | 'denoise') => void
+  // Opens Adjust at "Match another photo", "Clean grain" or "Clear haze".
+  showAdjustPart: (part: 'match' | 'denoise' | 'dehaze') => void
   // Opens the Effects panel for what is picked.
   showEffects: () => void
   removeBackground: () => void
@@ -114,6 +116,8 @@ export interface AppCommands {
   turnIntoShapes: () => void
   // Shows the picked photo turned so its lines are level, ready to fine-tune and apply.
   straighten: () => void
+  // Shows the picked photo of a page cleaned up: white paper, no shadows, crisp writing.
+  cleanScan: () => void
   // Shows four dots on the picked photo's corners: fit it to a place, or make a slanted page face front.
   moveCorners: () => void
   // Makes text in boxes flow around the picked picture or shape.
@@ -486,6 +490,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['select subject', 'subject', 'main thing', 'object', 'person', 'foreground', 'background', 'select background', 'cut out', 'smart select', 'auto select', 'ai'],
       needsDocument: true,
       run: c.selectMainThing,
+    },
+    {
+      id: 'select-sky',
+      group: 'Select',
+      title: t('Select the sky'),
+      description: t('Finds the sky in your photo, clouds and all, and selects it, so you can make just the sky bluer, darker or warmer with Adjust (pro: Select Sky). Press Swap after it to select everything but the sky.'),
+      keywords: ['select sky', 'sky', 'sky replacement', 'replace sky', 'clouds', 'blue sky', 'sunset', 'horizon', 'landscape', 'smart select', 'auto select'],
+      needsDocument: true,
+      run: c.selectSky,
     },
     {
       id: 'select-shape',
@@ -1127,6 +1140,16 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       run: c.straighten,
     },
     {
+      id: 'clean-scan',
+      group: 'Photo',
+      title: t('Clean up a scan'),
+      description: t('Makes the picked photo of a page, a letter or a drawing look scanned: the paper turns white, shadows and uneven light go away, and the writing becomes dark and crisp (pro: document enhance, scan cleanup). You see it first; press Apply to keep it.'),
+      keywords: ['scan', 'scanner', 'document', 'enhance', 'clean up', 'cleanup', 'paper', 'page', 'letter', 'receipt', 'whiteboard', 'notes', 'homework', 'shadow', 'white background', 'black and white', 'photocopy', 'camscanner', 'whiten'],
+      needsDocument: true,
+      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo first: click it on your design.') : undefined,
+      run: c.cleanScan,
+    },
+    {
       id: 'move-corners',
       group: 'Photo',
       title: t('Move the corners'),
@@ -1186,6 +1209,16 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: noLayerPicked,
       run: () => c.showAdjustPart('denoise'),
+    },
+    {
+      id: 'clear-haze',
+      group: 'Looks',
+      title: t('Clear haze'),
+      description: t('Take away the milky veil of mist, smog or a window from a photo, so far-off hills and buildings get their color and depth back (pro: Dehaze). You see it first; press Apply to keep it.'),
+      keywords: ['dehaze', 'haze', 'hazy', 'mist', 'misty', 'fog', 'foggy', 'smog', 'washed out', 'flat', 'milky', 'clear', 'landscape', 'window', 'add haze'],
+      needsDocument: true,
+      disabledReason: noLayerPicked,
+      run: () => c.showAdjustPart('dehaze'),
     },
     ...LOOKS.filter((look) => look.id !== 'original').map(
       (look): Action => ({
