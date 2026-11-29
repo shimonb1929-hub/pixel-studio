@@ -313,7 +313,7 @@ function layerSvg(doc: EditorDocument, layer: Layer, ids: Ids, defs: string[]): 
 }
 
 // Which of the given unicode ranges ("U+0020-007E,U+05D0") hold a letter.
-function rangeHas(ranges: string | undefined, code: number): boolean {
+export function rangeHas(ranges: string | undefined, code: number): boolean {
   if (!ranges) return true
   return ranges.split(',').some((part) => {
     const [from, to] = part.trim().replace(/^U\+/i, '').split('-')
@@ -323,7 +323,7 @@ function rangeHas(ranges: string | undefined, code: number): boolean {
   })
 }
 
-function weightFits(weight: string, wanted: number): boolean {
+export function weightFits(weight: string, wanted: number): boolean {
   const [low, high] = weight.split(/\s+/).map(Number)
   return high ? wanted >= low && wanted <= high : low === wanted
 }

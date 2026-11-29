@@ -79,7 +79,8 @@ test('a design can have several pages, each with its own things', async ({ page 
   const [pdf] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()])
   const file = readFileSync((await pdf.path())!).toString('latin1')
   expect(file).toContain('/Count 2')
-  expect(file.match(/\/Subtype \/Image/g)).toHaveLength(2)
+  // Each page's red painting is a picture in print inks.
+  expect(file.match(/\/ColorSpace \/DeviceCMYK/g)).toHaveLength(2)
 })
 
 test('pages come back from a project file', async ({ page }) => {

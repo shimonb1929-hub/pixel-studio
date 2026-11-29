@@ -68,7 +68,7 @@ const PURPOSES: { value: PdfPurpose; label: string; description: string }[] = li
   {
     value: 'print',
     label: msg('Printing'),
-    description: msg('For printing at home or at a print shop. Every detail is kept, so the file is bigger.'),
+    description: msg('For printing at home or at a print shop. Shapes and letters stay sharp at any size, and colors are in print inks.'),
   },
 ])
 

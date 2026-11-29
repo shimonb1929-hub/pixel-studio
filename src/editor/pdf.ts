@@ -1,4 +1,5 @@
-// Writes a PDF with a picture of the design on each page, the text on top of it (invisible, so it
+// Writes a PDF with a picture of the design on each page (or, for print shops, the design drawn
+// with real lines and letters in print inks), the text on top of it (invisible, so it
 // can be selected and searched), and for print shops the lines that show where to cut. Sizes are in points (72 to the inch), measured from the page's top-left corner.
 
 export interface PdfBox {
@@ -16,10 +17,30 @@ export interface PdfImage {
   filter: 'DCTDecode' | 'FlateDecode'
 }
 
+// A picture in print inks: cyan, magenta, yellow and black bytes for each pixel, zlib-packed, and
+// how solid each pixel is (one byte each, packed too) when some of it is see-through.
+export interface PdfInkImage {
+  width: number
+  height: number
+  data: Uint8Array
+  alpha?: Uint8Array
+}
+
+// A page drawn with real lines and letters for print shops: drawing commands (PDF content), the
+// pictures they show by name (/Im0, /Im1…) and the ways of mixing they use by name (/GS0, /GS1…:
+// how solid, and the blend mode). Colors are in print inks.
+export interface PdfDrawing {
+  content: string
+  images: PdfInkImage[]
+  states: { opacity: number; blend?: string }[]
+}
+
 export interface PdfPage {
   width: number
   height: number
-  image: PdfImage
+  // A picture of the whole page, or for print shops a drawing.
+  image?: PdfImage
+  drawing?: PdfDrawing
   // Where the picture is drawn on the page.
   imageBox: PdfBox
   // Where the paper is cut, and how far the design runs past it, for print shops.
@@ -109,12 +130,36 @@ export function buildPdf(pages: PdfPage[], title: string, date = new Date()): Ui
   const pageRefs = pages.map((page) => {
     const ref = reserve()
     const contents = reserve()
-    const picture = reserve()
     const h = page.height
-    const { image, imageBox } = page
-    let content = `q ${num(imageBox.width)} 0 0 ${num(imageBox.height)} ${num(imageBox.x)} ${num(h - imageBox.y - imageBox.height)} cm /Im0 Do Q\n`
+    const { image, imageBox, drawing } = page
+    const xObjects: string[] = []
+    let states = ''
+    let content = ''
+    if (drawing) {
+      drawing.images.forEach((picture, i) => {
+        const object = reserve()
+        let mask = ''
+        if (picture.alpha) {
+          const alpha = reserve()
+          set(alpha, stream(`/Type /XObject /Subtype /Image /Width ${picture.width} /Height ${picture.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`, picture.alpha))
+          mask = ` /SMask ${alpha} 0 R`
+        }
+        set(object, stream(`/Type /XObject /Subtype /Image /Width ${picture.width} /Height ${picture.height} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /FlateDecode${mask}`, picture.data))
+        xObjects.push(`/Im${i} ${object} 0 R`)
+      })
+      if (drawing.states.length) {
+        states = ` /ExtGState << ${drawing.states.map((s, i) => `/GS${i} << /Type /ExtGState /ca ${num(s.opacity)} /CA ${num(s.opacity)}${s.blend ? ` /BM /${s.blend}` : ''} >>`).join(' ')} >>`
+      }
+      content += drawing.content
+    } else if (image) {
+      const picture = reserve()
+      set(picture, stream(`/Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /${image.filter}`, image.data))
+      xObjects.push(`/Im0 ${picture} 0 R`)
+      content += `q ${num(imageBox.width)} 0 0 ${num(imageBox.height)} ${num(imageBox.x)} ${num(h - imageBox.y - imageBox.height)} cm /Im0 Do Q\n`
+    }
     if (page.marks?.length) {
-      content += '0 G 0.25 w\n'
+      // Cut lines print in every ink (registration), so they show on each printing plate.
+      content += drawing ? '1 1 1 1 K 0.25 w [] 0 d 0 J\n' : '0 G 0.25 w\n'
       for (const [x1, y1, x2, y2] of page.marks) content += `${num(x1)} ${num(h - y1)} m ${num(x2)} ${num(h - y2)} l S\n`
     }
     if (page.text?.length) {
@@ -142,9 +187,11 @@ export function buildPdf(pages: PdfPage[], title: string, date = new Date()): Ui
       page.trimBox && `/TrimBox ${rect(page.trimBox, h)}`,
     ].filter(Boolean)
     const fonts = page.text?.length ? ` /Font << /F1 ${font} 0 R >>` : ''
-    set(ref, `<< /Type /Page /Parent ${pageList} 0 R ${boxes.join(' ')} /Resources << /XObject << /Im0 ${picture} 0 R >>${fonts} >> /Contents ${contents} 0 R >>`)
+    const pictures = xObjects.length ? `/XObject << ${xObjects.join(' ')} >>` : ''
+    // See-through parts and blend modes are mixed in print inks, as a press would.
+    const group = drawing ? ' /Group << /Type /Group /S /Transparency /CS /DeviceCMYK >>' : ''
+    set(ref, `<< /Type /Page /Parent ${pageList} 0 R ${boxes.join(' ')} /Resources << ${pictures}${states}${fonts} >>${group} /Contents ${contents} 0 R >>`)
     set(contents, stream('', encoder.encode(content)))
-    set(picture, stream(`/Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /${image.filter}`, image.data))
     return ref
   })
   set(pageList, `<< /Type /Pages /Kids [${pageRefs.map((r) => `${r} 0 R`).join(' ')}] /Count ${pages.length} >>`)

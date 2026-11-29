@@ -500,9 +500,9 @@ export const GOALS: Goal[] = [
   {
     id: 'print',
     goal: msg('Get a design ready for a print shop'),
-    how: msg('Use Download as PDF. Turn on Extra edge for cutting and Cut lines if the print shop asks for them.'),
+    how: msg('Use Download as PDF, for Printing. Shapes and letters come out as sharp lines in print inks (CMYK). Turn on Extra edge for cutting and Cut lines if the print shop asks for them.'),
     action: 'download-pdf',
-    pro: 'Export PDF, Bleed, Crop marks',
+    pro: 'Export PDF, CMYK, vector PDF, Bleed, Crop marks',
     keywords: ['print', 'printer', 'pdf', 'bleed', 'crop marks'],
   },
   {
