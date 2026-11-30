@@ -1,4 +1,4 @@
-import { Bandage, Brush, Waves, Stamp, Crop, Eclipse, Eraser, Move, MousePointer2, PaintBucket, Spline, Pipette, Shapes, SlidersHorizontal, SquareDashed, Type, ZoomIn, type LucideIcon } from 'lucide-react'
+import { Bandage, Brush, LineSquiggle, Waves, Stamp, Crop, Eclipse, Eraser, Move, MousePointer2, PaintBucket, Spline, Pipette, Shapes, SlidersHorizontal, SquareDashed, Type, ZoomIn, type LucideIcon } from 'lucide-react'
 import type { ToolId } from './editor/types.ts'
 import { t } from './i18n/i18n.ts'
 import { ALT_LABEL, MOD_LABEL } from './keys.ts'
@@ -143,6 +143,29 @@ export const TOOLS: ToolInfo[] = [
     },
     pro: 'Pen tool (Bézier paths)',
     keywords: ['pen', 'path', 'bezier', 'curve', 'vector', 'draw shape', 'custom shape', 'outline', 'trace', 'anchor', 'points', 'logo', 'icon', 'illustration', 'reshape', 'edit points', 'curved arrow'],
+    group: 'add',
+  },
+  {
+    id: 'draw',
+    get name() {
+      return t('Draw')
+    },
+    get label() {
+      return t('Draw')
+    },
+    key: 'N',
+    icon: LineSquiggle,
+    get description() {
+      return t('Draw by hand, like with a pencil, and your line stays sharp at any size. Afterwards you can change its color, make it thicker or thinner at the ends, or move its points.')
+    },
+    get hint() {
+      return t('Drag to draw. End where you started for a closed shape you can fill. Steady hand makes lines smoother.')
+    },
+    get when() {
+      return t('Use it for drawings, doodles, handwriting and lettering that you want to keep sharp and change later, like a logo sketch or a signature.')
+    },
+    pro: 'Pencil tool, Paintbrush tool (vector), Shaper',
+    keywords: ['draw', 'pencil', 'freehand', 'sketch', 'doodle', 'hand drawn', 'handwriting', 'signature', 'vector brush', 'line art', 'ink', 'calligraphy', 'lettering', 'outline', 'sharp line', 'smooth line'],
     group: 'add',
   },
   {

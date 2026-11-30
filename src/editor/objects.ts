@@ -8,11 +8,12 @@ import { intersectRect, polygonBounds, snapRect, type Rect } from './geometry.ts
 import { canvasGradient } from './gradient.ts'
 import { photoPlacement } from './photoFill.ts'
 import { patternPath, type Pattern } from './pattern.ts'
-import { endDirection, mapPath, segmentCount, trimForArrow, tracePath, type ShapePath } from './path.ts'
+import { thickThinOutline, thicknessAt, outlineCap, outlineIsPlain, outlineJoin } from './outlineStyle.ts'
+import { cornerNode, endDirection, mapPath, segmentCount, trimForArrow, tracePath, type ShapePath } from './path.ts'
 import { layerVersion } from './pixelVersion.ts'
 import { drawSharp, sharpMisses } from './sharp.ts'
 import { applyAffine, boxCorners, boxMatrix, invertAffine, multiplyAffine, type Affine, type TransformBox } from './transform.ts'
-import type { EditorDocument, Layer, LayerHide, PixelLayer, Point, ShapeGeometry, ShapeLayer, ShapeOutline, TextLayer } from './types.ts'
+import type { EditorDocument, Layer, LayerHide, OutlinePlace, PixelLayer, Point, ShapeGeometry, ShapeLayer, ShapeOutline, TextLayer } from './types.ts'
 
 // What every kind of layer can do: be drawn, be measured, be picked on the design, and be turned
 // into plain pixels for the tools that work on pixels.
@@ -34,7 +35,8 @@ export function isTextLayer(layer: Layer | null | undefined): layer is TextLayer
 // How far a shape's outline (and an arrow head) reaches past its box.
 function shapeReach(layer: ShapeLayer): number {
   const width = layer.outline?.width ?? 0
-  return width / 2 + (hasArrow(layer.geometry) ? width * 2.5 : 0) + 1
+  const outside = layer.outline && outlinePlace(layer.geometry, layer.outline) === 'outside'
+  return (outside ? width : width / 2) + (hasArrow(layer.geometry) ? width * 2.5 : 0) + 1
 }
 
 // The area a layer covers, in whole design pixels.
@@ -190,40 +192,105 @@ export function drawShape(ctx: CanvasRenderingContext2D, layer: ShapeLayer): voi
     }
   }
   if (outline && outline.width > 0) {
-    ctx.lineWidth = outline.width
-    ctx.strokeStyle = outline.color
-    ctx.lineJoin = 'round'
-    ctx.lineCap = isLineShape(geometry) ? 'round' : 'butt'
-    const dash = outlineDash(outline)
-    if (dash) {
-      ctx.setLineDash(dash.pattern)
-      ctx.lineCap = dash.cap
-    }
-    ctx.stroke(path)
-    ctx.setLineDash([])
-    if (hasArrow(geometry)) {
-      const length = arrowLength(outline.width)
-      // The tip is at the end, pointing the way the line goes there.
-      let tip = { x: w / 2, y: 0 }
-      let dir = { x: 1, y: 0 }
-      if (geometry.type === 'path') {
-        const pen = scaledPath(geometry, w, h)
-        tip = pen.nodes[pen.nodes.length - 1]
-        dir = endDirection(pen)
+    const paint = outline.gradient ? canvasGradient(ctx, outline.gradient, w, h) : outline.color
+    const thin = thickThinPath(geometry, outline, w, h)
+    if (thin) {
+      ctx.fillStyle = paint
+      ctx.fill(thin)
+    } else {
+      const place = outlinePlace(geometry, outline)
+      ctx.lineWidth = place === 'middle' ? outline.width : outline.width * 2
+      ctx.strokeStyle = paint
+      ctx.lineJoin = outlineJoin(outline)
+      ctx.miterLimit = 10
+      ctx.lineCap = outlineCap(outline, isLineShape(geometry))
+      const dash = outlineDash(outline)
+      if (dash) ctx.setLineDash(dash.pattern)
+      if (place !== 'middle') {
+        // Inside: only the part of a twice-as-thick line that is inside the shape shows. Outside:
+        // only the part outside it.
+        ctx.save()
+        ctx.clip(place === 'inside' ? path : outsideOf(path, w, h, outline.width), place === 'inside' ? fillRule(geometry) : 'evenodd')
+        ctx.stroke(path)
+        ctx.restore()
+      } else {
+        ctx.stroke(path)
       }
-      const back = { x: tip.x - dir.x * length, y: tip.y - dir.y * length }
-      const side = { x: -dir.y * length * 0.6, y: dir.x * length * 0.6 }
-      ctx.fillStyle = outline.color
+      ctx.setLineDash([])
+    }
+    if (hasArrow(geometry)) {
+      const head = arrowHead(geometry, arrowWidth(outline), w, h)
+      ctx.fillStyle = paint
       ctx.beginPath()
-      ctx.moveTo(tip.x, tip.y)
-      ctx.lineTo(back.x + side.x, back.y + side.y)
-      ctx.lineTo(back.x - side.x, back.y - side.y)
+      head.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
       ctx.closePath()
       ctx.fill()
     }
   }
   ctx.restore()
 }
+
+// Where the outline of a shape sits: lines always run down the middle.
+export function outlinePlace(geometry: ShapeGeometry, outline: ShapeOutline): OutlinePlace {
+  return isLineShape(geometry) ? 'middle' : (outline.place ?? 'middle')
+}
+
+// Everything around a shape, out past where its outline can reach: a big frame with the shape cut
+// out of it (an odd number of outlines go around the inside of the shape).
+function outsideOf(path: Path2D, w: number, h: number, width: number): Path2D {
+  const far = Math.max(w, h) + width * 4 + 10
+  const around = new Path2D()
+  around.rect(-far, -far, far * 2, far * 2)
+  around.addPath(path)
+  return around
+}
+
+// A line's path from its start to its end, for drawing it thicker and thinner along the way.
+export function linePath(geometry: ShapeGeometry, w: number, h: number): ShapePath | null {
+  if (geometry.type === 'line') return { closed: false, nodes: [cornerNode({ x: -w / 2, y: 0 }), cornerNode({ x: w / 2, y: 0 })] }
+  if (geometry.type === 'path' && geometry.path && !geometry.path.closed && !isWarped(geometry)) return scaledPath(geometry, w, h)
+  return null
+}
+
+// A line that gets thicker and thinner, as a shape to fill; null for an outline of one thickness.
+export function thickThinPath(geometry: ShapeGeometry, outline: ShapeOutline, w: number, h: number): Path2D | null
+export function thickThinPath<T extends Pick<Path2D, 'moveTo' | 'lineTo' | 'closePath'>>(geometry: ShapeGeometry, outline: ShapeOutline, w: number, h: number, sink: T): T | null
+export function thickThinPath(geometry: ShapeGeometry, outline: ShapeOutline, w: number, h: number, sink?: Pick<Path2D, 'moveTo' | 'lineTo' | 'closePath'>) {
+  if (!outline.thickThin || outline.width <= 0) return null
+  const line = linePath(geometry, w, h)
+  if (!line) return null
+  const short = hasArrow(geometry) ? arrowLength(arrowWidth(outline)) * 0.8 : 0
+  if (sink) return thickThinOutline(line, outline, sink, short)
+  const cached = thinCache.get(outline)
+  if (cached && cached.geometry === geometry && cached.w === w && cached.h === h) return cached.path
+  const path = thickThinOutline(line, outline, new Path2D(), short)
+  thinCache.set(outline, { geometry, w, h, path })
+  return path
+}
+const thinCache = new WeakMap<ShapeOutline, { geometry: ShapeGeometry; w: number; h: number; path: Path2D }>()
+
+// How thick a line is where its arrow head sits: a line that thins out gets a smaller head.
+export function arrowWidth(outline: ShapeOutline): number {
+  if (!outline.thickThin) return outline.width
+  return outline.width * Math.max(0.35, thicknessAt(outline.thickThin, 1, outline.widths))
+}
+
+// The three corners of a line's arrow head: the tip at its end, pointing the way the line goes there.
+export function arrowHead(geometry: ShapeGeometry, outlineWidth: number, w: number, h: number): Point[] {
+  const length = arrowLength(outlineWidth)
+  let tip = { x: w / 2, y: 0 }
+  let dir = { x: 1, y: 0 }
+  if (geometry.type === 'path') {
+    const pen = scaledPath(geometry, w, h)
+    tip = pen.nodes[pen.nodes.length - 1]
+    dir = endDirection(pen)
+  }
+  const back = { x: tip.x - dir.x * length, y: tip.y - dir.y * length }
+  const side = { x: -dir.y * length * 0.6, y: dir.x * length * 0.6 }
+  return [tip, { x: back.x + side.x, y: back.y + side.y }, { x: back.x - side.x, y: back.y - side.y }]
+}
+
+export { outlineCap, outlineIsPlain, outlineJoin }
 
 // The gaps in a dashed or dotted outline, sized by its thickness so it looks the same at any size:
 // dashes three times as long as the line is thick, and round dots with room between them.
@@ -487,7 +554,9 @@ export function hitsLayer(layer: Layer, point: Point, slack = 0): boolean {
     const path = shapePath(geometry, w, h, outline?.width ?? 0)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     if (canFill(geometry) && fill.kind !== 'none' && ctx.isPointInPath(path, x, y, fillRule(geometry))) return true
-    ctx.lineWidth = (outline?.width ?? 0) + slack * 2
+    // An outline inside or outside the shape reaches a whole width off its edge.
+    const reach = outline && outlinePlace(geometry, outline) !== 'middle' ? outline.width * 2 : (outline?.width ?? 0)
+    ctx.lineWidth = reach + slack * 2
     if (ctx.lineWidth > 0 && ctx.isPointInStroke(path, x, y)) return true
     if (geometry.type === 'line' && geometry.arrow && outline) return Math.hypot(x - w / 2, y) <= arrowLength(outline.width) + slack
     return false
