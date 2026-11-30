@@ -134,9 +134,11 @@ export function shapeOps(layer: ShapeLayer): string {
   return ops + 'Q\n'
 }
 
-// Text in one color per letter is drawn as letters; text filled with a photo or a gradient is a picture.
+// Text in one color per letter is drawn as letters; text filled with a photo or a gradient is a
+// picture, and so are small capitals (the browser makes them up when the font has none).
 export function textIsLetters(layer: TextLayer): boolean {
-  return plainLayer(layer) && !layer.photo && !layer.style.gradient
+  const smallCaps = layer.style.smallCaps || layer.spans?.some((span) => span.style.smallCaps)
+  return plainLayer(layer) && !layer.photo && !layer.style.gradient && !smallCaps
 }
 
 // The text's letters from their fonts' outlines. Null when a letter's font can't be read, so the

@@ -167,6 +167,7 @@ export const TOOLS: ToolInfo[] = [
     pro: 'Scissors tool, Knife tool',
     keywords: ['cut', 'scissors', 'knife', 'split', 'slice', 'divide', 'break', 'open path', 'cut shape', 'cut line', 'cut in half', 'pieces'],
     group: 'add',
+    extra: true,
   },
   {
     id: 'draw',

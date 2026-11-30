@@ -1,7 +1,7 @@
 import bidiFactory from 'bidi-js'
 import type { TextLayer, TextStyle } from '../editor/types.ts'
 import { cssFont } from './fonts.ts'
-import { raiseShift, styledPieces } from './spans.ts'
+import { raiseShift, styleAt, styledPieces } from './spans.ts'
 import { decorationLines, dropCapStyle, lineShift, textCurve, textLayout } from './textLayer.ts'
 
 // Where every letter of a text is drawn, one by one, exactly as drawText draws it: for the
@@ -137,11 +137,25 @@ export function placeLetters(layer: TextLayer): PlacedText {
   for (const line of layout.lines) {
     let x = line.x
     for (const run of line.runs) {
+      // A Tab has no letters, only the dots or line that fill its gap, in the text's own look.
+      if (run.tab) {
+        const tab = run.tab
+        if (tab.leader === 'line') {
+          const thickness = Math.max(1, style.size * 0.05)
+          if (tab.to > tab.from) bars.push({ x: x + tab.from, y: line.baseline - thickness, width: tab.to - tab.from, height: thickness, color: style.color })
+        } else if (tab.dots) {
+          ctx.direction = 'ltr'
+          placePiece(ctx, tab.dots, false, x + tab.from, line.baseline, style, letters)
+        }
+        x += run.width
+        continue
+      }
       ctx.direction = run.rtl ? 'rtl' : 'ltr'
       const looks = styledPieces(layer.spans, style, run.start, run.end)
       for (const look of run.rtl ? looks.reverse() : looks) {
         const piece = layer.text.slice(look.start, look.end)
         ctx.font = cssFont(look.style)
+        ctx.letterSpacing = `${look.style.letterSpacing * style.size}px`
         const baseline = line.baseline + raiseShift(look.style, style.size)
         const from = x
         for (const word of words(piece, run.rtl, line.wordSpacing)) {
@@ -155,7 +169,16 @@ export function placeLetters(layer: TextLayer): PlacedText {
           for (const [y, thickness] of decorationLines(look.style, baseline)) bars.push({ x: start, y: y - thickness / 2, width: end - start, height: thickness, color: look.style.color })
         }
         ctx.font = cssFont(style)
+        ctx.letterSpacing = `${style.letterSpacing * style.size}px`
       }
+    }
+    // A word broken at the line's end gets its hyphen, in the look of the letter before it.
+    if (line.hyphen) {
+      const look = styleAt(layer.spans, style, line.end - 1)
+      ctx.direction = 'ltr'
+      ctx.font = cssFont(look)
+      placePiece(ctx, '-', false, x, line.baseline + raiseShift(look, style.size), look, letters)
+      ctx.font = cssFont(style)
     }
   }
   ctx.direction = 'ltr'

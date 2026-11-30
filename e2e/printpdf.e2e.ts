@@ -123,3 +123,30 @@ test('a print-shop PDF of plain shapes and lines has no pictures in it at all', 
   const result = await compare(page, png, pdf, { x: 0, y: 0, width: 400, height: 300 })
   expect(result.mismatch).toBeLessThan(0.04)
 })
+
+test('a print-shop PDF keeps Tab dots and broken words with their hyphen', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  await page.keyboard.press('t')
+  await drag(page, size, [
+    [20, 20],
+    [260, 60],
+  ])
+  await page.keyboard.insertText('Coffee')
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('$3.50')
+  await page.keyboard.press('Enter')
+  await page.keyboard.insertText('Extraordinary international communication everywhere')
+  const panel = page.getByRole('region', { name: 'Text' })
+  const more = panel.getByRole('button', { name: 'More', exact: true })
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click()
+  await panel.getByRole('radio', { name: 'Row of dots' }).click()
+  await panel.getByRole('button', { name: 'Break long words' }).click()
+  await page.keyboard.press('Escape')
+
+  const pdf = await download(page, 'PDF')
+  expect(pdf.toString('latin1')).not.toContain('/Subtype /Image')
+  const png = await download(page, 'PNG')
+  const result = await compare(page, png, pdf, { x: 0, y: 0, width: 400, height: 300 })
+  expect(result.inArea).toBeGreaterThan(500)
+  expect(result.mismatch).toBeLessThan(0.08)
+})
