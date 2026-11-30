@@ -110,6 +110,7 @@ import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
 import { FadePanel } from './components/FadeOptions.tsx'
 import { fitPathToBox, geometryToPath, type ShapePath } from './editor/path.ts'
+import { freehandPath, type HandSpot } from './editor/freehand.ts'
 import { combinable, combineAreas, combinedShape, type CombineMode } from './editor/combine.ts'
 import { cutDesign, eraseOnShape, growShape, joinable, joinEnds, outlineToShape, type CutResult } from './editor/cutActions.ts'
 import { gradientFrom, type Gradient } from './editor/gradient.ts'
@@ -334,6 +335,15 @@ const DEFAULT_SHAPES: ShapeDefaults = {
   gradient: null,
   outline: null,
   line: { color: '#1b1d23', width: 8 },
+}
+
+// What the Shape panel shows for new lines while Draw is picked and no shape is: a wave.
+const SAMPLE_DRAWN_LINE: ShapePath = {
+  closed: false,
+  nodes: [
+    { x: -0.5, y: 0, in: { x: -0.5, y: 0 }, out: { x: -0.3, y: -0.5 }, smooth: false },
+    { x: 0.5, y: 0, in: { x: 0.3, y: 0.5 }, out: { x: 0.5, y: 0 }, smooth: false },
+  ],
 }
 
 // What the Shape panel shows for new pen shapes while the Pen is picked and no shape is.
@@ -751,8 +761,8 @@ export default function App() {
 
   // Shapes: with Arrange or Shapes, the selected shape's look is changed in the Shape panel, and
   // the Color panel colors it. With Shapes and no shape selected, they set how new shapes look.
-  const editingShape = (tool === 'move' || tool === 'shape' || tool === 'pen') && activeNow?.kind === 'shape' ? activeNow : null
-  const shapePanelOn = !!doc && (editingShape !== null || tool === 'shape' || tool === 'pen')
+  const editingShape = (tool === 'move' || tool === 'shape' || tool === 'pen' || tool === 'draw') && activeNow?.kind === 'shape' ? activeNow : null
+  const shapePanelOn = !!doc && (editingShape !== null || tool === 'shape' || tool === 'pen' || tool === 'draw')
   // A photo inside the picked shape or text can be slid around with "Move photo".
   const photoMoveOn = photoMoving && tool === 'move' && !textEdit && !!layerPhoto(activeNow)
 
@@ -815,6 +825,39 @@ export default function App() {
     onChange: (layerId, patch, label) => editor.change(label, (d) => updateShape(d, layerId, patch)),
     preview: (path) => newPenShape(path, []),
   })
+
+  // Draw: a line drawn by hand becomes smooth curves that stay sharp. Ending where it started makes a
+  // closed shape, with no fill yet, so nothing unexpected appears; the Shape panel can fill it.
+  const [drawSteady, setDrawSteady] = useState(0.5)
+  function drawnLine(spots: HandSpot[], zoom: number) {
+    const d = current()
+    if (!d) return
+    const { line } = shapeDefaults
+    const drawn = freehandPath(spots, {
+      tolerance: (0.5 + drawSteady * 4) / zoom,
+      closeDistance: Math.max(12 / zoom, line.width),
+      steady: drawSteady,
+    })
+    if (!drawn) return
+    const { box, path } = fitPathToBox(drawn.path)
+    const closed = drawn.path.closed
+    const { thickThin: _t, widths: _w, ...plain } = line
+    const outline: ShapeOutline = closed ? plain : drawn.widths ? { ...line, thickThin: 'hand', widths: drawn.widths } : line.thickThin === 'hand' ? plain : line
+    const shape: ShapeLayer = {
+      id: createId('layer'),
+      kind: 'shape',
+      name: nextNumberedName(closed ? t('Drawn shape') : t('Drawing'), d.layers.map((l) => l.name)),
+      visible: true,
+      opacity: 1,
+      locked: false,
+      adjust: null,
+      box,
+      geometry: { type: 'path', corners: 0, sides: 6, arrow: !closed && shapeDefaults.geometry.arrow, path },
+      fill: { kind: 'none' },
+      outline,
+    }
+    editor.change(closed ? t('Draw shape') : t('Draw line'), (doc) => ({ ...insertLayerAboveActive(doc, shape), selection: null }))
+  }
 
   // Why the picked things can't be made into one shape, or null when they can.
   function combineProblem(d: EditorDocument, ids: string[]): string | null {
@@ -914,13 +957,15 @@ export default function App() {
   function changeShape(label: string, patch: (shape: ShapeLayer) => Partial<ShapeLayer>, defaults: (d: ShapeDefaults) => ShapeDefaults, mergeKey?: string) {
     const d = current()
     const layer = d && activeLayer(d)
-    if (layer?.kind === 'shape' && (tool === 'move' || tool === 'shape' || tool === 'pen')) {
+    if (layer?.kind === 'shape' && (tool === 'move' || tool === 'shape' || tool === 'pen' || tool === 'draw')) {
       // With several things picked, every shape among them changes.
       const many = manyIn(d)
       const shapes = many && d ? d.layers.filter((l): l is ShapeLayer => many.includes(l.id) && l.kind === 'shape') : [layer]
       editor.change(label, (doc) => shapes.reduce((next, s) => updateShape(next, s.id, patch(s)), doc), {
         mergeKey: mergeKey && `${mergeKey}:${shapes.map((s) => s.id).join()}`,
       })
+      // While drawing, the next lines look like the one just changed.
+      if (tool === 'draw') setShapeDefaults(defaults)
     } else {
       setShapeDefaults(defaults)
     }
@@ -928,14 +973,17 @@ export default function App() {
 
   const shapeShown: ShapeLayer | null = !shapePanelOn
     ? null
-    : (editingShape ?? (tool === 'pen' ? newPenShape(SAMPLE_PEN_PATH, []) : newShape({ cx: 0, cy: 0, width: 1, height: 1, rotation: 0 }, [])))
+    : (editingShape ??
+      (tool === 'pen' ? newPenShape(SAMPLE_PEN_PATH, []) : tool === 'draw' ? newPenShape(SAMPLE_DRAWN_LINE, []) : newShape({ cx: 0, cy: 0, width: 1, height: 1, rotation: 0 }, [])))
   const shapeIsLine = !!shapeShown && isLineShape(shapeShown.geometry)
   const shapeTarget: ColorTarget = shapeIsLine ? 'outline' : colorTarget
   // The color the Color panel shows while coloring a shape.
   const shapeColor: string | null = !shapeShown
     ? null
     : shapeTarget === 'outline'
-      ? (shapeShown.outline?.color ?? '#1b1d23')
+      ? shapeShown.outline?.gradient
+        ? shapeShown.outline.gradient.stops[Math.min(gradientStop, shapeShown.outline.gradient.stops.length - 1)].color
+        : (shapeShown.outline?.color ?? '#1b1d23')
       : shapeShown.fill.kind === 'color'
         ? shapeShown.fill.color
         : shapeShown.fill.kind === 'gradient'
@@ -990,7 +1038,11 @@ export default function App() {
 
   function colorShape(hex: string) {
     rememberColor(hex)
-    if (shapeTarget === 'outline') {
+    if (shapeTarget === 'outline' && shapeShown?.outline?.gradient) {
+      const gradient = shapeShown.outline.gradient
+      const index = Math.min(gradientStop, gradient.stops.length - 1)
+      changeOutline({ gradient: { ...gradient, stops: gradient.stops.map((s, i) => (i === index ? { ...s, color: hex } : s)) } }, t('Gradient color'), `outline-gradient-color-${index}`)
+    } else if (shapeTarget === 'outline') {
       changeShape(
         shapeIsLine ? t('Line color') : t('Outline color'),
         (s) => ({ outline: { ...s.outline, color: hex, width: s.outline?.width || NEW_OUTLINE_WIDTH } }),
@@ -1020,7 +1072,10 @@ export default function App() {
     const colored = (l: Layer): Layer => {
       if (l.kind === 'text') return changeText(l, { style: { color: hex, gradient: null } })
       if (l.kind !== 'shape') return l
-      if (isLineShape(l.geometry) || shapeTarget === 'outline') return { ...l, outline: { ...l.outline, color: hex, width: l.outline?.width || NEW_OUTLINE_WIDTH } }
+      if (isLineShape(l.geometry) || shapeTarget === 'outline') {
+        const { gradient: _, ...outline } = l.outline ?? { color: hex, width: NEW_OUTLINE_WIDTH }
+        return { ...l, outline: { ...outline, color: hex, width: outline.width || NEW_OUTLINE_WIDTH } }
+      }
       return l.fill.kind === 'photo' || l.fill.kind === 'gradient' ? l : { ...l, fill: { kind: 'color', color: hex } }
     }
     editor.change(t('Color'), (doc) => ({ ...doc, layers: doc.layers.map((l) => (many.includes(l.id) ? colored(l) : l)) }), { mergeKey: `color:${many.join()}` })
@@ -1056,12 +1111,39 @@ export default function App() {
   // Solid, dashed or dotted, for the outline (or the line itself).
   function changeOutlineDash(dash: OutlineDash) {
     const label = dash === 'dashed' ? t('Dashed line') : dash === 'dotted' ? t('Dotted line') : t('Solid line')
-    const withDash = (outline: ShapeOutline): ShapeOutline => (dash === 'solid' ? { color: outline.color, width: outline.width } : { ...outline, dash })
+    const withDash = (outline: ShapeOutline): ShapeOutline => {
+      const { dash: _, ...rest } = outline
+      return dash === 'solid' ? rest : { ...rest, dash }
+    }
     changeShape(
       label,
       (s) => ({ outline: s.outline ? withDash(s.outline) : null }),
       (d) => (shapeIsLine ? { ...d, line: withDash(d.line) } : { ...d, outline: d.outline ? withDash(d.outline) : null }),
     )
+  }
+
+  // Ends, corners, where the outline sits, thick and thin, or a gradient along it. A field set to
+  // undefined is taken away, so the outline is back to how it starts.
+  function changeOutline(patch: Partial<ShapeOutline>, label: string, mergeKey?: string) {
+    const apply = (outline: ShapeOutline): ShapeOutline => {
+      const next: ShapeOutline = { ...outline, ...patch }
+      for (const key of Object.keys(next) as (keyof ShapeOutline)[]) if (next[key] === undefined) delete next[key]
+      return next
+    }
+    changeShape(
+      label,
+      (s) => ({ outline: s.outline ? apply(s.outline) : null }),
+      (d) => (shapeIsLine ? { ...d, line: apply(d.line) } : { ...d, outline: d.outline ? apply(d.outline) : null }),
+      mergeKey,
+    )
+  }
+
+  function changeOutlineKind(kind: 'color' | 'gradient') {
+    const outline = shapeShown?.outline
+    if (!outline || !!outline.gradient === (kind === 'gradient')) return
+    setGradientStop(0)
+    if (kind === 'gradient') changeOutline({ gradient: gradientFrom(outline.color) }, shapeIsLine ? t('Line gradient') : t('Outline gradient'))
+    else changeOutline({ gradient: undefined, color: outline.gradient?.stops[0].color ?? outline.color }, shapeIsLine ? t('Line color') : t('Outline color'))
   }
 
   // Changes how the photo inside the picked shape or text sits.
@@ -3985,6 +4067,8 @@ export default function App() {
           deletePoint: pen.deletePoint,
         }}
         onShapeTypeChange={(type) => setShapeDefaults((d) => ({ ...d, geometry: { ...d.geometry, type } }))}
+        drawSteady={drawSteady}
+        onDrawSteady={setDrawSteady}
         onAddText={commands.addText}
         onAddTable={commands.addTable}
         crop={{
@@ -4117,6 +4201,7 @@ export default function App() {
                 arrange={corners.pending ? null : arrangeControls}
                 shapes={shapeDrawing}
                 pen={tool === 'pen' ? pen : null}
+                draw={tool === 'draw' ? { color: shapeDefaults.line.color, width: shapeDefaults.line.width, onDrawn: drawnLine } : null}
                 onEditShape={editPoints}
                 photoMove={
                   photoMoveOn
@@ -4332,7 +4417,15 @@ export default function App() {
                     onNoFill={() => changeShape(t('No fill'), () => ({ fill: { kind: 'none' } }), (d) => ({ ...d, fill: null, gradient: null }))}
                     onNoOutline={() => changeShape(t('No outline'), () => ({ outline: null }), (d) => ({ ...d, outline: null }))}
                     onOutlineWidth={changeOutlineWidth}
-                  onOutlineDash={changeOutlineDash}
+                    onOutlineDash={changeOutlineDash}
+                    onOutline={(patch, label) => changeOutline(patch, label)}
+                    onOutlineKind={changeOutlineKind}
+                    onOutlineGradient={(gradient, label, mergeKey) => changeOutline({ gradient }, label, mergeKey ?? `outline-gradient-${label}`)}
+                    onOutlineStop={(index) => {
+                      setEffectColor(null)
+                      setColorTarget('outline')
+                      setGradientStop(index)
+                    }}
                     onFillKind={changeFillKind}
                     onGradient={changeGradient}
                     onPattern={changePattern}

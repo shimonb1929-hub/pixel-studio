@@ -1,16 +1,17 @@
 import { BendEditor } from './BendEditor.tsx'
 import { ReshapeTools } from './ReshapeTools.tsx'
 import type { Warp } from '../editor/warp.ts'
-import { ArrowRight, Blend, CircleHelp, Grid2x2, Focus, ImagePlus, Move, PenTool, Square, X } from 'lucide-react'
+import { ArrowRight, Blend, ChevronDown, CircleHelp, Grid2x2, Focus, ImagePlus, Move, PenTool, Square, X } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { cssGradient, type Gradient } from '../editor/gradient.ts'
 import { GradientEditor } from './GradientEditor.tsx'
 import { PatternEditor } from './PatternEditor.tsx'
 import type { Pattern } from '../editor/pattern.ts'
 import { isLineShape } from '../editor/objects.ts'
-import type { OutlineDash, ShapeFill, ShapeGeometry, ShapeOutline } from '../editor/types.ts'
+import type { OutlineCorners, OutlineDash, OutlineEnds, OutlinePlace, ShapeFill, ShapeGeometry, ShapeOutline, ThickThin } from '../editor/types.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Button, Slider } from './ui.tsx'
-import { t } from '../i18n/i18n.ts'
+import { msg, t } from '../i18n/i18n.ts'
 
 export type ColorTarget = 'fill' | 'outline'
 
@@ -62,6 +63,12 @@ interface ShapePanelProps {
   onNoOutline: () => void
   onOutlineWidth: (width: number) => void
   onOutlineDash: (dash: OutlineDash) => void
+  // Ends, corners, where the outline sits, and thick and thin: undefined in the change takes it away.
+  onOutline: (patch: Partial<ShapeOutline>, label: string) => void
+  // A plain color or a gradient along the outline.
+  onOutlineKind: (kind: 'color' | 'gradient') => void
+  onOutlineGradient: (gradient: Gradient, label: string, mergeKey?: string) => void
+  onOutlineStop: (index: number) => void
   // A plain color, a gradient or a pattern inside.
   onFillKind: (kind: 'color' | 'gradient' | 'pattern') => void
   onGradient: (gradient: Gradient, label: string, mergeKey?: string) => void
@@ -114,12 +121,100 @@ function DashChoice({ value, line, onChange }: { value: OutlineDash; line: boole
   )
 }
 
+interface Choice<T> {
+  value: T
+  label: string
+  description: string
+  // A small drawing of the choice, 44 × 16.
+  icon: ReactNode
+}
+
+// A row of small pictured choices with a name above, like the line styles.
+function ChoiceRow<T extends string>({ label, help, value, choices, onChange }: { label: string; help: string; value: T; choices: Choice<T>[]; onChange: (value: T) => void }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Tooltip title={label} description={help} className="flex self-start">
+        <span className="cursor-help text-[11px] font-medium text-ink-2">{label}</span>
+      </Tooltip>
+      <div role="radiogroup" aria-label={label} className="flex gap-1 rounded-[10px] border border-line bg-subtle p-1">
+        {choices.map((choice) => (
+          <Tooltip key={choice.value} title={choice.label} description={choice.description} className="flex min-w-0 flex-1">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={value === choice.value}
+              aria-label={choice.label}
+              onClick={() => onChange(choice.value)}
+              className={`flex h-9 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md transition-colors ${value === choice.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'}`}
+            >
+              <svg width="44" height="16" viewBox="0 0 44 16" aria-hidden>
+                {choice.icon}
+              </svg>
+            </button>
+          </Tooltip>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const endIcon = (cap: 'round' | 'butt' | 'square') => (
+  <>
+    <line x1="6" y1="8" x2="30" y2="8" stroke="currentColor" strokeWidth="8" strokeLinecap={cap} />
+    <line x1="30" y1="2" x2="30" y2="14" stroke="var(--color-accent, #3b5bfd)" strokeWidth="1.2" />
+  </>
+)
+const cornerIcon = (join: 'round' | 'miter' | 'bevel') => <polyline points="8,14 22,4 36,14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinejoin={join} strokeMiterlimit={10} />
+const placeIcon = (place: OutlinePlace) => {
+  const shift = place === 'inside' ? 2.5 : place === 'outside' ? -2.5 : 0
+  return (
+    <>
+      <rect x={10 + shift} y={3 + shift} width={24 - shift * 2} height={10 - shift * 2} rx="1" fill="none" stroke="currentColor" strokeWidth="5" opacity="0.55" />
+      <rect x="10" y="3" width="24" height="10" rx="1" fill="none" stroke="var(--color-accent, #3b5bfd)" strokeWidth="1.2" strokeDasharray="2 1.5" />
+    </>
+  )
+}
+const thickIcon = (d: string) => <path d={d} fill="currentColor" />
+
+const ENDS: Choice<OutlineEnds>[] = [
+  { value: 'round', label: msg('Round'), description: msg('The line ends in a half circle, soft like a marker.'), icon: endIcon('round') },
+  { value: 'flat', label: msg('Flat'), description: msg('The line stops straight across, right at its end.'), icon: endIcon('butt') },
+  { value: 'square', label: msg('Square'), description: msg('The line stops straight across, a little past its end, so lines meeting at a corner close neatly.'), icon: endIcon('square') },
+]
+const CORNERS: Choice<OutlineCorners>[] = [
+  { value: 'round', label: msg('Round'), description: msg('Corners are softly rounded.'), icon: cornerIcon('round') },
+  { value: 'sharp', label: msg('Pointed'), description: msg('Corners come to a sharp point.'), icon: cornerIcon('miter') },
+  { value: 'cut', label: msg('Cut'), description: msg('The tip of each corner is cut off straight.'), icon: cornerIcon('bevel') },
+]
+const PLACES: Choice<OutlinePlace>[] = [
+  { value: 'inside', label: msg('Inside'), description: msg('The outline sits inside the shape, so the shape stays exactly its size.'), icon: placeIcon('inside') },
+  { value: 'middle', label: msg('On the edge'), description: msg('The outline sits on the edge: half inside the shape, half outside.'), icon: placeIcon('middle') },
+  { value: 'outside', label: msg('Outside'), description: msg('The outline sits all around the outside, so none of the inside is covered.'), icon: placeIcon('outside') },
+]
+type ThickChoice = ThickThin | 'even'
+const THICK_THIN: Choice<ThickChoice>[] = [
+  { value: 'even', label: msg('Even'), description: msg('The same thickness all along.'), icon: thickIcon('M4 6h36v4H4z') },
+  { value: 'pointed', label: msg('Pointed'), description: msg('Thin at both ends and thick in the middle, like a brush stroke or a leaf.'), icon: thickIcon('M4 8Q22 -1 40 8Q22 17 4 8z') },
+  { value: 'grow', label: msg('Thin start'), description: msg('Starts thin and grows thicker toward the end.'), icon: thickIcon('M4 8L40 3v10z') },
+  { value: 'shrink', label: msg('Thin end'), description: msg('Starts thick and gets thinner toward the end, like a flick of the pen.'), icon: thickIcon('M4 3L40 8L4 13z') },
+]
+const BY_HAND: Choice<ThickChoice> = { value: 'hand', label: msg('By hand'), description: msg('Thicker where your pen pressed harder, just as you drew it.'), icon: thickIcon('M4 8C10 4 14 4 20 6S32 12 40 8C32 10 26 12 20 10S10 10 4 8z') }
+
+// Words in the lists above are shown through t().
+function translated<T>(choices: Choice<T>[]): Choice<T>[] {
+  return choices.map((c) => ({ ...c, label: t(c.label), description: t(c.description) }))
+}
+
 // The look of the selected shape (or of new ones): its colors, outline and corners.
 export function ShapePanel(props: ShapePanelProps) {
   const { geometry, fill, outline } = props
   const line = isLineShape(geometry)
   const fillColor = fill.kind === 'color' ? fill.color : fill.kind === 'gradient' ? cssGradient(fill.gradient) : fill.kind === 'pattern' ? fill.pattern.color : null
   const target = line ? 'outline' : props.colorTarget
+  // Ends, corners and where the outline sits wait under "More", so the panel stays calm.
+  const [more, setMore] = useState(false)
+  const closed = !line
+  const outlineGradient = outline?.gradient ?? null
 
   return (
     <section aria-label={t("Shape")} className="shrink-0 rounded-card border border-line bg-surface p-4 shadow-card">
@@ -147,7 +242,7 @@ export function ShapePanel(props: ShapePanelProps) {
         )}
         <Swatch
           label={line ? t('Line') : t('Outline')}
-          color={outline?.color ?? null}
+          color={outlineGradient ? cssGradient(outlineGradient) : (outline?.color ?? null)}
           active={target === 'outline'}
           onClick={() => props.onColorTarget('outline')}
           description={line ? t('The color of the line. Choose it in the Color panel.') : t('The line around the shape. While this is picked, the Color panel colors the outline.')}
@@ -180,6 +275,32 @@ export function ShapePanel(props: ShapePanelProps) {
             ))}
           </div>
         )}
+        {target === 'outline' && outline && (
+          <div role="radiogroup" aria-label={line ? t('Line color kind') : t('Outline color kind')} className="flex shrink-0 gap-0.5 rounded-[10px] border border-line bg-subtle p-0.5">
+            {(
+              [
+                { kind: 'color', label: t('Color'), icon: Square, description: line ? t('Color the line with one plain color.') : t('Color the outline with one plain color.') },
+                { kind: 'gradient', label: t('Gradient'), icon: Blend, description: line ? t('Color the line with colors that fade smoothly into each other.') : t('Color the outline with colors that fade smoothly into each other.') },
+              ] as const
+            ).map((choice) => (
+              <Tooltip key={choice.kind} title={choice.label} description={choice.description}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={(outlineGradient ? 'gradient' : 'color') === choice.kind}
+                  aria-label={choice.label}
+                  onClick={() => props.onOutlineKind(choice.kind)}
+                  className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-colors ${
+                    (outlineGradient ? 'gradient' : 'color') === choice.kind ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'
+                  }`}
+                >
+                  <choice.icon size={14} strokeWidth={1.9} />
+                  {choice.label}
+                </button>
+              </Tooltip>
+            ))}
+          </div>
+        )}
         {target === 'fill' && fill.kind !== 'none' && (
           <Button variant="ghost" className="h-9 px-2 text-[12px]" onClick={props.onNoFill} tip={{ title: t('No fill'), description: t('Leave the inside empty and see-through, so only the outline shows.') }}>
             <X size={14} />
@@ -200,6 +321,12 @@ export function ShapePanel(props: ShapePanelProps) {
         </div>
       )}
 
+      {target === 'outline' && outlineGradient && (
+        <div className="mt-3">
+          <GradientEditor gradient={outlineGradient} stop={Math.min(props.gradientStop, outlineGradient.stops.length - 1)} onStop={props.onOutlineStop} onChange={props.onOutlineGradient} />
+        </div>
+      )}
+
       {target === 'fill' && fill.kind === 'gradient' && (
         <div className="mt-3">
           <GradientEditor gradient={fill.gradient} stop={Math.min(props.gradientStop, fill.gradient.stops.length - 1)} onStop={props.onGradientStop} onChange={props.onGradient} />
@@ -217,6 +344,15 @@ export function ShapePanel(props: ShapePanelProps) {
           />
         )}
         {(outline || line) && <DashChoice value={outline?.dash ?? 'solid'} line={line} onChange={props.onOutlineDash} />}
+        {line && (
+          <ChoiceRow<ThickChoice>
+            label={t('Thick and thin')}
+            help={t('Make the line thicker in some places and thinner in others, like a real pen or brush.')}
+            value={outline?.thickThin ?? 'even'}
+            choices={translated(outline?.widths ? [...THICK_THIN, BY_HAND] : THICK_THIN)}
+            onChange={(value) => props.onOutline({ thickThin: value === 'even' ? undefined : value }, t('Thick and thin'))}
+          />
+        )}
         {geometry.type === 'rectangle' && (
           <Slider
             label={t("Round corners")}
@@ -250,6 +386,52 @@ export function ShapePanel(props: ShapePanelProps) {
               {t('Arrow head')}
             </button>
           </Tooltip>
+        )}
+        {(outline || line) && (
+          <Tooltip
+            title={t('More')}
+            description={line ? t('Shows how the ends and corners of the line look.') : t('Shows how the corners of the outline look, and whether it sits inside, on the edge or outside the shape.')}
+            className="flex self-start"
+          >
+            <button
+              type="button"
+              aria-expanded={more}
+              onClick={() => setMore(!more)}
+              className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-subtle hover:text-ink"
+            >
+              <ChevronDown size={15} className={`transition-transform ${more ? 'rotate-180' : ''}`} aria-hidden />
+              {t('More')}
+            </button>
+          </Tooltip>
+        )}
+        {(outline || line) && more && (
+          <div className="flex flex-col gap-3 border-t border-line pt-3">
+            {line && (
+              <ChoiceRow<OutlineEnds>
+                label={t('Line ends')}
+                help={t('How the two ends of the line look.')}
+                value={outline?.ends ?? 'round'}
+                choices={translated(ENDS)}
+                onChange={(value) => props.onOutline({ ends: value === 'round' ? undefined : value }, t('Line ends'))}
+              />
+            )}
+            <ChoiceRow<OutlineCorners>
+              label={t('Corner look')}
+              help={line ? t('How the line looks where it turns a sharp corner.') : t('How the outline looks at the corners of the shape.')}
+              value={outline?.corners ?? 'round'}
+              choices={translated(CORNERS)}
+              onChange={(value) => props.onOutline({ corners: value === 'round' ? undefined : value }, t('Corner look'))}
+            />
+            {closed && (
+              <ChoiceRow<OutlinePlace>
+                label={t('Outline sits')}
+                help={t('Whether the outline sits inside the shape, on its edge, or around the outside.')}
+                value={outline?.place ?? 'middle'}
+                choices={translated(PLACES)}
+                onChange={(value) => props.onOutline({ place: value === 'middle' ? undefined : value }, t('Outline sits'))}
+              />
+            )}
+          </div>
         )}
       </div>
 

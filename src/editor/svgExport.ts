@@ -3,8 +3,7 @@ import { drawLayer } from './compose.ts'
 import { createCanvas, getContext2d } from './document.ts'
 import { effectsReach } from './effects.ts'
 import { gradientLine, type Gradient } from './gradient.ts'
-import { arrowLength, canFill, fillRule, hasArrow, isLineShape, layerBounds, outlineDash, photoPlacement, scaledPath, shapePath, type PathSink } from './objects.ts'
-import { endDirection } from './path.ts'
+import { arrowHead, arrowWidth, canFill, fillRule, hasArrow, isLineShape, layerBounds, outlineCap, outlineDash, outlineJoin, outlinePlace, photoPlacement, shapePath, thickThinPath, type PathSink } from './objects.ts'
 import { patternPath } from './pattern.ts'
 import { tableParts, tableTexts } from './table.ts'
 import type { EditorDocument, Layer, PixelLayer, ShapeLayer, TextLayer } from './types.ts'
@@ -130,23 +129,37 @@ function shapeSvg(layer: ShapeLayer, ids: Ids, defs: string[]): string {
     }
   }
   if (outline && outline.width > 0) {
-    const dash = outlineDash(outline)
-    const cap = dash ? dash.cap : isLineShape(geometry) ? 'round' : 'butt'
-    const dashes = dash ? ` stroke-dasharray="${dash.pattern.map(n).join(' ')}"` : ''
-    parts.push(`<path d="${path}" fill="none" stroke="${outline.color}" stroke-width="${n(outline.width)}" stroke-linejoin="round" stroke-linecap="${cap}"${dashes}/>`)
-    if (hasArrow(geometry)) {
-      const length = arrowLength(outline.width)
-      let tip = { x: w / 2, y: 0 }
-      let dir = { x: 1, y: 0 }
-      if (geometry.type === 'path') {
-        const pen = scaledPath(geometry, w, h)
-        tip = pen.nodes[pen.nodes.length - 1]
-        dir = endDirection(pen)
+    let paint = outline.color
+    if (outline.gradient) {
+      const id = ids.next('outline')
+      defs.push(gradientDef(id, outline.gradient, w, h))
+      paint = `url(#${id})`
+    }
+    const thin = thickThinPath(geometry, outline, w, h, new SvgPath())
+    if (thin) {
+      parts.push(`<path d="${thin.d}" fill="${paint}"/>`)
+    } else {
+      const dash = outlineDash(outline)
+      const cap = outlineCap(outline, isLineShape(geometry))
+      const join = outlineJoin(outline)
+      const dashes = dash ? ` stroke-dasharray="${dash.pattern.map(n).join(' ')}"` : ''
+      const place = outlinePlace(geometry, outline)
+      let clip = ''
+      if (place !== 'middle') {
+        // Inside or outside: a line twice as thick, cut to the inside of the shape or to all around it.
+        const id = ids.next('outline-place')
+        const far = Math.max(w, h) + outline.width * 4 + 10
+        const around = place === 'outside' ? `M${n(-far)} ${n(-far)}H${n(far)}V${n(far)}H${n(-far)}Z` : ''
+        const evenodd = place === 'outside' || rule ? ' clip-rule="evenodd"' : ''
+        defs.push(`<clipPath id="${id}"><path d="${around}${path}"${evenodd}/></clipPath>`)
+        clip = ` clip-path="url(#${id})"`
       }
-      const back = { x: tip.x - dir.x * length, y: tip.y - dir.y * length }
-      const side = { x: -dir.y * length * 0.6, y: dir.x * length * 0.6 }
-      const points = [tip, { x: back.x + side.x, y: back.y + side.y }, { x: back.x - side.x, y: back.y - side.y }]
-      parts.push(`<polygon points="${points.map((p) => `${n(p.x)},${n(p.y)}`).join(' ')}" fill="${outline.color}"/>`)
+      const width = place === 'middle' ? outline.width : outline.width * 2
+      parts.push(`<path${clip} d="${path}" fill="none" stroke="${paint}" stroke-width="${n(width)}" stroke-linejoin="${join}"${join === 'miter' ? ' stroke-miterlimit="10"' : ''} stroke-linecap="${cap}"${dashes}/>`)
+    }
+    if (hasArrow(geometry)) {
+      const points = arrowHead(geometry, arrowWidth(outline), w, h)
+      parts.push(`<polygon points="${points.map((p) => `${n(p.x)},${n(p.y)}`).join(' ')}" fill="${paint}"/>`)
     }
   }
   return `<g transform="${boxTransform(layer.box)}">${parts.join('')}</g>`

@@ -51,6 +51,7 @@ import { isCurved } from '../text/textCurve.ts'
 import { TextEditBox, type TextEditing } from './TextEditBox.tsx'
 import { unitShort } from './unitWords.ts'
 import type { PenControls } from '../hooks/usePen.ts'
+import type { HandSpot } from '../editor/freehand.ts'
 import { live, msg, t } from '../i18n/i18n.ts'
 
 // A box with handles being edited on the canvas: around the selected part of a layer, or the crop frame.
@@ -162,6 +163,8 @@ export interface CanvasViewProps {
   shapes: ShapeDrawing | null
   // The Pen: drawing paths point by point, and changing the points of a picked pen shape.
   pen: PenControls | null
+  // Draw: lines drawn by hand that stay sharp, editable lines.
+  draw: DrawControls | null
   // With Fade: brushing softly hides part of the picked thing, or brings hidden parts back. Holding
   // Alt does the other one.
   fade: { brush: HideBrush; mode: HideMode; onStroke: (layerId: string, hide: LayerHide, mode: HideMode) => void } | null
@@ -175,6 +178,14 @@ export interface CanvasViewProps {
   onEditTable: (layerId: string, point: Point) => void
   // Double-clicking a pen shape with Arrange shows its points, to reshape it.
   onEditShape: (layerId: string) => void
+}
+
+export interface DrawControls {
+  // How the line looks while it's being drawn.
+  color: string
+  width: number
+  // The spots the hand went through, in design pixels, and how far in the view is zoomed.
+  onDrawn: (spots: HandSpot[], zoom: number) => void
 }
 
 export interface CloneControls {
@@ -347,6 +358,11 @@ const GUIDE_COLOR = '#e8457a'
 const LAYOUT_COLOR = 'rgba(124, 92, 230, 0.55)'
 
 const SHAPE_LABELS: Record<SelectionShape, string> = live({ rectangle: msg('Select rectangle'), ellipse: msg('Select oval'), freehand: msg('Select freehand area'), magic: msg('Select thing'), color: msg('Select same color'), paint: msg('Paint to select') })
+
+// A spot the hand passed while drawing, with how hard a pen pressed there.
+function handSpot(event: globalThis.PointerEvent, point: Point): HandSpot {
+  return event.pointerType === 'pen' && event.pressure > 0 ? { ...point, pressure: event.pressure } : point
+}
 
 function pressureOf(event: globalThis.PointerEvent): number {
   // Only pens report real pressure; a mouse or finger always paints at full size.
@@ -828,6 +844,8 @@ export function CanvasView(props: CanvasViewProps) {
   const lineRef = useRef<{ pointerId: number; kind: 'cut' | 'erase'; points: Point[]; startClient: Point; layerId?: string; radius?: number } | null>(null)
   const textRef = useRef<TextDrag | null>(null)
   const penRef = useRef<number | null>(null)
+  // A line being drawn by hand with Draw.
+  const drawRef = useRef<{ pointerId: number; spots: HandSpot[] } | null>(null)
   const [penCursor, setPenCursor] = useState('crosshair')
   // The object a click would pick right now, outlined while the pointer is over it.
   const hoverLayerRef = useRef<Layer | null>(null)
@@ -857,6 +875,7 @@ export function CanvasView(props: CanvasViewProps) {
       fadeRef.current ||
       lineRef.current ||
       textRef.current ||
+      drawRef.current ||
       penRef.current !== null
     )
 
@@ -1050,6 +1069,21 @@ export function CanvasView(props: CanvasViewProps) {
     if (p.pen && p.tool === 'pen') p.pen.draw(ctx, p.viewport)
     const line = lineRef.current
     if (line) drawLineGesture(ctx, line, p.viewport)
+    const hand = drawRef.current
+    if (hand && p.draw && hand.spots.length > 0) {
+      // The line as the hand goes, in its color and thickness; it turns into smooth curves when let go.
+      ctx.save()
+      ctx.setTransform(dpr * p.viewport.zoom, 0, 0, dpr * p.viewport.zoom, dpr * p.viewport.panX, dpr * p.viewport.panY)
+      ctx.strokeStyle = p.draw.color
+      ctx.lineWidth = Math.max(p.draw.width, 1 / p.viewport.zoom)
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.beginPath()
+      hand.spots.forEach((spot, i) => (i === 0 ? ctx.moveTo(spot.x, spot.y) : ctx.lineTo(spot.x, spot.y)))
+      if (hand.spots.length === 1) ctx.lineTo(hand.spots[0].x + 0.01, hand.spots[0].y)
+      ctx.stroke()
+      ctx.restore()
+    }
 
     const hover = hoverRef.current
     if (!hover || panRef.current || moveRef.current || p.spaceHeld) return
@@ -1860,6 +1894,10 @@ export function CanvasView(props: CanvasViewProps) {
       const point = event.altKey ? documentPoint(event.clientX, event.clientY) : snapPoint(documentPoint(event.clientX, event.clientY), others)
       event.currentTarget.setPointerCapture(event.pointerId)
       shapeRef.current = { pointerId: event.pointerId, start: point, current: point, constrain: event.shiftKey, moved: false, startClient: { x: event.clientX, y: event.clientY }, others, lined: null }
+    } else if (tool === 'draw' && props.draw) {
+      event.currentTarget.setPointerCapture(event.pointerId)
+      drawRef.current = { pointerId: event.pointerId, spots: [handSpot(event.nativeEvent, documentPoint(event.clientX, event.clientY))] }
+      requestOverlay()
     } else if (tool === 'pen' && props.pen) {
       event.currentTarget.setPointerCapture(event.pointerId)
       penRef.current = event.pointerId
@@ -1991,6 +2029,16 @@ export function CanvasView(props: CanvasViewProps) {
     if (textDrag && textDrag.pointerId === event.pointerId) {
       textDrag.current = point
       if (!textDrag.moved && Math.hypot(event.clientX - textDrag.startClient.x, event.clientY - textDrag.startClient.y) >= clickSlop(event)) textDrag.moved = true
+      requestOverlay()
+      return
+    }
+
+    const hand = drawRef.current
+    if (hand && hand.pointerId === event.pointerId) {
+      // Every spot the pointer passed, even between screen updates, so fast lines stay true.
+      const native = event.nativeEvent
+      const all = typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents() : []
+      for (const e of all.length ? all : [native]) hand.spots.push(handSpot(e, documentPoint(e.clientX, e.clientY)))
       requestOverlay()
       return
     }
@@ -2172,6 +2220,11 @@ export function CanvasView(props: CanvasViewProps) {
       else finishText()
     }
     if (penRef.current === event.pointerId) finishPen(cancelled)
+    if (drawRef.current?.pointerId === event.pointerId) {
+      const { spots } = drawRef.current
+      drawRef.current = null
+      if (!cancelled) propsRef.current.draw?.onDrawn(spots, propsRef.current.viewport.zoom)
+    }
     stopComparing(event.pointerId)
     requestOverlay()
   }
@@ -2210,6 +2263,7 @@ export function CanvasView(props: CanvasViewProps) {
     if (tool === 'move' || (tool === 'select' && overSelection)) return 'move'
     if (tool === 'text') return 'text'
     if (tool === 'pen') return penCursor
+    if (tool === 'draw') return 'crosshair'
     if (pickMode || copyPicking || tool === 'select' || tool === 'fill' || tool === 'shape' || tool === 'cut') return 'crosshair'
     if (outlineVisible) return 'none'
     return painting ? 'crosshair' : 'default'
