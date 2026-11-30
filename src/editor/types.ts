@@ -138,12 +138,34 @@ export interface PhotoFill {
 
 export type OutlineDash = 'solid' | 'dashed' | 'dotted'
 
+// How the ends of a line look: round, cut straight at the end, or cut straight a little past it.
+export type OutlineEnds = 'round' | 'flat' | 'square'
+// How the outline goes round a corner: rounded, coming to a point, or cut off.
+export type OutlineCorners = 'round' | 'sharp' | 'cut'
+// Where the outline of a closed shape sits: on its edge (half in, half out), all inside or all outside.
+export type OutlinePlace = 'middle' | 'inside' | 'outside'
+// A line that gets thicker and thinner along the way: thin at both ends, growing from thin, ending
+// thin, or following the hand that drew it (`widths`).
+export type ThickThin = 'pointed' | 'grow' | 'shrink' | 'hand'
+
 export interface ShapeOutline {
   color: string
   // In design pixels.
   width: number
   // A line of dashes or dots instead of a solid one. Missing means solid.
   dash?: OutlineDash
+  // Missing means round for lines.
+  ends?: OutlineEnds
+  // Missing means round.
+  corners?: OutlineCorners
+  // Missing means middle. Only closed shapes use it.
+  place?: OutlinePlace
+  // Colors fading along the outline instead of `color`.
+  gradient?: Gradient
+  // Missing means the same thickness all along. Only lines use it.
+  thickThin?: ThickThin
+  // For 'hand': how thick the line is (0 to 1 of `width`) at evenly spaced spots from start to end.
+  widths?: number[]
 }
 
 // A shape that stays sharp at any size and stays editable.
@@ -362,4 +384,4 @@ export interface Viewport {
   panY: number
 }
 
-export type ToolId = 'move' | 'select' | 'crop' | 'shape' | 'pen' | 'text' | 'brush' | 'eraser' | 'fade' | 'fill' | 'picker' | 'adjust' | 'heal' | 'clone' | 'push' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'select' | 'crop' | 'shape' | 'pen' | 'draw' | 'text' | 'brush' | 'eraser' | 'fade' | 'fill' | 'picker' | 'adjust' | 'heal' | 'clone' | 'push' | 'hand' | 'zoom'
