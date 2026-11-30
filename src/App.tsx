@@ -105,7 +105,7 @@ import {
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
-import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, polygonPoints } from './editor/objects.ts'
+import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints } from './editor/objects.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
 import { FadePanel } from './components/FadeOptions.tsx'
@@ -4440,7 +4440,7 @@ export default function App() {
                     onChoosePhoto={editingShape && pickedShapes < 2 ? () => pickFile({ into: editingShape.id }) : undefined}
                     join={doc && joinable(doc, targets()) ? (targets().length > 1 ? 'join' : 'close') : null}
                     onJoin={() => joinLineEnds(targets())}
-                    onLineIntoShape={editingShape && pickedShapes < 2 && editingShape.outline && editingShape.outline.width > 0 ? () => lineIntoShape(editingShape.id) : undefined}
+                    onLineIntoShape={editingShape && pickedShapes < 2 && editingShape.outline && editingShape.outline.width > 0 && outlineIsPlain(editingShape.outline) ? () => lineIntoShape(editingShape.id) : undefined}
                     onGrow={editingShape && pickedShapes < 2 && canFill(editingShape.geometry) ? (amount, key) => growOrShrink(editingShape.id, amount, key) : undefined}
                     photo={photoControls(editingShape)}
                   />

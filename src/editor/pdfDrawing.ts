@@ -5,8 +5,7 @@ import { createCanvas, getContext2d } from './document.ts'
 import { effectsReach, hasEffects, type BlendMode } from './effects.ts'
 import { intersectRect, unionRect, type Rect } from './geometry.ts'
 import { paintPage } from './gradient.ts'
-import { arrowLength, canFill, fillRule, hasArrow, isLineShape, layerBounds, outlineDash, scaledPath, shapePath, type PathSink } from './objects.ts'
-import { endDirection } from './path.ts'
+import { arrowHead, arrowWidth, canFill, fillRule, hasArrow, isLineShape, layerBounds, outlineCap, outlineDash, outlineIsPlain, outlineJoin, shapePath, type PathSink } from './objects.ts'
 import type { PdfDrawing, PdfInkImage } from './pdf.ts'
 import type { PdfLayout } from './pdfLayout.ts'
 import { letterOutline } from './pdfLetters.ts'
@@ -111,7 +110,8 @@ export function shapeIsLines(layer: ShapeLayer): boolean {
   if (!plainLayer(layer)) return false
   const fills = canFill(layer.geometry) && layer.fill.kind !== 'none'
   if (fills && layer.fill.kind !== 'color') return false
-  return true
+  // Outlines with a gradient, changing thickness, or sitting inside or outside the edge are pictures.
+  return outlineIsPlain(layer.outline)
 }
 
 export function shapeOps(layer: ShapeLayer): string {
@@ -123,20 +123,12 @@ export function shapeOps(layer: ShapeLayer): string {
   if (canFill(geometry) && fill.kind === 'color') ops += `${inks(fill.color)} k ${path}${fillRule(geometry) === 'evenodd' ? 'f*' : 'f'}\n`
   if (outline && outline.width > 0) {
     const dash = outlineDash(outline)
-    const cap = dash ? dash.cap : isLineShape(geometry) ? 'round' : 'butt'
-    ops += `${inks(outline.color)} K ${n(outline.width)} w 1 j ${cap === 'round' ? 1 : 0} J ${dash ? `[${dash.pattern.map(n).join(' ')}] 0 d` : '[] 0 d'}\n${path}S\n`
+    const cap = { butt: 0, round: 1, square: 2 }[outlineCap(outline, isLineShape(geometry))]
+    const join = { miter: 0, round: 1, bevel: 2 }[outlineJoin(outline)]
+    ops += `${inks(outline.color)} K ${n(outline.width)} w ${join} j ${cap} J ${dash ? `[${dash.pattern.map(n).join(' ')}] 0 d` : '[] 0 d'}\n${path}S\n`
     if (hasArrow(geometry)) {
-      const length = arrowLength(outline.width)
-      let tip = { x: w / 2, y: 0 }
-      let dir = { x: 1, y: 0 }
-      if (geometry.type === 'path') {
-        const pen = scaledPath(geometry, w, h)
-        tip = pen.nodes[pen.nodes.length - 1]
-        dir = endDirection(pen)
-      }
-      const back = { x: tip.x - dir.x * length, y: tip.y - dir.y * length }
-      const side = { x: -dir.y * length * 0.6, y: dir.x * length * 0.6 }
-      ops += `${inks(outline.color)} k ${n(tip.x)} ${n(tip.y)} m ${n(back.x + side.x)} ${n(back.y + side.y)} l ${n(back.x - side.x)} ${n(back.y - side.y)} l h f\n`
+      const [tip, left, right] = arrowHead(geometry, arrowWidth(outline), w, h)
+      ops += `${inks(outline.color)} k ${n(tip.x)} ${n(tip.y)} m ${n(left.x)} ${n(left.y)} l ${n(right.x)} ${n(right.y)} l h f\n`
     }
   }
   return ops + 'Q\n'

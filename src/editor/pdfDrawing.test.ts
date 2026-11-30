@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { buildPdf } from './pdf.ts'
-import { inks, PdfPath, toInks } from './pdfDrawing.ts'
+import { inks, PdfPath, shapeIsLines, toInks } from './pdfDrawing.ts'
+import type { ShapeLayer } from './types.ts'
+
+const square = (outline: ShapeLayer['outline']): ShapeLayer => ({
+  id: 's',
+  kind: 'shape',
+  name: 'Shape',
+  visible: true,
+  opacity: 1,
+  locked: false,
+  adjust: null,
+  box: { cx: 50, cy: 50, width: 40, height: 40, rotation: 0 },
+  geometry: { type: 'rectangle', corners: 0, sides: 5, arrow: false },
+  fill: { kind: 'color', color: '#3b5bfd' },
+  outline,
+})
 
 const text = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes)
 
@@ -32,6 +47,11 @@ describe('print-shop PDF', () => {
     oval.ellipse(0, 0, 5, 3)
     expect(oval.d.startsWith('5 0 m ')).toBe(true)
     expect(oval.d.match(/ c /g)).toHaveLength(4)
+  })
+
+  it('draws plain outlines as lines, and outlines inside or outside the edge as pictures', () => {
+    expect(shapeIsLines(square({ color: '#000000', width: 4 }))).toBe(true)
+    expect(shapeIsLines(square({ color: '#000000', width: 4, place: 'inside' }))).toBe(false)
   })
 
   it('writes drawn pages with pictures in print inks, their see-through parts, and how things mix', () => {
