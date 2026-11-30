@@ -39,7 +39,7 @@ import { Toast, type Notice } from './components/Toast.tsx'
 import { ToolDock } from './components/ToolDock.tsx'
 import { ToolOptions, type ArrangeBarControls, type CropShape, type TextWrapControls } from './components/ToolOptions.tsx'
 import { canWrapText, defaultTextWrap, wrapTextOn } from './text/wrapAround.ts'
-import { Eclipse, File, Palette, Shapes, SlidersHorizontal, Table2, Type, type LucideIcon } from 'lucide-react'
+import { Clapperboard, Eclipse, File, Palette, Shapes, SlidersHorizontal, Table2, Type, type LucideIcon } from 'lucide-react'
 import { OPEN_YOUR_PANELS, PanelButtons, SidePanels, type OpenPanel } from './components/SidePanels.tsx'
 import { PHONE_SCREEN, useMediaQuery, WIDE_SCREEN } from './hooks/useMediaQuery.ts'
 import { TopBar } from './components/TopBar.tsx'
@@ -54,6 +54,10 @@ import { GuideLines } from './components/GuideLines.tsx'
 import { changeCaseOf, hasCase, type LetterCase } from './text/letterCase.ts'
 import { hasGuides, withGuides } from './editor/guides.ts'
 import { QuickBar } from './components/QuickBar.tsx'
+import { VideoPanel } from './components/video/VideoPanel.tsx'
+import { VideoTimeline } from './components/video/VideoTimeline.tsx'
+import { VideoPlayer } from './components/video/VideoPlayer.tsx'
+import { timeline as videoTimeline, withMotion, withScene } from './video/motion.ts'
 import { setPointerSpot } from './hooks/usePointerSpot.ts'
 import { useRememberedChoice } from './hooks/useRememberedChoice.ts'
 import { DesignInfo, SelectionBar, StartHere, ToolHint, ZoomControls } from './components/WorkspaceOverlays.tsx'
@@ -493,6 +497,9 @@ export default function App() {
   const wide = useMediaQuery(WIDE_SCREEN)
   const phone = useMediaQuery(PHONE_SCREEN)
   const [openPanel, setOpenPanel] = useState<OpenPanel | null>(null)
+  // The video studio: the same design, with its pages as scenes, a timeline and moves.
+  const [videoMode, setVideoMode] = useRememberedChoice('pixel-studio-video-studio')
+  const [player, setPlayer] = useState<{ from: number; download?: boolean } | null>(null)
   // Which kind of ready layout the layouts dialog shows first.
   const [layoutsKind, setLayoutsKind] = useState<KindChoice>('all')
   const [layoutsStart, setLayoutsStart] = useState<string | undefined>(undefined)
@@ -3090,6 +3097,16 @@ export default function App() {
       if (!d) return
       printDesign(d).catch((e) => problem(errorMessage(e)))
     },
+    videoStudio: () => {
+      settle()
+      setVideoMode(!videoMode)
+      if (!videoMode) setTool('move')
+    },
+    downloadVideo: () => {
+      settle()
+      if (!videoMode) setVideoMode(true)
+      setPlayer({ from: 0, download: true })
+    },
     download: () => {
       settle()
       if (!current()) return
@@ -4081,8 +4098,26 @@ export default function App() {
   const textColor = textPanelOn ? (textGradient ? textGradient.stops[Math.min(gradientStop, textGradient.stops.length - 1)].color : (textShown?.color ?? textDefaults.color)) : null
   const pageColorOn = !!doc && !activeNow && tool === 'move' && !textEdit
   // What the panels are for right now, in one word: names the button that opens them on a narrow screen.
+  // The scene being worked on in the video studio, and its panel.
+  const videoScene = videoMode && doc ? videoTimeline(doc)[pageIndex(doc)] : null
+  const videoPanel = doc && videoScene && (
+    <VideoPanel
+      doc={doc}
+      layer={activeNow ?? null}
+      scene={videoScene}
+      onMotion={(change, label, mergeKey) => {
+        const id = activeNow?.id
+        if (!id) return
+        editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id ? withMotion(l, change) : l)) }), mergeKey ? { mergeKey } : undefined)
+      }}
+      onScene={(change, label, mergeKey) => editor.change(label, (d) => withScene(d, videoScene.page.id, change), mergeKey ? { mergeKey } : undefined)}
+      onPlay={() => setPlayer({ from: videoScene.start })}
+      onDownload={() => setPlayer({ from: 0, download: true })}
+    />
+  )
   const [settingsName, settingsIcon]: [string, LucideIcon] =
-    adjustOn ? [t('Adjust'), SlidersHorizontal]
+    videoMode && doc ? [t('Video'), Clapperboard]
+    : adjustOn ? [t('Adjust'), SlidersHorizontal]
     : tableTarget ? [t('Table'), Table2]
     : textPanelOn ? [t('Text'), Type]
     : pageColorOn ? [t('Page'), File]
@@ -4194,7 +4229,8 @@ export default function App() {
         onRedo={commands.redo}
         onSearch={commands.search}
         onHelp={commands.help}
-        onDownload={commands.download}
+        onDownload={videoMode ? () => setPlayer({ from: 0, download: true }) : commands.download}
+        video={{ on: videoMode, toggle: commands.videoStudio }}
       />
 
       {/* Before a design is open there is nothing to use the tools on, so only the start screen shows. */}
@@ -4459,7 +4495,7 @@ export default function App() {
                 onFit={commands.fit}
               />
               <DesignInfo doc={doc} />
-              <PagesBar
+              {!videoMode && <PagesBar
                 doc={doc}
                 revision={editor.revision}
                 onGoTo={(index) => {
@@ -4479,7 +4515,7 @@ export default function App() {
                 pageNumbers={{ disabled: hasPageNumbers(doc), run: commands.pageNumbers }}
                 contentsList={{ label: findContents(doc) ? t('Update the contents list') : t('Add a contents list'), run: commands.contentsList }}
                 spreads={{ on: !!doc.spreads, run: commands.spreads }}
-              />
+              />}
             </>
           ) : (
             <WelcomeScreen
@@ -4514,7 +4550,7 @@ export default function App() {
             settingsName={settingsName}
             settingsIcon={settingsIcon}
             panels={{
-              settings: (
+              settings: videoMode && videoScene ? videoPanel : (
                 <>
                 {tableTarget && !adjustOn && (
                   <TablePanel
@@ -4717,6 +4753,25 @@ export default function App() {
           />
         )}
       </div>
+
+      {doc && videoMode && videoScene && (
+        <div className="shrink-0 px-2 pb-2 md:px-3 md:pb-3">
+          <VideoTimeline
+            doc={doc}
+            revision={editor.revision}
+            onGoTo={(index) => {
+              settle()
+              editor.goToPage(index)
+            }}
+            onAddScene={commands.addPage}
+            onCopyScene={commands.copyPage}
+            onPick={(id) => editor.select(id)}
+            onMotion={(id, change, label, mergeKey) => editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id ? withMotion(l, change) : l)) }), { mergeKey })}
+            onPlay={(from) => setPlayer({ from })}
+          />
+        </div>
+      )}
+      {doc && player && <VideoPlayer doc={doc} from={player.from} download={player.download} onClose={() => setPlayer(null)} />}
 
       <input
         ref={fileInputRef}

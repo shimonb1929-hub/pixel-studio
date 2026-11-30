@@ -27,6 +27,9 @@ export interface AppCommands {
   // Picks the page, so the Color panel colors it.
   colorPage: () => void
   download: () => void
+  // Turns the video studio on or off; the second opens it straight on making the video file.
+  videoStudio: () => void
+  downloadVideo: () => void
   downloadProject: () => void
   downloadPdf: () => void
   downloadSvg: () => void
@@ -303,6 +306,24 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['psd', 'photoshop', 'adobe', 'layers', 'send to designer', 'print shop'],
       needsDocument: true,
       run: () => c.downloadAs('psd'),
+    },
+    {
+      id: 'video-studio',
+      group: 'Design',
+      title: t('Make a video'),
+      description: t('Turn your design into a video: each page is a scene, and things come in, go out and move. Press again to go back to designing.'),
+      keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'motion', 'timeline', 'scenes', 'transition', 'mp4', 'animaker', 'reel', 'story'],
+      needsDocument: true,
+      run: () => c.videoStudio(),
+    },
+    {
+      id: 'download-video',
+      group: 'Design',
+      title: t('Download video…'),
+      description: t('Make an MP4 video file of your design, with its moves and scene changes, right here in your browser.'),
+      keywords: ['mp4', 'video', 'export video', 'render', 'save video', 'movie', 'webm'],
+      needsDocument: true,
+      run: () => c.downloadVideo(),
     },
     {
       id: 'download-gif',

@@ -1,0 +1,304 @@
+import { allPages } from '../editor/pages.ts'
+import type { DesignPage, EditorDocument, Layer } from '../editor/types.ts'
+import type { Rect } from '../editor/geometry.ts'
+import type { ChangeKind, LayerMotion, Loop, Move, MoveKind, Scene, SceneChange, Side, VideoSettings } from './types.ts'
+
+// Timing of a video: how long each scene is, where each scene starts, and how each thing looks at a
+// moment of its scene. Everything here is plain numbers, so it can be tested without a browser.
+
+export const DEFAULT_SCENE_SECONDS = 4
+export const MIN_SCENE_SECONDS = 0.5
+export const MAX_SCENE_SECONDS = 600
+export const DEFAULT_MOVE_SECONDS = 0.6
+export const DEFAULT_CHANGE_SECONDS = 0.8
+export const DEFAULT_FRAME_RATE = 30
+
+export const MOVE_KINDS: MoveKind[] = ['fade', 'rise', 'slide', 'grow', 'pop', 'shrink', 'drop', 'spin', 'wipe', 'blur', 'type', 'words']
+// Only words can be typed on.
+export const TEXT_MOVES: MoveKind[] = ['type', 'words']
+export const CHANGE_KINDS: ChangeKind[] = ['cut', 'fade', 'dark', 'light', 'slide', 'push', 'uncover', 'wipe', 'circle', 'zoom', 'blur', 'split', 'blinds', 'clock', 'flip', 'squares']
+// Scene changes and moves that come from a side.
+export const SIDED_MOVES: MoveKind[] = ['slide', 'wipe']
+export const SIDED_CHANGES: ChangeKind[] = ['slide', 'push', 'uncover', 'wipe']
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+// Soft starts and stops (pro: Easing).
+export const ease = {
+  out: (p: number) => 1 - (1 - p) ** 3,
+  inOut: (p: number) => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2),
+  // Goes a little past the end and comes back.
+  back: (p: number) => {
+    const c = 1.9
+    return 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2
+  },
+  bounce: (p: number) => {
+    const n = 7.5625
+    const d = 2.75
+    if (p < 1 / d) return n * p * p
+    if (p < 2 / d) return n * (p -= 1.5 / d) * p + 0.75
+    if (p < 2.5 / d) return n * (p -= 2.25 / d) * p + 0.9375
+    return n * (p -= 2.625 / d) * p + 0.984375
+  },
+}
+
+// ---- Scenes ----
+
+export function sceneOf(video: VideoSettings | undefined, pageId: string): Scene {
+  return video?.scenes[pageId] ?? { seconds: DEFAULT_SCENE_SECONDS, change: null }
+}
+
+export interface TimedScene {
+  page: DesignPage
+  index: number
+  scene: Scene
+  // When the scene starts and ends in the whole video, in seconds.
+  start: number
+  end: number
+}
+
+// Every scene of the design, in order, with when each starts.
+export function timeline(doc: EditorDocument): TimedScene[] {
+  let start = 0
+  return allPages(doc).map((page, index) => {
+    const scene = sceneOf(doc.video, page.id)
+    const timed = { page, index, scene, start, end: start + scene.seconds }
+    start += scene.seconds
+    return timed
+  })
+}
+
+export function videoLength(doc: EditorDocument): number {
+  const scenes = timeline(doc)
+  return scenes.length ? scenes[scenes.length - 1].end : 0
+}
+
+// The scene playing at a moment of the video, and how far into it.
+export function sceneAt(scenes: TimedScene[], time: number): { scene: TimedScene; local: number } | null {
+  if (!scenes.length) return null
+  const t = clamp(time, 0, scenes[scenes.length - 1].end)
+  const scene = scenes.find((s) => t < s.end) ?? scenes[scenes.length - 1]
+  return { scene, local: t - scene.start }
+}
+
+// The scene change into a scene: its length never takes more than the scene itself.
+export function changeInto(scene: TimedScene): SceneChange | null {
+  const change = scene.scene.change
+  if (!change || change.kind === 'cut' || scene.index === 0) return null
+  return { ...change, seconds: Math.min(change.seconds, scene.scene.seconds) }
+}
+
+export function withScene(doc: EditorDocument, pageId: string, change: Partial<Scene>): EditorDocument {
+  const video = doc.video ?? { scenes: {} }
+  const scene = { ...sceneOf(video, pageId), ...change }
+  scene.seconds = clamp(Math.round(scene.seconds * 10) / 10, MIN_SCENE_SECONDS, MAX_SCENE_SECONDS)
+  return { ...doc, video: { ...video, scenes: { ...video.scenes, [pageId]: scene } } }
+}
+
+// ---- Things on a scene ----
+
+export function motionOf(layer: Layer): LayerMotion {
+  return layer.motion ?? { start: 0, end: null, enter: null, exit: null, loop: null }
+}
+
+// When a thing shows in its scene: from `start` to `end`, both inside the scene.
+export function shownSpan(motion: LayerMotion, sceneSeconds: number): { start: number; end: number } {
+  const start = clamp(motion.start, 0, sceneSeconds)
+  const end = clamp(motion.end ?? sceneSeconds, start, sceneSeconds)
+  return { start, end }
+}
+
+// How a thing looks at one moment, compared with how it sits on the page.
+export interface Look {
+  // 0 hidden, 1 as it is.
+  alpha: number
+  dx: number
+  dy: number
+  scale: number
+  // Radians.
+  turn: number
+  // Pixels of blur.
+  blur: number
+  // How much of it shows, 0 to 1, from `wipeFrom`.
+  wipe: number
+  wipeFrom: Side
+  // Words: how many letters (or words) show; null shows them all.
+  letters: number | null
+  wordsOnly: boolean
+}
+
+export const STILL: Look = { alpha: 1, dx: 0, dy: 0, scale: 1, turn: 0, blur: 0, wipe: 1, wipeFrom: 'left', letters: null, wordsOnly: false }
+
+// How far a slide has to travel for a thing to start just outside the page.
+function slideDistance(side: Side, bounds: Rect, page: { width: number; height: number }): { dx: number; dy: number } {
+  switch (side) {
+    case 'left':
+      return { dx: -(bounds.x + bounds.width), dy: 0 }
+    case 'right':
+      return { dx: page.width - bounds.x, dy: 0 }
+    case 'top':
+      return { dx: 0, dy: -(bounds.y + bounds.height) }
+    case 'bottom':
+      return { dx: 0, dy: page.height - bounds.y }
+  }
+}
+
+// The look of a move `p` of the way through (0 just starting, 1 done). `count` is how many letters
+// or words the text has.
+export function moveLook(move: Move, p: number, bounds: Rect, page: { width: number; height: number }, count: { letters: number; words: number }): Look {
+  const look: Look = { ...STILL }
+  const e = ease.out(p)
+  switch (move.kind) {
+    case 'fade':
+      look.alpha = ease.inOut(p)
+      break
+    case 'rise':
+      look.alpha = clamp(p * 2.2, 0, 1)
+      look.dy = (1 - e) * Math.max(24, Math.min(page.height * 0.06, bounds.height * 0.5))
+      break
+    case 'slide': {
+      const d = slideDistance(move.side ?? 'left', bounds, page)
+      look.dx = d.dx * (1 - e)
+      look.dy = d.dy * (1 - e)
+      break
+    }
+    case 'grow':
+      look.scale = e
+      look.alpha = clamp(p * 4, 0, 1)
+      break
+    case 'pop':
+      look.scale = ease.back(p)
+      look.alpha = clamp(p * 4, 0, 1)
+      break
+    case 'shrink':
+      look.scale = 1 + 1.5 * (1 - e)
+      look.alpha = ease.out(clamp(p * 1.5, 0, 1))
+      break
+    case 'drop':
+      look.dy = -(bounds.y + bounds.height) * (1 - ease.bounce(p))
+      break
+    case 'spin':
+      look.scale = e
+      look.turn = -(1 - e) * Math.PI * 2
+      look.alpha = clamp(p * 3, 0, 1)
+      break
+    case 'wipe':
+      look.wipe = ease.inOut(p)
+      look.wipeFrom = move.side ?? 'left'
+      break
+    case 'blur':
+      look.blur = (1 - e) * 24
+      look.alpha = ease.out(p)
+      break
+    case 'type':
+      look.letters = Math.round(count.letters * p)
+      break
+    case 'words':
+      look.letters = Math.ceil(count.words * p - 1e-9)
+      look.wordsOnly = true
+      break
+  }
+  return look
+}
+
+// A move that keeps going, at `seconds` after the thing came in.
+export function loopLook(loop: Loop, seconds: number, bounds: Rect): Look {
+  const look: Look = { ...STILL }
+  const phase = (seconds / Math.max(0.1, loop.seconds)) * Math.PI * 2
+  switch (loop.kind) {
+    case 'float':
+      look.dy = Math.sin(phase) * Math.max(4, bounds.height * 0.04)
+      break
+    case 'pulse':
+      look.scale = 1 + 0.05 * (1 - Math.cos(phase)) / 2
+      break
+    case 'wiggle':
+      look.turn = Math.sin(phase * 2) * 0.06 * Math.max(0, Math.sin(phase / 2)) ** 2
+      break
+    case 'turn':
+      look.turn = (seconds / Math.max(0.1, loop.seconds)) * Math.PI * 2
+      break
+    case 'swing':
+      look.turn = Math.sin(phase) * 0.12
+      break
+    case 'blink':
+      look.alpha = 0.55 + 0.45 * (1 + Math.cos(phase)) / 2
+      break
+    case 'zoom':
+      // A slow push in, for photos (pro: Ken Burns).
+      look.scale = 1 + 0.12 * clamp(seconds / Math.max(0.1, loop.seconds), 0, 1)
+      break
+  }
+  return look
+}
+
+function combine(a: Look, b: Look): Look {
+  return {
+    alpha: a.alpha * b.alpha,
+    dx: a.dx + b.dx,
+    dy: a.dy + b.dy,
+    scale: a.scale * b.scale,
+    turn: a.turn + b.turn,
+    blur: a.blur + b.blur,
+    wipe: Math.min(a.wipe, b.wipe),
+    wipeFrom: a.wipe < 1 ? a.wipeFrom : b.wipeFrom,
+    letters: a.letters ?? b.letters,
+    wordsOnly: a.letters !== null ? a.wordsOnly : b.wordsOnly,
+  }
+}
+
+// How a thing looks `local` seconds into its scene, or null while it isn't showing.
+export function lookAt(layer: Layer, local: number, sceneSeconds: number, bounds: Rect, page: { width: number; height: number }, count = { letters: 0, words: 0 }): Look | null {
+  if (!layer.motion) return STILL
+  const motion = layer.motion
+  const { start, end } = shownSpan(motion, sceneSeconds)
+  // Something shown to the very end of the scene stays on its last frame.
+  const last = end >= sceneSeconds
+  if (local < start || (local >= end && !last) || end <= start) return null
+  let look = STILL
+  const room = end - start
+  if (motion.enter) {
+    const seconds = Math.min(motion.enter.seconds, room)
+    if (seconds > 0 && local < start + seconds) look = combine(look, moveLook(motion.enter, (local - start) / seconds, bounds, page, count))
+  }
+  if (motion.exit && !last) {
+    const seconds = Math.min(motion.exit.seconds, room)
+    if (seconds > 0 && local > end - seconds) look = combine(look, moveLook(motion.exit, (end - local) / seconds, bounds, page, count))
+  }
+  if (motion.loop) look = combine(look, loopLook(motion.loop, local - start, bounds))
+  return look
+}
+
+export function withMotion(layer: Layer, change: Partial<LayerMotion>): Layer {
+  const motion = { ...motionOf(layer), ...change }
+  const still = !motion.enter && !motion.exit && !motion.loop && motion.start <= 0 && motion.end === null
+  if (still) {
+    const { motion: _, ...rest } = layer
+    return rest as Layer
+  }
+  return { ...layer, motion }
+}
+
+// Everything in a scene that moves, for knowing how long the scene needs to be.
+export function busyUntil(layers: Layer[]): number {
+  let until = 0
+  for (const layer of layers) {
+    const m = layer.motion
+    if (!m) continue
+    until = Math.max(until, m.end ?? 0, m.start + (m.enter?.seconds ?? 0))
+  }
+  return until
+}
+
+// "0:04" or "1:02:05"; tenths with `tenths`.
+export function formatTime(seconds: number, tenths = false): string {
+  const s = Math.max(0, seconds)
+  const whole = Math.floor(s)
+  const m = Math.floor(whole / 60)
+  const h = Math.floor(m / 60)
+  const ss = String(whole % 60).padStart(2, '0')
+  const rest = tenths ? `.${Math.floor((s - whole) * 10)}` : ''
+  return h ? `${h}:${String(m % 60).padStart(2, '0')}:${ss}${rest}` : `${m}:${ss}${rest}`
+}

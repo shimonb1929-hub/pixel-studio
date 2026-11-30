@@ -40,6 +40,7 @@ function onlyLayerChoiceChanged(doc: EditorDocument, kept: Snapshot): boolean {
     doc.layers === before.layers &&
     doc.background === before.background &&
     doc.pageGradient === before.pageGradient &&
+    doc.video === before.video &&
     doc.selection === before.selection &&
     doc.name === before.name &&
     doc.width === before.width &&

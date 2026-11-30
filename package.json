@@ -19,6 +19,7 @@
     "hyphen": "^1.14.1",
     "libheif-js": "^1.23.5",
     "lucide-react": "^1.52.0",
+    "mediabunny": "^1.65.2",
     "pdfjs-dist": "^6.4.299",
     "polygon-clipping": "^0.15.7",
     "react": "^19.2.8",

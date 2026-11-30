@@ -1,3 +1,5 @@
+import { readMotion, readScene } from '../video/read.ts'
+import type { LayerMotion, Scene } from '../video/types.ts'
 import { WARP_KINDS, type WarpKind } from './warp.ts'
 import { COLOR_RANGES, CURVE_CHANNELS, NO_ADJUSTMENTS, ONE_WAY_KEYS, SLIDER_KEYS, tidyAdjustments, type Adjustments, type CurvePoint } from './adjust.ts'
 import { drawLayer } from './compose.ts'
@@ -49,10 +51,11 @@ import { MAX_DESIGN_COLORS, MAX_TEXT_STYLES } from './designStyles.ts'
 // picture after the layer's other pictures.
 // Version 19 added pattern fills for shapes (a fill of kind 'pattern'). Version 20 added linked
 // copies (linked), bent shapes (geometry.warp) and the contents list (contents).
-// Any layer can also have a web link (link); older versions just leave it out.
+// Any layer can also have a web link (link); older versions just leave it out. Version 21 added
+// video: how each thing moves (motion) and how long each page lasts as a scene (scene).
 // Older files still open.
 
-export const PROJECT_VERSION = 20
+export const PROJECT_VERSION = 21
 
 const MAGIC = 'PXSTUDIO'
 const HEADER_BYTES = MAGIC.length + 4
@@ -77,6 +80,7 @@ interface ProjectLayerBase {
   linked?: string
   textWrap?: TextWrap
   link?: string
+  motion?: LayerMotion
   // The hidden parts' picture comes after the layer's other pictures.
   hide?: { rect: LayerHide['rect']; width: number; height: number; bytes: number }
 }
@@ -163,6 +167,8 @@ export interface ProjectManifest {
   // The page's color, or null when it's see-through. Older files had a layer for it instead.
   background: string | null
   pageGradient?: Gradient
+  // A one-page design's scene, when it's a video.
+  scene?: Scene
   // Pixels per inch on paper. Older files don't have it.
   ppi?: number
   // Which layer was selected, counted from the bottom; -1 when the page was picked.
@@ -205,11 +211,13 @@ export interface ProjectPage {
   pageGradient?: Gradient
   activeLayer: number
   layers: ProjectLayer[]
+  // As a scene of a video: how long it lasts and how it comes in. Missing means the usual.
+  scene?: Scene
 }
 
 // Every page in a project, also for one-page files.
 function manifestPages(manifest: ProjectManifest): ProjectPage[] {
-  return manifest.pages ?? [{ background: manifest.background, pageGradient: manifest.pageGradient, activeLayer: manifest.activeLayer, layers: manifest.layers }]
+  return manifest.pages ?? [{ background: manifest.background, pageGradient: manifest.pageGradient, activeLayer: manifest.activeLayer, layers: manifest.layers, ...(manifest.scene ? { scene: manifest.scene } : {}) }]
 }
 
 // A problem with the file itself, explained in plain words.
@@ -695,6 +703,11 @@ function readLayer(layer: unknown): ProjectLayer {
     if (typeof layer.link !== 'string' || layer.link.length > 2000) damaged()
     if (layer.link) base.link = layer.link
   }
+  if (layer.motion !== undefined) {
+    const motion = readMotion(layer.motion)
+    if (!motion) damaged()
+    base.motion = motion
+  }
   if (layer.hide !== undefined && layer.hide !== null) base.hide = readHide(layer.hide)
   if (layer.textWrap !== undefined && layer.textWrap !== null) {
     const wrap = layer.textWrap
@@ -842,14 +855,15 @@ function readGuides(value: unknown): Guides {
 }
 
 function readPage(value: Record<string, unknown>): ProjectPage {
-  const { activeLayer, layers, background, pageGradient, width, height } = value
+  const { activeLayer, layers, background, pageGradient, width, height, scene } = value
   if (!Array.isArray(layers) || layers.length > MAX_LAYERS) damaged()
   const sized = width !== undefined || height !== undefined
   if (sized && (typeof width !== 'number' || typeof height !== 'number' || validateDocumentSize(width, height))) damaged()
   const checked = layers.map(readLayer)
   if (!isWhole(activeLayer, -1, checked.length - 1)) damaged()
   const color = background === undefined || background === null ? null : readColor(background)
-  return { ...(sized ? { width: width as number, height: height as number } : {}), background: color, ...(color && pageGradient !== undefined ? { pageGradient: readGradient(pageGradient) } : {}), activeLayer, layers: checked }
+  const read = scene === undefined ? undefined : (readScene(scene) ?? damaged())
+  return { ...(sized ? { width: width as number, height: height as number } : {}), background: color, ...(color && pageGradient !== undefined ? { pageGradient: readGradient(pageGradient) } : {}), activeLayer, layers: checked, ...(read ? { scene: read } : {}) }
 }
 
 // Encoding a big picture takes a moment, so each PNG is kept until its pixels change.
@@ -892,6 +906,7 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
     ...(layer.everyPage ? { everyPage: layer.everyPage } : {}),
     ...(layer.linked ? { linked: layer.linked } : {}),
     ...(layer.link ? { link: layer.link } : {}),
+    ...(layer.motion ? { motion: layer.motion } : {}),
     ...(layer.hide ? { hide: { rect: layer.hide.rect, width: layer.hide.canvas.width, height: layer.hide.canvas.height, bytes: sizes[sizes.length - 1] } } : {}),
     ...(layer.textWrap && layer.kind !== 'text' ? { textWrap: layer.textWrap } : {}),
   }
@@ -939,6 +954,7 @@ export async function encodeProject(doc: EditorDocument): Promise<Blob> {
     ...(page.background && page.pageGradient ? { pageGradient: page.pageGradient } : {}),
     activeLayer: page.layers.findIndex((layer) => layer.id === page.activeLayerId),
     layers: page.layers.map((layer, i) => describeLayer(layer, pictures[p][i].map((png) => png.size))),
+    ...(doc.video?.scenes[page.id] ? { scene: doc.video.scenes[page.id] } : {}),
   }))
   // Fonts of your own go inside, so the design looks the same on any computer.
   const used = new Set(pages.flatMap((page) => page.layers.flatMap((layer) => (layer.kind === 'text' ? [layer.style.font, ...(layer.spans ?? []).flatMap((span) => (span.style.font ? [span.style.font] : []))] : layer.kind === 'table' ? [layer.style.font] : []))))
@@ -990,7 +1006,8 @@ async function decodeLayer(info: ProjectLayer, pngs: Blob[]): Promise<Layer> {
 
 async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer> {
   const { name, visible, opacity, locked, adjust } = info
-  const extras: Pick<Layer, 'effects' | 'blend' | 'everyPage' | 'linked' | 'textWrap' | 'link'> = {}
+  const extras: Pick<Layer, 'effects' | 'blend' | 'everyPage' | 'linked' | 'textWrap' | 'link' | 'motion'> = {}
+  if (info.motion) extras.motion = info.motion
   if (info.everyPage) extras.everyPage = info.everyPage
   if (info.link) extras.link = info.link
   if (info.linked) extras.linked = info.linked
@@ -1065,6 +1082,11 @@ export async function decodeProject(file: Blob, id = createDesignId()): Promise<
   )
   const index = manifest.page ?? 0
   const open = pages[index]
+  // Scenes are kept by page; a design with one page keeps its page under the design's own id.
+  const scenes: Record<string, Scene> = {}
+  manifestPages(manifest).forEach((info, i) => {
+    if (info.scene) scenes[pages.length > 1 ? pages[i].id : `${id}-page`] = info.scene
+  })
   return {
     id,
     name: manifest.name,
@@ -1082,6 +1104,7 @@ export async function decodeProject(file: Blob, id = createDesignId()): Promise<
     ...(manifest.spreads ? { spreads: true } : {}),
     ...(manifest.colors ? { colors: manifest.colors } : {}),
     ...(manifest.textStyles ? { textStyles: manifest.textStyles } : {}),
+    ...(Object.keys(scenes).length ? { video: { scenes } } : {}),
   }
 }
 

@@ -8,6 +8,7 @@ import type { ShapePath } from './path.ts'
 import type { Selection } from './selection.ts'
 import type { TransformBox } from './transform.ts'
 import type { TextPath } from '../text/textCurve.ts'
+import type { LayerMotion, VideoSettings } from '../video/types.ts'
 
 export interface Point {
   x: number
@@ -53,6 +54,9 @@ interface LayerBase {
   // A web address (or mailto:) that opens when it is clicked in a downloaded PDF or SVG. Missing
   // means none.
   link?: string
+  // In a video: when it shows in its scene, and how it comes in, goes out and moves. Missing means
+  // it shows the whole scene, still.
+  motion?: LayerMotion
 }
 
 // How hidden each spot of a layer is: solid hides it, see-through shows it, and in between fades it.
@@ -369,6 +373,9 @@ export interface EditorDocument {
   colors?: string[]
   // The design's own text styles ("Title", "Details"): texts that use one change with it.
   textStyles?: SavedTextStyle[]
+  // Set once the design has been made into a video: how long each page (scene) lasts and how it
+  // changes into the next. Missing means every page gets the usual length.
+  video?: VideoSettings
 }
 
 export interface Guides {

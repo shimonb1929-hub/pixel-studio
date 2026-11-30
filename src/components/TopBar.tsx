@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronUp, CircleAlert, CircleHelp, Download, Menu as MenuIcon, Redo2, Search, Undo2 } from 'lucide-react'
+import { Check, ChevronDown, Clapperboard, ChevronUp, CircleAlert, CircleHelp, Download, Menu as MenuIcon, Redo2, Search, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { actionBlocker, groupName, NEEDS_DOCUMENT_HINT, type Action, type ActionGroup } from '../actions.ts'
 import { inSentence, msg, t } from '../i18n/i18n.ts'
@@ -201,6 +201,8 @@ interface TopBarProps {
   onSearch: () => void
   onHelp: () => void
   onDownload: () => void
+  // The video studio: on while the design is being made into a video.
+  video?: { on: boolean; toggle: () => void }
 }
 
 export function TopBar({
@@ -216,6 +218,7 @@ export function TopBar({
   onSearch,
   onHelp,
   onDownload,
+  video,
 }: TopBarProps) {
   const hasDocument = documentName !== null
   // On narrower screens the sides take the room they need and the search box gets what is left,
@@ -316,6 +319,24 @@ export function TopBar({
           <div className="hidden md:flex">
             <SaveIndicator status={saveStatus} problem={saveProblem} />
           </div>
+        )}
+        {hasDocument && video && (
+          <Button
+            variant={video.on ? 'primary' : 'secondary'}
+            aria-label={t('Video')}
+            aria-pressed={video.on}
+            className="h-9 px-2.5 sm:px-3"
+            onClick={video.toggle}
+            tip={{
+              title: video.on ? t('Back to designing') : t('Make a video'),
+              description: video.on
+                ? t('Leave the video studio. Your scenes and moves are kept.')
+                : t('Turn your design into a video: each page is a scene, and things come in, go out and move. Press again to go back to designing.'),
+            }}
+          >
+            <Clapperboard size={16} />
+            <span className="hidden sm:inline">{t('Video')}</span>
+          </Button>
         )}
         <Button
           variant="primary"

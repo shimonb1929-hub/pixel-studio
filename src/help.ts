@@ -18,6 +18,14 @@ export interface Goal {
 
 export const GOALS: Goal[] = [
   {
+    id: 'video',
+    goal: msg('Make a video or an animation'),
+    how: msg('Press Video at the top. Each page becomes a scene. Pick something and choose how it comes in and goes out, pick an empty spot to set the scene change, then press Play and Download video.'),
+    action: 'video-studio',
+    pro: 'Animation, Timeline, Keyframes, Transitions, Export video',
+    keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'mp4', 'transition', 'slideshow', 'reel', 'motion', 'animaker'],
+  },
+  {
     id: 'lighter',
     goal: msg('Make a photo lighter or darker'),
     how: msg('Click the photo, choose Adjust, and move the Brightness slider. Contrast makes darks darker and lights lighter.'),

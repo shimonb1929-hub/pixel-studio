@@ -8,6 +8,17 @@ import { englishOf } from './i18n/i18n.ts'
 // things in different places (Size, Softness, Strength) are left out here and given right where
 // they are used, through the tip's `pro`.
 export const PRO_NAMES: Record<string, string> = {
+  // Video
+  'Make a video': 'Animation, Motion graphics',
+  'Comes in': 'Entrance animation',
+  'Goes out': 'Exit animation',
+  'Keeps moving': 'Emphasis animation, Loop',
+  'Scene change': 'Transition',
+  'Scene length': 'Slide duration',
+  'When it shows': 'Timing, In and out points',
+  Timeline: 'Timeline, Keyframes',
+  'Slow zoom': 'Ken Burns effect',
+  'Download video': 'Export video, Render',
   // Starting designs
   'Ready layouts': 'Templates',
   'Keep as my layout': 'Save as Template',

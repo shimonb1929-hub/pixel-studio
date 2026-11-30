@@ -14,7 +14,7 @@ const THUMB_HEIGHT = 36
 const THUMB_MAX_WIDTH = 56
 
 // A small picture of one page, drawn again a moment after it changes.
-function PageThumb({ doc, page, revision }: { doc: EditorDocument; page: DesignPage; revision: number }) {
+export function PageThumb({ doc, page, revision }: { doc: EditorDocument; page: DesignPage; revision: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const scale = Math.min(THUMB_HEIGHT / page.height, THUMB_MAX_WIDTH / page.width)
   const width = Math.max(1, Math.round(page.width * scale))

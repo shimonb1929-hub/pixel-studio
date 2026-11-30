@@ -38,6 +38,12 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
 - **Drawing that looks good from the first stroke.** Ready-made brushes (Pencil, Ink pen, Marker,
   Soft brush, Highlighter) each show a live sample. "Steady hand" smooths shaky lines, pen
   pressure works on drawing tablets, and one stroke never gets darker where it crosses itself.
+- **Videos from the same design.** The Video button at the top turns the design into a video
+  studio: each page is a scene with its own length, things come in, go out and keep moving (fade,
+  rise, slide, pop, drop, type letters, word by word, float, slow zoom and more), and scenes change
+  with fades, slides, circles, doors, clocks and more. A small screen plays every choice while it is
+  pointed at, a timeline shows when each thing shows (drag its bar), Play shows it big, and Download
+  video makes an MP4 right in the browser (no watermark, no limit, nothing sent anywhere).
 - **Everything is an object.** Pictures, photos and shapes are all things you click to pick, drag
   to move, pull a corner to resize and turn with the round handle, all with one tool (Arrange).
   Pictures keep their original pixels, so making something tiny and then big again never blurs
