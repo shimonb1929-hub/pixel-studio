@@ -1,5 +1,5 @@
 import { t } from '../i18n/i18n.ts'
-import type { ChangeKind, LoopKind, MoveKind, Side } from './types.ts'
+import type { ChangeKind, LoopKind, MoveKind, Side, TravelKind } from './types.ts'
 
 // Plain names and short tips for every move and scene change.
 
@@ -122,4 +122,38 @@ export function sideName(side: Side, out = false): string {
 
 export function seconds(value: number): string {
   return t('{count} s', { count: (Math.round(value * 10) / 10).toLocaleString() })
+}
+
+export function travelName(kind: TravelKind): string {
+  switch (kind) {
+    case 'across': return t('Across')
+    case 'wave': return t('Wavy')
+    case 'arc': return t('High curve')
+    case 'zigzag': return t('Zigzag')
+    case 'loop': return t('Loop-the-loop')
+    case 'in': return t('Arrives')
+    case 'out': return t('Leaves')
+  }
+}
+
+export function travelHelp(kind: TravelKind): string {
+  switch (kind) {
+    case 'across': return t('Goes straight across the page, from one side to the other, like a car driving by.')
+    case 'wave': return t('Goes across the page going up and down, like a bird flying.')
+    case 'arc': return t('Goes across the page in a high curve, like a thrown ball.')
+    case 'zigzag': return t('Goes across the page in sharp zigzags.')
+    case 'loop': return t('Goes around in a circle and comes back to its place.')
+    case 'in': return t('Comes from outside the page and slows down to stop at its place.')
+    case 'out': return t('Starts at its place and speeds away out of the page.')
+  }
+}
+
+// Which way something travels: to the right, the left, up or down.
+export function wayName(side: Side): string {
+  switch (side) {
+    case 'left': return t('Going left')
+    case 'right': return t('Going right')
+    case 'top': return t('Going up')
+    case 'bottom': return t('Going down')
+  }
 }

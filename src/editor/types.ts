@@ -9,6 +9,7 @@ import type { Selection } from './selection.ts'
 import type { TransformBox } from './transform.ts'
 import type { TextPath } from '../text/textCurve.ts'
 import type { LayerMotion, VideoSettings } from '../video/types.ts'
+import type { CharacterSettings } from '../video/lips.ts'
 
 export interface Point {
   x: number
@@ -101,6 +102,9 @@ export interface PixelLayer extends LayerBase {
   // this box instead of sitting at x, y. Only the box changes, so the pixels never lose quality.
   // Painting on the layer first settles it back into plain pixels.
   box: TransformBox | null
+  // A talking character: the pixels show him resting, and in the video he is drawn again for each
+  // moment, his mouth following his voice.
+  character?: CharacterSettings
 }
 
 // 'path' is a shape drawn point by point with the Pen.

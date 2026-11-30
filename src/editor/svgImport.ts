@@ -70,7 +70,7 @@ function svgSize(svg: SVGSVGElement): { width: number; height: number; viewBox: 
 
 type Cubic = [Point, Point, Point]
 
-interface Outline {
+export interface Outline {
   start: Point
   curves: Cubic[]
   closed: boolean
@@ -250,18 +250,23 @@ function pointsOutline(points: string | null, closed: boolean): Outline[] {
 
 // The outlines of one drawn element, in its own units.
 function outlinesOf(el: Element): Outline[] {
-  const a = (name: string) => number(el.getAttribute(name))
-  switch (el.tagName.toLowerCase()) {
+  return outlinesOfPart(el.tagName, (name) => el.getAttribute(name))
+}
+
+// The same from a part's kind and its settings, with no page needed.
+export function outlinesOfPart(tag: string, get: (name: string) => string | null): Outline[] {
+  const a = (name: string) => number(get(name))
+  switch (tag.toLowerCase()) {
     case 'path':
-      return parsePathData(el.getAttribute('d') ?? '')
+      return parsePathData(get('d') ?? '')
     case 'rect': {
       const x = a('x')
       const y = a('y')
       const w = a('width')
       const h = a('height')
       if (w <= 0 || h <= 0) return []
-      let rx = el.hasAttribute('rx') ? a('rx') : el.hasAttribute('ry') ? a('ry') : 0
-      let ry = el.hasAttribute('ry') ? a('ry') : rx
+      let rx = get('rx') !== null ? a('rx') : get('ry') !== null ? a('ry') : 0
+      let ry = get('ry') !== null ? a('ry') : rx
       rx = Math.min(rx, w / 2)
       ry = Math.min(ry, h / 2)
       if (rx <= 0 || ry <= 0) {
@@ -301,16 +306,16 @@ function outlinesOf(el: Element): Outline[] {
     case 'line':
       return [{ start: { x: a('x1'), y: a('y1') }, closed: false, curves: [line({ x: a('x1'), y: a('y1') }, { x: a('x2'), y: a('y2') })] }]
     case 'polyline':
-      return pointsOutline(el.getAttribute('points'), false)
+      return pointsOutline(get('points'), false)
     case 'polygon':
-      return pointsOutline(el.getAttribute('points'), true)
+      return pointsOutline(get('points'), true)
     default:
       return []
   }
 }
 
 // An outline as the points of a shape, moved by `place`.
-function toShapePath(outline: Outline, place: (p: Point) => Point): ShapePath {
+export function toShapePath(outline: Outline, place: (p: Point) => Point): ShapePath {
   const nodes: PathNode[] = [cornerNode(place(outline.start))]
   for (const [c1, c2, p] of outline.curves) {
     nodes[nodes.length - 1].out = place(c1)

@@ -1,7 +1,7 @@
 import { allPages } from '../editor/pages.ts'
 import type { DesignPage, EditorDocument, Layer } from '../editor/types.ts'
 import type { Rect } from '../editor/geometry.ts'
-import type { ChangeKind, LayerMotion, Loop, Move, MoveKind, Scene, SceneChange, Side, VideoSettings } from './types.ts'
+import type { ChangeKind, LayerMotion, Loop, Move, MoveKind, Scene, SceneChange, Side, Travel, TravelKind, VideoSettings } from './types.ts'
 
 // Timing of a video: how long each scene is, where each scene starts, and how each thing looks at a
 // moment of its scene. Everything here is plain numbers, so it can be tested without a browser.
@@ -19,6 +19,7 @@ export const TEXT_MOVES: MoveKind[] = ['type', 'words']
 export const CHANGE_KINDS: ChangeKind[] = ['cut', 'fade', 'dark', 'light', 'slide', 'push', 'uncover', 'wipe', 'circle', 'zoom', 'blur', 'split', 'blinds', 'clock', 'flip', 'squares']
 // Scene changes and moves that come from a side.
 export const SIDED_MOVES: MoveKind[] = ['slide', 'wipe']
+export const TRAVEL_KINDS: TravelKind[] = ['across', 'wave', 'arc', 'zigzag', 'loop', 'in', 'out']
 export const SIDED_CHANGES: ChangeKind[] = ['slide', 'push', 'uncover', 'wipe']
 
 export function clamp(value: number, min: number, max: number): number {
@@ -204,6 +205,72 @@ export function moveLook(move: Move, p: number, bounds: Rect, page: { width: num
 }
 
 // A move that keeps going, at `seconds` after the thing came in.
+// Where a traveling thing is, `p` (0 to 1) of the way along its path, as a shift from its place.
+// Paths across the page start and end just outside it.
+export function travelOffset(travel: Travel, p: number, bounds: Rect, page: { width: number; height: number }): { x: number; y: number } {
+  const across = travel.side === 'left' || travel.side === 'right'
+  const sign = travel.side === 'right' || travel.side === 'bottom' ? 1 : -1
+  // From just outside the page on one side to just outside it on the other, along the way it goes.
+  const before = across ? (sign > 0 ? -(bounds.x + bounds.width) : page.width - bounds.x) : sign > 0 ? -(bounds.y + bounds.height) : page.height - bounds.y
+  const after = across ? (sign > 0 ? page.width - bounds.x : -(bounds.x + bounds.width)) : sign > 0 ? page.height - bounds.y : -(bounds.y + bounds.height)
+  const reach = across ? page.height : page.width
+  let along = 0
+  let side = 0
+  switch (travel.kind) {
+    case 'across':
+      along = before + (after - before) * p
+      break
+    case 'wave':
+      along = before + (after - before) * p
+      side = Math.sin(p * Math.PI * 4) * Math.max(bounds.height, reach * 0.08)
+      break
+    case 'arc':
+      along = before + (after - before) * p
+      side = -Math.sin(p * Math.PI) * reach * 0.3
+      break
+    case 'zigzag': {
+      along = before + (after - before) * p
+      const z = (p * 5) % 1
+      side = (z < 0.5 ? z * 4 - 1 : 3 - z * 4) * Math.max(bounds.height * 0.6, reach * 0.06)
+      break
+    }
+    case 'loop': {
+      // Goes forward, around a circle and on back to where it started.
+      const r = Math.min(page.width, page.height) * 0.18
+      const a = ease.inOut(p) * Math.PI * 2
+      along = Math.sin(a) * r * sign
+      side = -(1 - Math.cos(a)) * r
+      return across ? { x: along, y: side } : { x: side, y: along }
+    }
+    case 'in':
+      along = before * (1 - ease.out(p))
+      break
+    case 'out':
+      along = after * ease.inOut(p) ** 1.2
+      break
+  }
+  return across ? { x: along, y: side } : { x: side, y: along }
+}
+
+export function travelLook(travel: Travel, p: number, bounds: Rect, page: { width: number; height: number }): Look {
+  const at = travelOffset(travel, clamp(p, 0, 1), bounds, page)
+  const look: Look = { ...STILL, dx: at.x, dy: at.y }
+  if (travel.face) {
+    // Faces the way it goes: where it will be a moment later.
+    const step = 0.01
+    const a = travelOffset(travel, clamp(p - step, 0, 1), bounds, page)
+    const b = travelOffset(travel, clamp(p + step, 0, 1), bounds, page)
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    if (Math.hypot(dx, dy) > 1e-6) {
+      // Things are drawn facing right; up and left are turned from there.
+      look.turn = Math.atan2(dy, dx)
+      if (travel.side === 'left') look.turn -= Math.PI
+    }
+  }
+  return look
+}
+
 export function loopLook(loop: Loop, seconds: number, bounds: Rect): Look {
   const look: Look = { ...STILL }
   const phase = (seconds / Math.max(0.1, loop.seconds)) * Math.PI * 2
@@ -268,12 +335,13 @@ export function lookAt(layer: Layer, local: number, sceneSeconds: number, bounds
     if (seconds > 0 && local > end - seconds) look = combine(look, moveLook(motion.exit, (end - local) / seconds, bounds, page, count))
   }
   if (motion.loop) look = combine(look, loopLook(motion.loop, local - start, bounds))
+  if (motion.travel) look = combine(look, travelLook(motion.travel, room > 0 ? (local - start) / room : 1, bounds, page))
   return look
 }
 
 export function withMotion(layer: Layer, change: Partial<LayerMotion>): Layer {
   const motion = { ...motionOf(layer), ...change }
-  const still = !motion.enter && !motion.exit && !motion.loop && motion.start <= 0 && motion.end === null
+  const still = !motion.enter && !motion.exit && !motion.loop && !motion.travel && motion.start <= 0 && motion.end === null
   if (still) {
     const { motion: _, ...rest } = layer
     return rest as Layer

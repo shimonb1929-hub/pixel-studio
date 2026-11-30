@@ -70,7 +70,7 @@ function startingSpeech(): SpeechLanguage {
   return l === 'he' ? 'hebrew' : l === 'yi' ? 'yiddish' : l === 'en' ? 'english' : 'auto'
 }
 
-function Section({ title, help, children }: { title: string; help: string; children: ReactNode }) {
+export function Section({ title, help, children }: { title: string; help: string; children: ReactNode }) {
   return (
     <div className="mt-4 first:mt-0">
       <Tooltip title={title} description={help}>
@@ -84,7 +84,7 @@ function Section({ title, help, children }: { title: string; help: string; child
   )
 }
 
-function Pick({ label, help, on, onPick }: { label: string; help: string; on: boolean; onPick: () => void }) {
+export function Pick({ label, help, on, onPick }: { label: string; help: string; on: boolean; onPick: () => void }) {
   return (
     <Tooltip title={label} description={help}>
       <button
@@ -99,7 +99,7 @@ function Pick({ label, help, on, onPick }: { label: string; help: string; on: bo
   )
 }
 
-function ColorPick({ label, help, value, onPick }: { label: string; help: string; value: string; onPick: (color: string) => void }) {
+export function ColorPick({ label, help, value, onPick }: { label: string; help: string; value: string; onPick: (color: string) => void }) {
   return (
     <Tooltip title={label} description={help} className="flex items-center gap-2">
       <span className="relative block h-7 w-7 overflow-hidden rounded-md border border-line" style={{ background: value }}>

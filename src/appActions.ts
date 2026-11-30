@@ -30,6 +30,9 @@ export interface AppCommands {
   // Turns the video studio on or off; the second opens it straight on making the video file.
   videoStudio: () => void
   downloadVideo: () => void
+  // Opens the window of objects and icons to add.
+  addObject: () => void
+  addCharacter: () => void
   downloadProject: () => void
   downloadPdf: () => void
   downloadSvg: () => void
@@ -315,6 +318,24 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'motion', 'timeline', 'scenes', 'transition', 'mp4', 'animaker', 'reel', 'story'],
       needsDocument: true,
       run: () => c.videoStudio(),
+    },
+    {
+      id: 'add-object',
+      group: 'Design',
+      title: t('Add an object or icon…'),
+      description: t('Pick from hundreds of plain drawings of things, like a tree, a car or a cake, and add one as a shape you can color and move.'),
+      keywords: ['icon', 'icons', 'object', 'objects', 'clipart', 'clip art', 'sticker', 'symbol', 'drawing', 'element', 'graphic', 'library'],
+      needsDocument: true,
+      run: () => c.addObject(),
+    },
+    {
+      id: 'add-character',
+      group: 'Design',
+      title: t('Add a talking character…'),
+      description: t('A drawn man or boy, fully dressed, whose mouth moves with a voice you add or record. Chassidim, a grandfather, a boy and more.'),
+      keywords: ['character', 'characters', 'avatar', 'cartoon', 'talking', 'lip sync', 'lipsync', 'chassid', 'hasid', 'speaker', 'animaker', 'puppet'],
+      needsDocument: true,
+      run: () => c.addCharacter(),
     },
     {
       id: 'download-video',

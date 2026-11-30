@@ -1,4 +1,4 @@
-import { MAX_SOUNDS, readCaptions, readMotion, readScene, readSound, type SavedSound } from '../video/read.ts'
+import { MAX_SOUNDS, readCaptions, readCharacter, readMotion, readScene, readSound, type SavedSound } from '../video/read.ts'
 import type { CaptionSettings, LayerMotion, Scene, Sound } from '../video/types.ts'
 import { WARP_KINDS, type WarpKind } from './warp.ts'
 import { COLOR_RANGES, CURVE_CHANNELS, NO_ADJUSTMENTS, ONE_WAY_KEYS, SLIDER_KEYS, tidyAdjustments, type Adjustments, type CurvePoint } from './adjust.ts'
@@ -9,6 +9,7 @@ import { EXPORT_FORMATS } from './fileNames.ts'
 import { pixelVersion } from './pixelVersion.ts'
 import { MAX_EDGE_CHANGE, type Selection, type SelectionOp } from './selection.ts'
 import type { TransformBox } from './transform.ts'
+import type { CharacterSettings } from '../video/lips.ts'
 import type { ListKind, TextAlign, TextDirection } from '../text/layout.ts'
 import { loadDesignFonts } from '../text/textLayer.ts'
 import { addFontsFromDesign, FONT_FORMATS, MAX_FONT_BYTES, OWN_FONT_ID, ownFontData, type FontFormat, type OwnFont } from '../text/ownFonts.ts'
@@ -104,6 +105,7 @@ export interface ProjectPixelLayer extends ProjectLayerBase {
   box: TransformBox | null
   // The length of this layer's PNG, which comes right after the previous picture's.
   bytes: number
+  character?: CharacterSettings
 }
 
 export type ProjectFill =
@@ -760,7 +762,8 @@ function readLayer(layer: unknown): ProjectLayer {
     damaged()
   }
   const box = layer.box === null || layer.box === undefined ? null : readBox(layer.box)
-  return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes }
+  const character = layer.character === undefined ? undefined : (readCharacter(layer.character) ?? damaged())
+  return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes, ...(character ? { character } : {}) }
 }
 
 function picturePixels(layer: ProjectLayer): number {
@@ -927,7 +930,7 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
     ...(layer.textWrap && layer.kind !== 'text' ? { textWrap: layer.textWrap } : {}),
   }
   if (layer.kind === 'raster') {
-    return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.canvas.width, height: layer.canvas.height, box: layer.box, bytes: sizes[0] }
+    return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.canvas.width, height: layer.canvas.height, box: layer.box, bytes: sizes[0], ...(layer.character ? { character: layer.character } : {}) }
   }
   if (layer.kind === 'text') {
     const { photo } = layer
@@ -1035,7 +1038,7 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
   if (info.blend) extras.blend = info.blend
   if (info.kind === 'raster') {
     const canvas = await decodePicture(pngs[0], info.width, info.height)
-    return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras }
+    return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}) }
   }
   if (info.kind === 'table') {
     const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl } = info

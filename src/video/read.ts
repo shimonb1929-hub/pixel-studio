@@ -1,5 +1,7 @@
-import { CHANGE_KINDS, MAX_SCENE_SECONDS, MIN_SCENE_SECONDS, MOVE_KINDS } from './motion.ts'
-import type { CaptionLook, CaptionPlace, CaptionSettings, ChangeKind, LayerMotion, Loop, LoopKind, Move, MoveKind, Scene, SceneChange, Side, Sound, SpokenWord } from './types.ts'
+import { AGE_KINDS, ARM_POSES, BEARD_KINDS, COAT_KINDS, HAT_KINDS, type CharacterLook } from './character.ts'
+import { LIP_LETTERS, LIP_RATE, type CharacterSettings } from './lips.ts'
+import { CHANGE_KINDS, MAX_SCENE_SECONDS, MIN_SCENE_SECONDS, MOVE_KINDS, TRAVEL_KINDS } from './motion.ts'
+import type { CaptionLook, CaptionPlace, CaptionSettings, ChangeKind, LayerMotion, Loop, LoopKind, Move, MoveKind, Scene, SceneChange, Side, Sound, SpokenWord, Travel, TravelKind } from './types.ts'
 
 // Checking the video parts of a saved project, so a damaged file can't break the app. Each returns
 // null when the value is not right.
@@ -36,14 +38,22 @@ function readLoop(value: unknown): Loop | null | undefined {
   return { kind: v.kind as LoopKind, seconds: v.seconds }
 }
 
+function readTravel(value: unknown): Travel | null | undefined {
+  if (value === null || value === undefined) return null
+  const v = record(value)
+  if (!v || !TRAVEL_KINDS.includes(v.kind as TravelKind) || !SIDES.includes(v.side as Side)) return undefined
+  return { kind: v.kind as TravelKind, side: v.side as Side, ...(v.face === true ? { face: true } : {}) }
+}
+
 export function readMotion(value: unknown): LayerMotion | null {
   const v = record(value)
   if (!v || !seconds(v.start) || !(v.end === null || seconds(v.end))) return null
   const enter = readMove(v.enter)
   const exit = readMove(v.exit)
   const loop = readLoop(v.loop)
-  if (enter === undefined || exit === undefined || loop === undefined) return null
-  return { start: v.start, end: v.end as number | null, enter, exit, loop }
+  const travel = readTravel(v.travel)
+  if (enter === undefined || exit === undefined || loop === undefined || travel === undefined) return null
+  return { start: v.start, end: v.end as number | null, enter, exit, loop, ...(travel ? { travel } : {}) }
 }
 
 export function readScene(value: unknown): Scene | null {
@@ -88,6 +98,7 @@ export function readSound(value: unknown): SavedSound | null {
   if (typeof v.type !== 'string' || v.type.length > 100 || (v.type && !/^(audio|video)\/[\w.+-]+(;.*)?$/.test(v.type))) return null
   const words = v.words === undefined ? undefined : readWords(v.words)
   if (words === null) return null
+  if (v.lips !== undefined && (typeof v.lips !== 'string' || v.lips.length > MAX_SOUND_SECONDS * LIP_RATE || !LIP_LETTERS.test(v.lips))) return null
   return {
     id: v.id,
     name: v.name.slice(0, 200),
@@ -101,6 +112,7 @@ export function readSound(value: unknown): SavedSound | null {
     fadeOut: v.fadeOut,
     ...(v.quieter === true ? { quieter: true } : {}),
     ...(words ? { words } : {}),
+    ...(typeof v.lips === 'string' && v.lips ? { lips: v.lips } : {}),
     bytes: v.bytes,
     type: v.type,
   }
@@ -117,4 +129,29 @@ export function readCaptions(value: unknown): CaptionSettings | null {
   if (typeof v.color !== 'string' || !COLOR.test(v.color) || typeof v.highlight !== 'string' || !COLOR.test(v.highlight)) return null
   if (typeof v.font !== 'string' || !v.font || v.font.length > 100) return null
   return { look: v.look as CaptionLook, place: v.place as CaptionPlace, size: v.size, color: v.color, highlight: v.highlight, font: v.font }
+}
+
+// A talking character's settings.
+export function readCharacter(value: unknown): CharacterSettings | null {
+  const v = record(value)
+  const l = record(v?.look)
+  if (!v || !l) return null
+  if (!(v.voice === null || (typeof v.voice === 'string' && v.voice.length <= 100))) return null
+  if (!AGE_KINDS.includes(l.age as never) || !HAT_KINDS.includes(l.hat as never) || !BEARD_KINDS.includes(l.beard as never) || !COAT_KINDS.includes(l.coat as never) || !ARM_POSES.includes(l.pose as never)) return null
+  if (typeof l.peyos !== 'boolean' || typeof l.glasses !== 'boolean') return null
+  for (const key of ['skin', 'hair', 'coatColor', 'hatColor'] as const) if (typeof l[key] !== 'string' || !COLOR.test(l[key] as string)) return null
+  const look: CharacterLook = {
+    age: l.age as CharacterLook['age'],
+    hat: l.hat as CharacterLook['hat'],
+    beard: l.beard as CharacterLook['beard'],
+    peyos: l.peyos,
+    glasses: l.glasses,
+    coat: l.coat as CharacterLook['coat'],
+    skin: l.skin as string,
+    hair: l.hair as string,
+    coatColor: l.coatColor as string,
+    hatColor: l.hatColor as string,
+    pose: l.pose as CharacterLook['pose'],
+  }
+  return { look, voice: v.voice as string | null }
 }

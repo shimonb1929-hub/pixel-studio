@@ -26,6 +26,22 @@ export const GOALS: Goal[] = [
     keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'mp4', 'transition', 'slideshow', 'reel', 'motion', 'animaker'],
   },
   {
+    id: 'characters',
+    goal: msg('Make a character talk'),
+    how: msg('In the video studio, press the speech bubble on the timeline and pick a character. Add or record a voice in Sound and words, then pick it under His voice. His mouth moves with the voice.'),
+    action: 'add-character',
+    pro: 'Animated characters, Avatars, Lip sync',
+    keywords: ['character', 'avatar', 'cartoon', 'talk', 'talking', 'speak', 'lip sync', 'lipsync', 'mouth', 'chassid', 'hasid', 'animaker'],
+  },
+  {
+    id: 'objects',
+    goal: msg('Add an icon or a drawing of a thing'),
+    how: msg('Open Add an object or icon (search for it with the magnifying glass at the top, or press the shapes button on the video timeline). Click a drawing to add it, then color it and size it like any shape.'),
+    action: 'add-object',
+    pro: 'Icons, Clip art, Elements, Stickers',
+    keywords: ['icon', 'icons', 'object', 'clipart', 'clip art', 'sticker', 'symbol', 'drawing', 'element', 'graphic'],
+  },
+  {
     id: 'video-words',
     goal: msg('Add a voice or music to a video, with its words on screen'),
     how: msg('Press Video at the top. Under Sound and words, add music or a voice, or record one. Open the voice and press Find the words: the words show on the video in time with the voice.'),

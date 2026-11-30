@@ -1,11 +1,12 @@
-import { Copy, Mic, Music, Play, Plus } from 'lucide-react'
-import { useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { Copy, LayoutTemplate, MessageCircleMore, Mic, Music, Play, Plus, Shapes } from 'lucide-react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { EditorDocument, Layer } from '../../editor/types.ts'
 import { pageIndex } from '../../editor/pages.ts'
 import { t } from '../../i18n/i18n.ts'
 import { clamp, formatTime, motionOf, shownSpan, timeline, videoLength } from '../../video/motion.ts'
 import { playedLength } from '../../video/audio.ts'
 import type { LayerMotion, Sound } from '../../video/types.ts'
+import { READY_COLORS, READY_SCENES, readySceneHelp, readySceneName, type ReadySceneKind } from '../../video/readyScenes.ts'
 import { changeName, moveName, seconds } from '../../video/words.ts'
 import { PageThumb } from '../PagesBar.tsx'
 import { Tooltip } from '../Tooltip.tsx'
@@ -16,6 +17,9 @@ interface VideoTimelineProps {
   revision: number
   onGoTo: (index: number) => void
   onAddScene: () => void
+  onAddObject: () => void
+  onAddCharacter: () => void
+  onReadyScene: (kind: ReadySceneKind) => void
   onCopyScene: () => void
   onPick: (layerId: string) => void
   onMotion: (layerId: string, change: Partial<LayerMotion>, label: string, mergeKey: string) => void
@@ -30,13 +34,31 @@ let drags = 0
 // The bottom of the video studio: the scenes in a row, each as wide as it is long, and under them a
 // bar for each thing in the scene that shows when it comes and goes (pro: Timeline). Drag a bar to
 // move it in time, or its ends to make it show sooner or longer.
-export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onCopyScene, onPick, onMotion, onPlay, onSound }: VideoTimelineProps) {
+export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, onAddCharacter, onReadyScene, onCopyScene, onPick, onMotion, onPlay, onSound }: VideoTimelineProps) {
   const scenes = timeline(doc)
   const current = pageIndex(doc)
   const scene = scenes[current]
   const total = videoLength(doc)
   const trackRef = useRef<HTMLDivElement>(null)
   const soundTrackRef = useRef<HTMLDivElement>(null)
+  const [ready, setReady] = useState(false)
+  const readyRef = useRef<HTMLDivElement>(null)
+  // The list of ready scenes closes on a click anywhere else, or Escape.
+  useEffect(() => {
+    if (!ready) return
+    const away = (e: PointerEvent) => {
+      if (!readyRef.current?.contains(e.target as Node)) setReady(false)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setReady(false)
+    }
+    window.addEventListener('pointerdown', away)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('pointerdown', away)
+      window.removeEventListener('keydown', key)
+    }
+  }, [ready])
   const sounds = doc.video?.sounds ?? []
   // Sounds go across the whole video, and a little past it when they go on after it.
   const soundSpan = Math.max(1, total, ...sounds.map((s) => s.start + playedLength(s)))
@@ -130,6 +152,41 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onCopyScene, 
             </li>
           ))}
         </ol>
+        <div ref={readyRef} className="relative shrink-0">
+          <Button variant="ghost" className="h-10 w-10" aria-label={t('Ready scenes')} aria-expanded={ready} onClick={() => setReady((r) => !r)} tip={{ title: t('Ready scenes'), description: t('Scenes with words, colors and moves already set: a title, points, a number, a countdown and more. Change the words to your own.') }}>
+            <LayoutTemplate size={17} />
+          </Button>
+          {ready && (
+            <div role="menu" aria-label={t('Ready scenes')} className="absolute bottom-full end-0 z-30 mb-2 w-64 rounded-card border border-line bg-surface p-1.5 shadow-float">
+              {READY_SCENES.map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setReady(false)
+                    onReadyScene(kind)
+                  }}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-start hover:bg-subtle"
+                >
+                  <span aria-hidden className="mt-0.5 h-7 w-10 shrink-0 rounded-md border border-line" style={{ background: READY_COLORS[kind].background }}>
+                    <span className="mx-auto mt-2.5 block h-1 w-5 rounded-full" style={{ background: READY_COLORS[kind].accent }} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[12px] font-semibold text-ink">{readySceneName(kind)}</span>
+                    <span className="block text-[11px] leading-snug text-ink-3">{readySceneHelp(kind)}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <Button variant="ghost" className="h-10 w-10 shrink-0" aria-label={t('Add a character')} onClick={onAddCharacter} tip={{ title: t('Add a character'), description: t('A drawn man or boy who talks: his mouth moves with a voice you add or record.') }}>
+          <MessageCircleMore size={17} />
+        </Button>
+        <Button variant="ghost" className="h-10 w-10 shrink-0" aria-label={t('Add an object')} onClick={onAddObject} tip={{ title: t('Add an object'), description: t('Plain drawings of things, like a tree, a car or a cake, to put in the scene and make move.') }}>
+          <Shapes size={17} />
+        </Button>
         <Button variant="ghost" className="h-10 w-10 shrink-0" aria-label={t('Add a scene')} onClick={onAddScene} tip={{ title: t('Add a scene'), description: t('A new empty page after this one, as the next scene.') }}>
           <Plus size={17} />
         </Button>

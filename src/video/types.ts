@@ -47,6 +47,25 @@ export interface LayerMotion {
   enter: Move | null
   exit: Move | null
   loop?: Loop | null
+  // Travels along a path for all the time it shows (pro: Motion path).
+  travel?: Travel | null
+}
+
+export type TravelKind =
+  | 'across' // straight across the page
+  | 'wave' // across, going up and down like a bird
+  | 'arc' // across in a high curve, like a thrown ball
+  | 'zigzag'
+  | 'loop' // a loop-the-loop where it is, and back to its place
+  | 'in' // comes from outside the page to its place
+  | 'out' // goes from its place out of the page
+
+// A path to travel: toward `side` (left, right, up or down).
+export interface Travel {
+  kind: TravelKind
+  side: Side
+  // Turns to face the way it goes, like a plane (pro: Orient to path).
+  face?: boolean
 }
 
 // How one scene changes into the next (pro: Transition).
@@ -111,6 +130,8 @@ export interface Sound {
   quieter?: boolean
   // Voices: the words heard in it, once Words from speech has listened to it.
   words?: SpokenWord[]
+  // Voices: the mouth shape for every 30th of a second of the file, for talking characters.
+  lips?: string
 }
 
 export type CaptionLook = 'clean' | 'box' | 'lights' | 'pop' | 'karaoke'

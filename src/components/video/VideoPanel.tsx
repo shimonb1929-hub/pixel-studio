@@ -14,12 +14,13 @@ import {
   SIDED_CHANGES,
   SIDED_MOVES,
   TEXT_MOVES,
+  TRAVEL_KINDS,
   withMotion,
   withScene,
   type TimedScene,
 } from '../../video/motion.ts'
-import type { LayerMotion, Loop, LoopKind, Move, MoveKind, Scene, SceneChange, Side } from '../../video/types.ts'
-import { changeHelp, changeName, loopHelp, loopName, moveHelp, moveName, seconds, sideName } from '../../video/words.ts'
+import type { LayerMotion, Loop, LoopKind, Move, MoveKind, Scene, SceneChange, Side, Travel, TravelKind } from '../../video/types.ts'
+import { changeHelp, changeName, loopHelp, loopName, moveHelp, moveName, seconds, sideName, travelHelp, travelName, wayName } from '../../video/words.ts'
 import { Tooltip } from '../Tooltip.tsx'
 import { Button, Slider } from '../ui.tsx'
 import { ScenePreview } from './ScenePreview.tsx'
@@ -172,6 +173,47 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onPlay, onDow
     )
   }
 
+  const travelChoices = () => {
+    const current = motion?.travel ?? null
+    const make = (kind: TravelKind): Travel => ({ kind, side: current?.side ?? 'right', ...(current?.face ? { face: true } : {}) })
+    const label = t('Travels')
+    return (
+      <>
+        <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+          <Choice label={t('None')} help={t('It stays in its place.')} on={!current} onPick={() => onMotion({ travel: null }, label)} onPoint={point(layerVariant({ travel: null }))} />
+          {TRAVEL_KINDS.map((kind) => (
+            <Choice key={kind} label={travelName(kind)} help={travelHelp(kind)} on={current?.kind === kind} onPick={() => onMotion({ travel: make(kind) }, label)} onPoint={point(layerVariant({ travel: make(kind) }))} />
+          ))}
+        </div>
+        {current && (
+          <>
+            <div role="radiogroup" aria-label={t('Which way')} className="mt-2 grid grid-cols-2 gap-1">
+              {SIDES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  role="radio"
+                  aria-checked={current.side === s}
+                  onClick={() => onMotion({ travel: { ...current, side: s } }, label)}
+                  className={`rounded-md px-2 py-1 text-[11px] ${current.side === s ? 'bg-accent-soft font-semibold text-accent' : 'bg-subtle text-ink-2 hover:text-ink'}`}
+                >
+                  {wayName(s)}
+                </button>
+              ))}
+            </div>
+            <Tooltip title={t('Face the way it goes')} description={t('Turns as it travels, so it always points where it is going, like a plane.')} pro="Orient to path" className="mt-2 flex">
+              <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2">
+                <input type="checkbox" checked={!!current.face} onChange={(e) => onMotion({ travel: { ...current, face: e.target.checked || undefined } }, label)} className="h-4 w-4 accent-[var(--color-accent)]" />
+                {t('Face the way it goes')}
+              </label>
+            </Tooltip>
+            <p className="mt-2 text-[11px] leading-relaxed text-ink-3">{t('It travels for all the time it shows. Show it for longer to make it slower.')}</p>
+          </>
+        )}
+      </>
+    )
+  }
+
   const changeChoices = () => {
     const current = scene.scene.change ?? null
     const make = (kind: SceneChange['kind']): SceneChange | null =>
@@ -246,6 +288,9 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onPlay, onDow
             </Group>
             <Group title={t('Keeps moving')} help={t('A move that goes on all the time it shows.')}>
               {loopChoices()}
+            </Group>
+            <Group title={t('Travels')} help={t('A path it goes along while it shows: across the page, in waves, in a curve and more.')}>
+              {travelChoices()}
             </Group>
             <Group title={t('When it shows')} help={t('The seconds of the scene it shows in. You can also drag its bar on the timeline below.')}>
               <Slider

@@ -25,6 +25,9 @@ Pixel Studio is Photoshop, Illustrator and InDesign in one program, in the brows
 - **No pictures on the site itself**: no sample photos, preview pictures, template images or
   illustrations anywhere in the app, and never pictures of people. Previews show the user's own
   work, or plain shapes, colors and words. The user's own photos in their designs are fine.
+  One exception the owner asked for: the video studio's talking characters (`src/video/character.ts`).
+  They are drawn from plain shapes in code, never pictures, and must stay male only, flat and simple,
+  and fully and modestly dressed, with only the face and hands showing.
 
 ## Naming and help (every thread must follow this)
 

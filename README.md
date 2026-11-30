@@ -48,6 +48,11 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   music that gets quieter by itself while a voice speaks). Find the words listens to a voice right
   on the computer (Hebrew, Yiddish and English) and shows its words on the video in time with it,
   in five looks, and Download the words makes a subtitles file (.srt).
+  Add an object brings hundreds of plain drawings of things (no people) to color and move, things
+  can travel along a path across the page, and Ready scenes add a title, points, a big number, a
+  quote, a countdown or an ending with their moves set. Add a character puts in a flat, fully
+  dressed talking man or boy (Chassidim with a shtreimel or hat, a grandfather, a boy and more)
+  whose mouth follows a voice, worked out on the computer from the sound itself.
 - **Everything is an object.** Pictures, photos and shapes are all things you click to pick, drag
   to move, pull a corner to resize and turn with the round handle, all with one tool (Arrange).
   Pictures keep their original pixels, so making something tiny and then big again never blurs

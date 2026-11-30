@@ -1,5 +1,6 @@
 import type { EditorDocument } from '../editor/types.ts'
 import { videoLength } from './motion.ts'
+import { lipTrack } from './lips.ts'
 import type { Sound } from './types.ts'
 
 // The sound of a video: music and voices, put together into one track for playing and for the
@@ -113,7 +114,8 @@ export function playSound(mix: AudioBuffer, from: number): { stop: () => void; c
 // A sound file, made ready to add: how long it is, read from the file itself.
 export async function soundFromFile(data: Blob, name: string, kind: Sound['kind'], id: string, start = 0): Promise<Sound> {
   const buffer = await decodeSound(data)
-  return { id, name, kind, data, duration: buffer.duration, start, from: 0, length: null, volume: kind === 'music' ? 0.7 : 1, fadeIn: kind === 'music' ? 1 : 0, fadeOut: kind === 'music' ? 2 : 0, ...(kind === 'music' ? { quieter: true } : {}) }
+  const lips = kind === 'voice' ? await voiceLips(data) : null
+  return { id, name, kind, data, duration: buffer.duration, start, from: 0, length: null, volume: kind === 'music' ? 0.7 : 1, fadeIn: kind === 'music' ? 1 : 0, fadeOut: kind === 'music' ? 2 : 0, ...(kind === 'music' ? { quieter: true } : {}), ...(lips ? { lips } : {}) }
 }
 
 // The voice as plain numbers at 16,000 a second, one channel, which is what speech listening needs.
@@ -127,4 +129,9 @@ export async function voiceSamples(data: Blob): Promise<Float32Array> {
   source.start()
   const rendered = await ctx.startRendering()
   return rendered.getChannelData(0)
+}
+
+// The mouth shapes for a voice, for talking characters.
+export async function voiceLips(data: Blob): Promise<string> {
+  return lipTrack(await voiceSamples(data), 16000)
 }

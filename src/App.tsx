@@ -56,6 +56,13 @@ import { hasGuides, withGuides } from './editor/guides.ts'
 import { QuickBar } from './components/QuickBar.tsx'
 import { VideoPanel } from './components/video/VideoPanel.tsx'
 import { SoundPanel } from './components/video/SoundPanel.tsx'
+import { ObjectLibrary } from './components/ObjectLibrary.tsx'
+import { iconShape } from './video/icons.ts'
+import { CharacterPanel } from './components/video/CharacterPanel.tsx'
+import { CharacterPicker } from './components/video/CharacterPicker.tsx'
+import { CHARACTER_PRESETS } from './video/character.ts'
+import { characterLayer, presetName, withCharacter } from './video/characters.ts'
+import { readyScene } from './video/readyScenes.ts'
 import { withSound } from './video/sounds.ts'
 import { VideoTimeline } from './components/video/VideoTimeline.tsx'
 import { VideoPlayer } from './components/video/VideoPlayer.tsx'
@@ -89,7 +96,7 @@ import {
   MAX_DOCUMENT_SIDE,
 } from './editor/document.ts'
 import { cropDocument, documentBytes, flipDocument, resizeDocument, rotateDocument } from './editor/documentOps.ts'
-import { addPage, allPages, changeEveryPage, facingPage, goToPage, movePage, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
+import { addPage, allPages, changeEveryPage, facingPage, goToPage, insertPages, movePage, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
 import { intersectRect, polygonBounds, type Rect } from './editor/geometry.ts'
 import { EXPORT_FORMATS, nextNumberedName, uniqueName, type ExportFormat } from './editor/fileNames.ts'
 import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
@@ -501,6 +508,9 @@ export default function App() {
   const [openPanel, setOpenPanel] = useState<OpenPanel | null>(null)
   // The video studio: the same design, with its pages as scenes, a timeline and moves.
   const [videoMode, setVideoMode] = useRememberedChoice('pixel-studio-video-studio')
+  // The window of objects and icons to add.
+  const [objects, setObjects] = useState(false)
+  const [characters, setCharacters] = useState(false)
   const [player, setPlayer] = useState<{ from: number; download?: boolean } | null>(null)
   // Which kind of ready layout the layouts dialog shows first.
   const [layoutsKind, setLayoutsKind] = useState<KindChoice>('all')
@@ -3109,6 +3119,16 @@ export default function App() {
       if (!videoMode) setVideoMode(true)
       setPlayer({ from: 0, download: true })
     },
+    addObject: () => {
+      settle()
+      if (current()) setObjects(true)
+    },
+    addCharacter: () => {
+      settle()
+      if (!current()) return
+      if (!videoMode) setVideoMode(true)
+      setCharacters(true)
+    },
     download: () => {
       settle()
       if (!current()) return
@@ -4120,6 +4140,18 @@ export default function App() {
   const soundPanel = doc && videoScene && (
     <SoundPanel doc={doc} length={videoLength(doc)} at={videoScene.start} onChange={(label, fn, mergeKey) => editor.change(label, fn, mergeKey ? { mergeKey } : undefined)} />
   )
+  const characterNow = activeNow?.kind === 'raster' && activeNow.character ? activeNow : null
+  const characterPanel = doc && videoScene && characterNow && (
+    <CharacterPanel
+      doc={doc}
+      layer={characterNow}
+      onCharacter={(change, label, mergeKey) => {
+        const id = characterNow.id
+        editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id && l.kind === 'raster' ? withCharacter(l, change) : l)) }), mergeKey ? { mergeKey } : undefined)
+      }}
+      onChange={(label, fn, mergeKey) => editor.change(label, fn, mergeKey ? { mergeKey } : undefined)}
+    />
+  )
   const [settingsName, settingsIcon]: [string, LucideIcon] =
     videoMode && doc ? [t('Video'), Clapperboard]
     : adjustOn ? [t('Adjust'), SlidersHorizontal]
@@ -4557,6 +4589,7 @@ export default function App() {
             panels={{
               settings: videoMode && videoScene ? (
                 <>
+                  {characterPanel}
                   {videoPanel}
                   {soundPanel}
                 </>
@@ -4774,6 +4807,15 @@ export default function App() {
               editor.goToPage(index)
             }}
             onAddScene={commands.addPage}
+            onAddObject={commands.addObject}
+            onAddCharacter={commands.addCharacter}
+            onReadyScene={(kind) => {
+              settle()
+              const d = current()
+              if (!d) return
+              const made = readyScene(kind, { width: d.width, height: d.height }, newTextStyle(d))
+              editor.change(t('Add a ready scene'), (doc) => withScene(insertPages(doc, [made.page]), made.page.id, made.scene))
+            }}
             onCopyScene={commands.copyPage}
             onPick={(id) => editor.select(id)}
             onMotion={(id, change, label, mergeKey) => editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id ? withMotion(l, change) : l)) }), { mergeKey })}
@@ -4783,6 +4825,36 @@ export default function App() {
         </div>
       )}
       {doc && player && <VideoPlayer doc={doc} from={player.from} download={player.download} onClose={() => setPlayer(null)} />}
+      {doc && characters && (
+        <CharacterPicker
+          onClose={() => setCharacters(false)}
+          onPick={(preset) => {
+            setCharacters(false)
+            settle()
+            setTool('move')
+            const d = current()
+            if (!d) return
+            const voice = d.video?.sounds?.find((s) => s.kind === 'voice')?.id ?? null
+            const name = presetName(preset)
+            const layer = characterLayer(CHARACTER_PRESETS[preset], name, { width: d.width, height: d.height }, voice)
+            editor.change(t('Add {name}', { name }), (doc) => ({ ...insertLayerAboveActive(doc, layer), selection: null }))
+          }}
+        />
+      )}
+      {doc && objects && (
+        <ObjectLibrary
+          onClose={() => setObjects(false)}
+          onPick={(data, id, name) => {
+            setObjects(false)
+            const side = Math.round(Math.min(doc.width, doc.height) / 3)
+            const shape = iconShape(data, id, name, { x: doc.width / 2, y: doc.height / 2 }, side, shapeDefaults.fill ?? DEFAULT_SHAPES.fill!)
+            if (!shape) return
+            settle()
+            setTool('move')
+            editor.change(t('Add {name}', { name }), (d) => ({ ...insertLayerAboveActive(d, shape), selection: null }))
+          }}
+        />
+      )}
 
       <input
         ref={fileInputRef}

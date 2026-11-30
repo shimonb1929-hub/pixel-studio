@@ -2,11 +2,13 @@ import { drawLayer } from '../editor/compose.ts'
 import { createCanvas, getContext2d } from '../editor/document.ts'
 import { paintPage } from '../editor/gradient.ts'
 import { layerBounds } from '../editor/objects.ts'
-import type { DesignPage, EditorDocument, Layer, TextLayer, TextSpan } from '../editor/types.ts'
+import type { DesignPage, EditorDocument, Layer, PixelLayer, TextLayer, TextSpan } from '../editor/types.ts'
 import { changeInto, clamp, lookAt, sceneAt, timeline, type Look, type TimedScene } from './motion.ts'
 import { drawChange } from './changes.ts'
 import { allCaptionLines, drawCaptions, type CaptionLine } from './captions.ts'
 import type { Sound } from './types.ts'
+import { drawCharacter, CHARACTER_HEIGHT, CHARACTER_WIDTH, type CharacterMoment } from './character.ts'
+import { characterMomentAt } from './lips.ts'
 
 // Drawing one moment of a video: the scene playing then, each thing as it looks at that moment, and
 // the scene change while one scene turns into the next.
@@ -82,9 +84,35 @@ function pageDoc(doc: EditorDocument, page: DesignPage): EditorDocument {
   return { ...doc, width: page.width, height: page.height, background: page.background, pageGradient: page.pageGradient ?? null, layers: page.layers, activeLayerId: '', selection: null, pages: undefined, pageIndex: undefined }
 }
 
-function drawMoving(ctx: CanvasRenderingContext2D, doc: EditorDocument, layer: Layer, look: Look) {
+// Each talking character's own picture, drawn again for every moment.
+const characterCanvases = new Map<string, HTMLCanvasElement>()
+
+// A character as he looks at a moment, at the size of his resting pixels.
+export function characterAt(layer: PixelLayer, moment: CharacterMoment, time: number): PixelLayer {
+  if (!layer.character) return layer
+  const { width, height } = layer.canvas
+  let canvas = characterCanvases.get(layer.id)
+  if (!canvas || canvas.width !== width || canvas.height !== height) {
+    if (characterCanvases.size > 50) characterCanvases.clear()
+    canvas = createCanvas(width, height)
+    characterCanvases.set(layer.id, canvas)
+  }
+  const ctx = getContext2d(canvas)
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, width, height)
+  ctx.scale(width / CHARACTER_WIDTH, height / CHARACTER_HEIGHT)
+  drawCharacter(ctx, layer.character.look, moment, time)
+  return { ...layer, canvas }
+}
+
+function drawMoving(ctx: CanvasRenderingContext2D, doc: EditorDocument, layer: Layer, look: Look, time: number) {
   const bounds = layerBounds(layer)
-  const shown = layer.kind === 'text' && look.letters !== null ? partlyTyped(layer, look.letters, look.wordsOnly) : layer
+  const shown =
+    layer.kind === 'text' && look.letters !== null
+      ? partlyTyped(layer, look.letters, look.wordsOnly)
+      : layer.kind === 'raster' && layer.character
+        ? characterAt(layer, characterMomentAt(layer.character, doc.video?.sounds, time, layer.id), time)
+        : layer
   const alpha = layer.opacity * look.alpha
   if (alpha <= 0.001 || look.scale <= 0.001 || look.wipe <= 0) return
   ctx.save()
@@ -138,7 +166,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, doc: EditorDocument, sc
     if (!layer.visible || layer.opacity <= 0) continue
     const look = lookAt(layer, local, scene.scene.seconds, layerBounds(layer), page, textCounts(layer))
     if (!look) continue
-    drawMoving(ctx, d, layer, look)
+    drawMoving(ctx, d, layer, look, scene.start + local)
   }
 }
 

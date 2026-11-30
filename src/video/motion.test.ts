@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EditorDocument, Layer } from '../editor/types.ts'
-import { busyUntil, changeInto, formatTime, lookAt, moveLook, sceneAt, shownSpan, timeline, videoLength, withMotion, withScene } from './motion.ts'
+import { busyUntil, changeInto, formatTime, lookAt, moveLook, sceneAt, shownSpan, timeline, travelLook, travelOffset, videoLength, withMotion, withScene } from './motion.ts'
 import { hideFrom, textPieces } from './frame.ts'
 import { readMotion, readScene } from './read.ts'
 
@@ -126,5 +126,41 @@ describe('saved video settings', () => {
   it('formats times', () => {
     expect(formatTime(65)).toBe('1:05')
     expect(formatTime(4.25, true)).toBe('0:04.2')
+  })
+})
+
+describe('traveling along a path', () => {
+  it('goes across from just outside one side to just outside the other', () => {
+    const right = { kind: 'across', side: 'right' } as const
+    expect(travelOffset(right, 0, bounds, page)).toEqual({ x: -200, y: 0 })
+    expect(travelOffset(right, 1, bounds, page)).toEqual({ x: 300, y: 0 })
+    const up = { kind: 'across', side: 'top' } as const
+    expect(travelOffset(up, 0, bounds, page)).toEqual({ x: 0, y: 200 })
+    expect(travelOffset(up, 1, bounds, page)).toEqual({ x: 0, y: -150 })
+  })
+
+  it('arrives at its place, and a loop comes back to it', () => {
+    const arrives = travelOffset({ kind: 'in', side: 'left' }, 1, bounds, page)
+    expect(arrives.x).toBeCloseTo(0)
+    expect(travelOffset({ kind: 'in', side: 'left' }, 0, bounds, page).x).toBe(300)
+    const loop = travelOffset({ kind: 'loop', side: 'right' }, 1, bounds, page)
+    expect(loop.x).toBeCloseTo(0)
+    expect(loop.y).toBeCloseTo(0)
+    expect(travelOffset({ kind: 'arc', side: 'right' }, 0.5, bounds, page).y).toBeLessThan(-50)
+  })
+
+  it('faces the way it goes when asked, never upside down', () => {
+    expect(travelLook({ kind: 'across', side: 'right', face: true }, 0.5, bounds, page).turn).toBeCloseTo(0)
+    expect(travelLook({ kind: 'across', side: 'left', face: true }, 0.5, bounds, page).turn).toBeCloseTo(0)
+    expect(travelLook({ kind: 'across', side: 'bottom', face: true }, 0.5, bounds, page).turn).toBeCloseTo(Math.PI / 2)
+    expect(travelLook({ kind: 'across', side: 'right' }, 0.5, bounds, page).turn).toBe(0)
+  })
+
+  it('travels over all the time it shows, and is kept in projects', () => {
+    const traveling = withMotion(layer, { start: 1, end: 3, travel: { kind: 'across', side: 'right' } })
+    expect(lookAt(traveling, 2, 4, bounds, page)?.dx).toBeCloseTo(50)
+    expect(readMotion(traveling.motion)).toEqual(traveling.motion)
+    expect(readMotion({ ...traveling.motion, travel: { kind: 'teleport', side: 'right' } })).toBeNull()
+    expect(withMotion(traveling, { start: 0, end: null, travel: null }).motion).toBeUndefined()
   })
 })
