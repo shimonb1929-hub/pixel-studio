@@ -30,6 +30,14 @@ export interface AppCommands {
   downloadProject: () => void
   downloadPdf: () => void
   downloadSvg: () => void
+  // Opens Download with a less common kind of file picked.
+  downloadAs: (format: 'webp' | 'gif' | 'psd') => void
+  // Make one for each: the page made again for every line of a list.
+  makeFromList: () => void
+  // The same change on many photos at once, downloaded together.
+  changeManyPhotos: () => void
+  // A web link on what is picked, for downloaded PDFs.
+  addLink: () => void
   renameDesign: () => void
   installApp: () => void
   earlierVersions: () => void
@@ -285,6 +293,63 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['svg', 'vector', 'logo', 'icon', 'sharp', 'scalable', 'illustrator', 'website', 'web'],
       needsDocument: true,
       run: c.downloadSvg,
+    },
+    {
+      id: 'download-photoshop',
+      group: 'Design',
+      extra: true,
+      title: t('Download for Photoshop…'),
+      description: t('Save your design as a PSD file that opens in Photoshop with every layer kept apart.'),
+      keywords: ['psd', 'photoshop', 'adobe', 'layers', 'send to designer', 'print shop'],
+      needsDocument: true,
+      run: () => c.downloadAs('psd'),
+    },
+    {
+      id: 'download-gif',
+      group: 'Design',
+      extra: true,
+      title: t('Download as a moving picture…'),
+      description: t('Save your design as a GIF. With several pages, it plays them one after another, like a little film.'),
+      keywords: ['gif', 'animation', 'animated', 'moving', 'film', 'frames', 'loop', 'slideshow', 'sticker'],
+      needsDocument: true,
+      run: () => c.downloadAs('gif'),
+    },
+    {
+      id: 'download-webp',
+      group: 'Design',
+      extra: true,
+      title: t('Download as WebP…'),
+      description: t('Save your design as a WebP picture: small files that stay sharp and can be see-through. Great for websites.'),
+      keywords: ['webp', 'web', 'website', 'small', 'compress', 'fast'],
+      needsDocument: true,
+      run: () => c.downloadAs('webp'),
+    },
+    {
+      id: 'change-many-photos',
+      group: 'Photo',
+      title: t('Change many photos at once…'),
+      description: t('Do the same thing to a whole folder of photos: the look of the picked photo, the background taken away, the same shape or a smaller size. You get them all back in one zip file.'),
+      keywords: ['batch', 'many photos', 'all photos', 'folder', 'bulk', 'actions', 'automate', 'resize all', 'same look', 'watermark', 'convert', 'remove background all'],
+      run: c.changeManyPhotos,
+    },
+    {
+      id: 'add-link',
+      group: 'Layers',
+      title: t('Link to a website…'),
+      description: t('Make what is picked open a website, or write an email, when someone clicks it in the downloaded PDF.'),
+      keywords: ['link', 'hyperlink', 'url', 'website', 'web', 'click', 'button', 'email', 'mailto', 'interactive pdf'],
+      needsDocument: true,
+      disabledReason: noLayerPicked,
+      run: c.addLink,
+    },
+    {
+      id: 'make-from-list',
+      group: 'Pages',
+      title: t('Make one for each…'),
+      description: t('Make the page again for every line of a list, each with its own words: name tags, certificates, place cards and invitations.'),
+      keywords: ['data merge', 'mail merge', 'merge', 'list', 'names', 'name tags', 'certificates', 'badges', 'csv', 'spreadsheet', 'excel', 'invitations', 'place cards', 'labels', 'variable data'],
+      needsDocument: true,
+      run: c.makeFromList,
     },
     {
       id: 'download-project',

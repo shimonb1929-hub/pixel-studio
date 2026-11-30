@@ -22,6 +22,18 @@ describe('pdf file', () => {
     offsets.forEach((offset, i) => expect(file.slice(offset)).toMatch(new RegExp(`^${i + 1} 0 obj`)))
   })
 
+  it('makes links clickable, in the right place, with odd letters made safe', () => {
+    const links = [
+      { box: { x: 10, y: 20, width: 30, height: 40 }, url: 'https://example.com/a(b)' },
+      { box: { x: 0, y: 0, width: 5, height: 5 }, url: 'https://example.com/שלום' },
+    ]
+    const file = text(buildPdf([{ width: 200, height: 100, image, imageBox: { x: 0, y: 0, width: 200, height: 100 }, links }], 'Card'))
+    expect(file).toContain('/Rect [10 40 40 80]')
+    expect(file).toContain('/URI (https://example.com/a\\(b\\))')
+    expect(file).toContain('/URI (https://example.com/%D7%A9%D7%9C%D7%95%D7%9D)')
+    expect(file).toMatch(/\/Annots \[\d+ 0 R \d+ 0 R\]/)
+  })
+
   it('puts each page in order, each with its own picture', () => {
     const page = { width: 10, height: 10, image, imageBox: { x: 0, y: 0, width: 10, height: 10 } }
     const file = text(buildPdf([page, page, page], 'Menu'))

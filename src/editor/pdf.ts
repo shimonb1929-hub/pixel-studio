@@ -50,6 +50,8 @@ export interface PdfPage {
   marks?: [number, number, number, number][]
   // Text drawn invisibly over the picture, so it can be selected, searched and copied.
   text?: PdfTextLine[]
+  // Places that open a web page (or write an email) when clicked.
+  links?: { box: PdfBox; url: string }[]
 }
 
 export interface PdfTextLine {
@@ -88,6 +90,12 @@ type PdfObject = string | [string, Uint8Array, string]
 
 function stream(dictionary: string, data: Uint8Array): PdfObject {
   return [`<< ${dictionary} /Length ${data.length} >>\nstream\n`, data, '\nendstream']
+}
+
+// A web address as a PDF string: only plain letters, with brackets and backslashes escaped.
+function linkString(url: string): string {
+  const ascii = url.replace(/[^\x21-\x7e]/gu, (c) => encodeURIComponent(c))
+  return `(${ascii.replace(/[\\()]/g, (c) => `\\${c}`)})`
 }
 
 function hex4(value: number): string {
@@ -190,7 +198,13 @@ export function buildPdf(pages: PdfPage[], title: string, date = new Date()): Ui
     const pictures = xObjects.length ? `/XObject << ${xObjects.join(' ')} >>` : ''
     // See-through parts and blend modes are mixed in print inks, as a press would.
     const group = drawing ? ' /Group << /Type /Group /S /Transparency /CS /DeviceCMYK >>' : ''
-    set(ref, `<< /Type /Page /Parent ${pageList} 0 R ${boxes.join(' ')} /Resources << ${pictures}${states}${fonts} >>${group} /Contents ${contents} 0 R >>`)
+    const links = (page.links ?? []).map((link) => {
+      const annotation = reserve()
+      set(annotation, `<< /Type /Annot /Subtype /Link /Rect ${rect(link.box, h)} /Border [0 0 0] /A << /Type /Action /S /URI /URI ${linkString(link.url)} >> >>`)
+      return `${annotation} 0 R`
+    })
+    const annots = links.length ? ` /Annots [${links.join(' ')}]` : ''
+    set(ref, `<< /Type /Page /Parent ${pageList} 0 R ${boxes.join(' ')} /Resources << ${pictures}${states}${fonts} >>${group} /Contents ${contents} 0 R${annots} >>`)
     set(contents, stream('', encoder.encode(content)))
     return ref
   })

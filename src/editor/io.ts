@@ -1,11 +1,15 @@
 import { loadDesignFonts } from '../text/textLayer.ts'
 import { flattenDocument } from './compose.ts'
 import { createCanvas, createDocumentFromImage, createId, getContext2d, MAX_DOCUMENT_SIDE } from './document.ts'
-import { EXPORT_FORMATS, type ExportFormat } from './fileNames.ts'
+import { EXPORT_FORMATS, sanitizeFileName, type ExportFormat } from './fileNames.ts'
+import { encodeGif, type GifFrame } from './gif.ts'
+import { pageCount, pageDocuments } from './pages.ts'
+import { makeZip } from './zip.ts'
 import { decodeHeic, isHeic } from './heic.ts'
 import { exportPdf } from './pdfExport.ts'
 import { isPdf, pdfToDocument } from './pdfImport.ts'
 import { exportSvg } from './svgExport.ts'
+import { exportPsd, isPsd, psdPicture, psdToDocument } from './psdOpen.ts'
 import { svgToShapes } from './svgImport.ts'
 import type { PdfSettings } from './pdfLayout.ts'
 import { decodeProject, encodeProject, isProjectFile } from './project.ts'
@@ -61,6 +65,7 @@ async function decodeHeicImage(file: Blob): Promise<DecodedImage> {
 
 // Decodes a picture file into a canvas, checking that it's a size Pixel Studio can handle.
 export async function imageFileToCanvas(file: Blob): Promise<HTMLCanvasElement> {
+  if (await isPsd(file)) return psdPicture(file)
   const image = await decodeImage(file)
   try {
     if (image.width < 1 || image.height < 1) throw new Error(t(CANNOT_OPEN))
@@ -82,9 +87,17 @@ export async function imageFileToCanvas(file: Blob): Promise<HTMLCanvasElement> 
 }
 
 // Opens a picture as a new design, a PDF with each of its pages, or a project file with all its
-// layers. skipped counts the pages of a very long PDF that were left out.
-export async function openDesignFileWithNote(file: File): Promise<{ doc: EditorDocument; skipped: number }> {
+// layers. skipped counts the pages of a very long PDF that were left out; note says anything else
+// worth knowing about how it opened.
+export async function openDesignFileWithNote(file: File): Promise<{ doc: EditorDocument; skipped: number; note?: string }> {
   if (await isProjectFile(file)) return { doc: await decodeProject(file), skipped: 0 }
+  if (await isPsd(file)) {
+    const { doc, inexact } = await psdToDocument(file)
+    const note = inexact
+      ? t('Some of Photoshop’s own changes (like adjustment layers or layer styles) can’t come along, so a few layers may look a little different. The finished picture from Photoshop is kept too, hidden at the bottom of Layers.')
+      : undefined
+    return { doc, skipped: 0, note }
+  }
   if (await isPdf(file)) {
     try {
       return await pdfToDocument(file)
@@ -113,22 +126,79 @@ async function svgDesign(file: File, picture: HTMLCanvasElement): Promise<Editor
   return { ...doc, layers: [original, ...result.shapes], activeLayerId: result.shapes[result.shapes.length - 1].id }
 }
 
-// quality is 0–1 and only affects JPG; pdf says how a PDF is laid out.
-export async function exportDocument(doc: EditorDocument, format: ExportFormat, quality: number, pdf?: PdfSettings): Promise<Blob> {
+// More choices for some kinds of files.
+export interface ExportExtras {
+  // A GIF of a design with several pages plays them one after another.
+  gif?: { delay: number; loop: boolean }
+  // Pictures of a design with several pages: every page, together in one zip file.
+  everyPage?: boolean
+  // The file's name without its ending, for the pictures inside a zip file.
+  baseName?: string
+}
+
+const CANNOT_EXPORT = msg('Export failed. The image may be too large for this browser.')
+
+function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t(CANNOT_EXPORT)))), mime, quality)
+  })
+}
+
+// One page as a picture file.
+async function pagePicture(doc: EditorDocument, format: 'png' | 'jpeg' | 'webp', quality: number): Promise<Blob> {
+  // JPG has no transparency, so see-through areas become white instead of black.
+  const canvas = flattenDocument(doc, format === 'jpeg' ? '#ffffff' : undefined)
+  const blob = await canvasToBlob(canvas, EXPORT_FORMATS[format].mime, quality)
+  // Browsers that can't make a kind of file quietly make a PNG instead.
+  if (blob.type !== EXPORT_FORMATS[format].mime) throw new Error(t('This browser can’t make WebP files. Try Chrome, Edge or Firefox, or pick Best quality.'))
+  return blob
+}
+
+// Every page drawn the size of the first, for the frames of a moving picture.
+function gifFrames(doc: EditorDocument, everyPage: boolean): GifFrame[] {
+  const pages = everyPage ? pageDocuments(doc) : [doc]
+  const { width, height } = doc
+  return pages.map((page) => {
+    const flat = flattenDocument(page)
+    let canvas = flat
+    if (flat.width !== width || flat.height !== height) {
+      canvas = createCanvas(width, height)
+      const scale = Math.min(width / flat.width, height / flat.height)
+      const w = flat.width * scale
+      const h = flat.height * scale
+      getContext2d(canvas).drawImage(flat, (width - w) / 2, (height - h) / 2, w, h)
+    }
+    return { width, height, data: getContext2d(canvas).getImageData(0, 0, width, height).data }
+  })
+}
+
+// quality is 0–1 and only affects JPG and WebP; pdf says how a PDF is laid out.
+export async function exportDocument(doc: EditorDocument, format: ExportFormat, quality: number, pdf?: PdfSettings, extras: ExportExtras = {}): Promise<Blob> {
   if (format === 'project') return encodeProject(doc)
   await loadDesignFonts(doc)
   if (format === 'pdf') return exportPdf(doc, pdf ?? { purpose: 'print', widthInches: 0, bleed: false, cropMarks: false })
   if (format === 'svg') return exportSvg(doc)
-  // JPG has no transparency, so see-through areas become white instead of black.
-  const canvas = flattenDocument(doc, format === 'jpeg' ? '#ffffff' : undefined)
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) =>
-        blob ? resolve(blob) : reject(new Error(t('Export failed. The image may be too large for this browser.'))),
-      EXPORT_FORMATS[format].mime,
-      quality,
-    )
-  })
+  if (format === 'psd') return exportPsd(doc)
+  if (format === 'gif') {
+    const play = !!extras.gif && pageCount(doc) > 1
+    if (play) for (const page of pageDocuments(doc)) await loadDesignFonts(page)
+    const frames = gifFrames(doc, play)
+    const bytes = encodeGif(frames, { delay: extras.gif?.delay ?? 1000, loop: extras.gif?.loop ?? true, dither: true })
+    return new Blob([bytes as BlobPart], { type: EXPORT_FORMATS.gif.mime })
+  }
+  if (extras.everyPage && pageCount(doc) > 1) {
+    const pages = pageDocuments(doc)
+    const base = sanitizeFileName(extras.baseName ?? doc.name) || 'image'
+    const digits = String(pages.length).length
+    const entries = []
+    for (let i = 0; i < pages.length; i++) {
+      await loadDesignFonts(pages[i])
+      const blob = await pagePicture(pages[i], format, quality)
+      entries.push({ name: `${base} ${String(i + 1).padStart(digits, '0')}.${EXPORT_FORMATS[format].extension}`, data: new Uint8Array(await blob.arrayBuffer()) })
+    }
+    return makeZip(entries)
+  }
+  return pagePicture(doc, format, quality)
 }
 
 export function downloadBlob(blob: Blob, fileName: string): void {

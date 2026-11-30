@@ -1,7 +1,7 @@
 import { ChevronDown } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { exportFileName, formatFileSize, stripExtension, type ExportFormat } from '../editor/fileNames.ts'
-import { exportDocument } from '../editor/io.ts'
+import { exportDocument, type ExportExtras } from '../editor/io.ts'
 import type { PdfPurpose, PdfSettings } from '../editor/pdfLayout.ts'
 import { documentPpi, inchesToUnit, unitToInches, useUnit, type Unit } from '../editor/units.ts'
 import { pageCount, pageIndex } from '../editor/pages.ts'
@@ -13,10 +13,11 @@ import { live, msg, t } from '../i18n/i18n.ts'
 
 export interface ExportOptions {
   format: ExportFormat
-  // 1–100, only used for JPG.
+  // 1–100, only used for JPG and WebP.
   quality: number
   fileName: string
   pdf: PdfSettings
+  extras: ExportExtras
 }
 
 // Plain words first, so anyone can choose; the file type's short name sits underneath for those
@@ -56,6 +57,31 @@ const FORMATS: { value: ExportFormat; label: string; detail: string; description
     detail: msg('Keep editing'),
     description:
       msg('Keeps every layer, so you can open it in Pixel Studio later and keep editing, on this computer or another one. Other programs can’t open it.'),
+  },
+])
+
+// Less common kinds of files, one click further.
+const MORE_FORMATS: { value: ExportFormat; label: string; detail: string; description: string }[] = live([
+  {
+    value: 'webp',
+    label: msg('Small and sharp'),
+    detail: 'WebP',
+    description:
+      msg('Smaller than Best quality and sharper than Small file, and it can be see-through. Great for websites and phones, but some older programs can’t open it.'),
+  },
+  {
+    value: 'gif',
+    label: msg('Moving picture'),
+    detail: 'GIF',
+    description:
+      msg('With several pages, it plays them one after another, like a little film, for messages and websites. It holds only 256 colors, so photos lose some detail.'),
+  },
+  {
+    value: 'psd',
+    label: msg('For Photoshop'),
+    detail: 'PSD',
+    description:
+      msg('Opens in Photoshop with every layer kept apart. Words and shapes become pictures there, so keep a Project too if you want to change them here later.'),
   },
 ])
 
@@ -147,6 +173,15 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
   const [showPrintShop, setShowPrintShop] = useState(false)
   const [bleed, setBleed] = useState(false)
   const [cropMarks, setCropMarks] = useState(false)
+  const pages = pageCount(doc)
+  const [showMore, setShowMore] = useState(() => MORE_FORMATS.some((f) => f.value === initialFormat))
+  const [everyPage, setEveryPage] = useState(false)
+  // How long each page shows in a moving picture, in tenths of a second, and whether it plays again.
+  const [frameTenths, setFrameTenths] = useState(10)
+  const [loop, setLoop] = useState(true)
+  const picture = format === 'png' || format === 'jpeg' || format === 'webp'
+  const zipped = picture && everyPage && pages > 1
+  const extras: ExportExtras = { everyPage: zipped, gif: format === 'gif' && pages > 1 ? { delay: frameTenths * 100, loop } : undefined, baseName }
 
   const widthInches =
     paperSide === 'width'
@@ -158,7 +193,7 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
   const pdf: PdfSettings = { purpose, widthInches, bleed, cropMarks }
 
   // Printing makes a big file that takes a while, so its size is only measured for screens.
-  const canEstimate = doc.width * doc.height <= ESTIMATE_PIXEL_LIMIT && !(format === 'pdf' && purpose === 'print')
+  const canEstimate = doc.width * doc.height <= ESTIMATE_PIXEL_LIMIT && !(format === 'pdf' && purpose === 'print') && !zipped && !(format === 'gif' && pages > 1)
   const estimateKey = `${format}:${quality}:${purpose}`
 
   useEffect(() => {
@@ -175,7 +210,7 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
     }
   }, [doc, format, quality, purpose, canEstimate])
 
-  const fileName = exportFileName(baseName, format)
+  const fileName = zipped ? `${exportFileName(baseName, format).replace(/\.[^.]+$/, '')}.zip` : exportFileName(baseName, format)
 
   // With several pages, a picture holds only the page being worked on; a PDF holds them all.
   function pagesNote(): string {
@@ -183,6 +218,8 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
     if (count < 2) return ''
     if (format === 'pdf') return ` ${t('All {count} pages go into one PDF.', { count })}`
     if (format === 'project') return ''
+    if (format === 'gif') return ` ${t('It plays all {count} pages, one after another.', { count })}`
+    if (picture) return ''
     return ` ${t('A picture holds one page, so this saves page {number} of {count}. Pick Page to get every page.', { number: pageIndex(doc) + 1, count })}`
   }
 
@@ -216,18 +253,59 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
       subtitle={t("Save it to your computer as a picture to share or print, or as a project to keep editing later.")}
       submitLabel={t("Download")}
       submitDisabled={format === 'pdf' && !!paperError}
-      onSubmit={() => onExport({ format, quality, fileName, pdf })}
+      onSubmit={() => onExport({ format, quality, fileName, pdf, extras })}
       onClose={onClose}
     >
       <Field
         label={t("File type")}
         help={t("How your design is stored. Best quality keeps everything perfect. Small file is best for photos. Page makes a PDF to print or send. Project keeps every layer so you can keep editing.")}
-        note={`${FORMATS.find((f) => f.value === format)!.description}${pagesNote()}`}
+        note={`${[...FORMATS, ...MORE_FORMATS].find((f) => f.value === format)!.description}${pagesNote()}`}
       >
         <ChoiceGroup name={t("File type")} value={format} options={FORMATS} onChange={setFormat} />
+        <button
+          type="button"
+          aria-expanded={showMore}
+          onClick={() => setShowMore((open) => !open)}
+          className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-ink-2 hover:text-ink"
+        >
+          {t('More kinds of files')}
+          <ChevronDown size={14} className={`transition-transform ${showMore ? 'rotate-180' : ''}`} aria-hidden />
+        </button>
+        {showMore && (
+          <div className="mt-2">
+            <ChoiceGroup name={t('More kinds of files')} value={format} options={MORE_FORMATS} onChange={setFormat} />
+          </div>
+        )}
       </Field>
 
-      {format === 'jpeg' && (
+      {picture && pages > 1 && (
+        <Check
+          checked={everyPage}
+          onChange={setEveryPage}
+          label={t('Every page')}
+          help={
+            everyPage
+              ? t('Saves each of the {count} pages as its own picture, all together in one zip file.', { count: pages })
+              : t('A picture holds one page, so this saves page {number} of {count}. Tick this to get every page.', { number: pageIndex(doc) + 1, count: pages })
+          }
+        />
+      )}
+
+      {format === 'gif' && pages > 1 && (
+        <Field
+          label={t('Each page shows for')}
+          htmlFor="export-frame"
+          help={t('How long each page stays before the next one comes.')}
+          note={t('{seconds} seconds', { seconds: (frameTenths / 10).toLocaleString(undefined, { maximumFractionDigits: 1 }) })}
+        >
+          <input id="export-frame" type="range" dir="ltr" min={1} max={50} value={frameTenths} onChange={(e) => setFrameTenths(Number(e.target.value))} className="w-full" />
+          <div className="mt-3">
+            <Check checked={loop} onChange={setLoop} label={t('Play again and again')} help={t('Starts again from the first page after the last one, without stopping.')} />
+          </div>
+        </Field>
+      )}
+
+      {(format === 'jpeg' || format === 'webp') && (
         <Field
           label={t("Quality")}
           htmlFor="export-quality"

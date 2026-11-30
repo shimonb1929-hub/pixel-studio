@@ -50,6 +50,9 @@ interface LayerBase {
   // Pictures and shapes: set when text in a box nearby flows around it instead of running under
   // it. Missing means text ignores it.
   textWrap?: TextWrap | null
+  // A web address (or mailto:) that opens when it is clicked in a downloaded PDF or SVG. Missing
+  // means none.
+  link?: string
 }
 
 // How hidden each spot of a layer is: solid hides it, see-through shows it, and in between fades it.

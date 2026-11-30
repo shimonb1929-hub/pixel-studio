@@ -215,6 +215,12 @@ export const PRO_NAMES: Record<string, string> = {
   'Quick choices for what is picked': 'Contextual task bar',
   // The app itself
   'Your panels': 'Workspace, Window menu',
+  // Many at once
+  'Make one for each': 'Data Merge',
+  'Change many photos at once': 'Batch, Actions, Image Processor',
+  'Moving picture': 'Animated GIF',
+  'Each page shows for': 'Frame delay',
+  'Make long words fit': 'Shrink to fit',
 }
 
 // The pro word for a word on screen, in any language, or undefined when it has none or it is the
