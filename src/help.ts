@@ -154,6 +154,22 @@ export const GOALS: Goal[] = [
     keywords: ['logo', 'path', 'vector', 'bezier', 'icon', 'trace'],
   },
   {
+    id: 'draw-sharp',
+    goal: msg('Draw by hand and keep it sharp'),
+    how: msg('Choose Draw and drag, like with a pencil. Your line becomes smooth curves that stay sharp at any size. In the Shape panel, make it thick and thin, or change its color any time.'),
+    tool: 'draw',
+    pro: 'Pencil tool, vector Paintbrush, Width Profile',
+    keywords: ['pencil', 'freehand', 'sketch', 'doodle', 'handwriting', 'signature', 'line art', 'calligraphy', 'lettering', 'pressure'],
+  },
+  {
+    id: 'outline-look',
+    goal: msg('Change how a line or outline looks'),
+    how: msg('Pick the shape or line with Arrange. In the Shape panel, choose its thickness, dashes, thick and thin, or a gradient. Under More, choose round or sharp corners and ends, and whether an outline sits inside or outside.'),
+    tool: 'move',
+    pro: 'Stroke panel: Cap, Join, Align Stroke, Width Profile, gradient stroke',
+    keywords: ['stroke', 'cap', 'join', 'miter', 'bevel', 'round ends', 'inside stroke', 'outside stroke', 'taper', 'width profile', 'gradient stroke', 'border'],
+  },
+  {
     id: 'combine',
     goal: msg('Join shapes into one, or cut one out of another'),
     how: msg('With Arrange, pick two or more shapes, then press Make one shape in the bar at the top.'),
