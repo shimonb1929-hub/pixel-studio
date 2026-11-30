@@ -76,6 +76,8 @@ export interface AppCommands {
   everyPage: () => void
   pageNumbers: () => void
   contentsList: () => void
+  // Facing pages side by side, like an open book, or one page at a time.
+  spreads: () => void
   deletePage: () => void
   movePage: (direction: 1 | -1) => void
   goToPage: (direction: 1 | -1) => void
@@ -918,6 +920,16 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['table of contents', 'toc', 'contents', 'index', 'chapters', 'headings', 'book', 'magazine', 'booklet'],
       needsDocument: true,
       run: c.contentsList,
+    },
+    {
+      id: 'spreads',
+      group: 'Pages',
+      title: doc?.spreads ? t('See one page at a time') : t('See pages side by side'),
+      description: t('Shows the pages that face each other in a booklet side by side, like an open book, so you can design both together. Click the other page to work on it.'),
+      keywords: ['spread', 'spreads', 'facing pages', 'two pages', 'side by side', 'book', 'booklet', 'magazine', 'open book'],
+      needsDocument: true,
+      disabledReason: doc && pageCount(doc) < 3 && !doc.spreads ? t('Add pages first: pages face each other from the second page on.') : undefined,
+      run: c.spreads,
     },
     {
       id: 'copy-page',

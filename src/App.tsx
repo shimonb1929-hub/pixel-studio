@@ -32,7 +32,7 @@ import { PageLayoutDialog } from './components/PageLayoutDialog.tsx'
 import { defaultGap, hasLayout } from './editor/pageLayout.ts'
 import { ShapePanel, type ColorTarget } from './components/ShapePanel.tsx'
 import type { TextEditing } from './components/TextEditBox.tsx'
-import { TextPanel } from './components/TextPanel.tsx'
+import { TextPanel, type PairControl } from './components/TextPanel.tsx'
 import { TablePanel, type TablePart } from './components/TablePanel.tsx'
 import { addColumn, addRow, cellAt, fitTable, newTable, placedCell, removeColumn, removeRow, TABLE_HEADING, TABLE_STRIPES, withCell } from './editor/table.ts'
 import { Toast, type Notice } from './components/Toast.tsx'
@@ -83,7 +83,7 @@ import {
   MAX_DOCUMENT_SIDE,
 } from './editor/document.ts'
 import { cropDocument, documentBytes, flipDocument, resizeDocument, rotateDocument } from './editor/documentOps.ts'
-import { addPage, changeEveryPage, goToPage, movePage, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
+import { addPage, allPages, changeEveryPage, facingPage, goToPage, movePage, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
 import { intersectRect, polygonBounds, type Rect } from './editor/geometry.ts'
 import { EXPORT_FORMATS, nextNumberedName, uniqueName, type ExportFormat } from './editor/fileNames.ts'
 import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
@@ -175,7 +175,7 @@ import { canBeShapes, placeWordShapes, traceWords, wordPictures, wordShapes } fr
 import { continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
 import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textName } from './text/textLayer.ts'
 import { straighten, textAlongShape } from './text/textAlong.ts'
-import { sharedStyle, styleRange } from './text/spans.ts'
+import { KEYS as SPAN_KEYS, sharedStyle, styleAt, styleRange } from './text/spans.ts'
 import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
@@ -1321,9 +1321,37 @@ export default function App() {
   // Colors from the photos, words that are easy to read, and tidying the whole page.
   const smart = useSmartDesign(editor, { pickedId: activeNow?.id, pickedText, notify: inform })
 
+  // Told whenever the cursor moves while typing, for the one setting that follows it.
+  const caretListenersRef = useRef(new Set<() => void>())
+  // The cursor between two letters while typing: the room between just those two (pro: Kerning)
+  // is the spacing after the first of them.
+  const pairControl = useMemo<PairControl>(
+    () => ({
+      subscribe: (listener) => {
+        caretListenersRef.current.add(listener)
+        return () => caretListenersRef.current.delete(listener)
+      },
+      at: () => {
+        const pick = textPickRef.current
+        const text = textEditRef.current?.layer.text ?? ''
+        if (!pick || pick.end !== pick.start || pick.start <= 0 || pick.start >= text.length) return null
+        return /\s/.test(text[pick.start - 1] + text[pick.start]) ? null : pick.start
+      },
+      spacing: (at) => {
+        const layer = textEditRef.current?.layer
+        return layer ? styleAt(layer.spans, layer.style, at - 1).letterSpacing : 0
+      },
+      onChange: (at, letterSpacing) => updateTextEdit((layer) => changeText(layer, { spans: styleRange(layer.spans, layer.style, layer.text.length, at - 1, at, { letterSpacing }) })),
+    }),
+    // updateTextEdit only reads refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+
   function setTextPick(next: { start: number; end: number } | null) {
     const before = textPickRef.current
     textPickRef.current = next
+    for (const listener of caretListenersRef.current) listener()
     // Only picked words show anywhere; the typing point moving on with each letter changes nothing on
     // screen, so it doesn't draw the app again.
     const words = (pick: { start: number; end: number } | null) => !!pick && pick.end > pick.start
@@ -1528,7 +1556,7 @@ export default function App() {
       const pick = textPickRef.current
       // With some words picked, their font, boldness, slant and color change; everything else
       // (size, spacing, lining up) is for the whole text.
-      const own = Object.keys(patch).every((key) => ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'raise'].includes(key))
+      const own = Object.keys(patch).every((key) => (SPAN_KEYS as readonly string[]).includes(key))
       if (pick && pick.end > pick.start && own) {
         updateTextEdit((layer) => changeText(layer, { spans: styleRange(layer.spans, layer.style, layer.text.length, pick.start, pick.end, patch) }))
       } else {
@@ -1920,7 +1948,11 @@ export default function App() {
     const now = { id: doc.id, page: pageIndex(doc), width: doc.width, height: doc.height }
     const before = shownPageRef.current
     shownPageRef.current = now
-    if (before && before.id === now.id && before.page !== now.page && (before.width !== now.width || before.height !== now.height)) {
+    // Within a book's open pages, going to the other page leaves both where they are.
+    const facing = before && before.id === now.id && before.page !== now.page ? facingPage(doc) : null
+    if (facing && facing.index === before!.page) {
+      setViewport((v) => ({ ...v, panX: v.panX + (facing.side === 'left' ? before!.width : -now.width) * v.zoom }))
+    } else if (before && before.id === now.id && before.page !== now.page && (before.width !== now.width || before.height !== now.height)) {
       setViewport(fitted(now, false))
     }
   }, [doc])
@@ -3280,6 +3312,26 @@ export default function App() {
       // Like a new design, the empty page starts on Arrange with its first steps showing.
       setTool('move')
     },
+    // Facing pages side by side, like an open book (pro: Spreads), or one page at a time. Turning it
+    // on fits both pages in view.
+    spreads: () => {
+      settle()
+      const d = current()
+      if (!d) return
+      const on = !d.spreads
+      editor.change(on ? t('See pages side by side') : t('See one page at a time'), (doc) => {
+        const next = { ...doc }
+        if (on) next.spreads = true
+        else delete next.spreads
+        return next
+      })
+      const facing = on ? facingPage({ ...d, spreads: true }) : null
+      if (facing) {
+        const other = allPages(d)[facing.index]
+        const both = fitted({ width: d.width + other.width, height: Math.max(d.height, other.height) }, false)
+        setViewport(facing.side === 'left' ? { ...both, panX: both.panX + other.width * both.zoom } : both)
+      } else setViewport(fitted(d, false))
+    },
     copyPage: () => {
       settle()
       const d = current()
@@ -4163,6 +4215,10 @@ export default function App() {
           {doc ? (
             <>
               <CanvasView
+                onGoToPage={(index) => {
+                  settle()
+                  editor.goToPage(index)
+                }}
                 grid={showGrid}
                 doc={smart.shown ?? repeat.shown ?? steps.shown ?? shownDoc ?? doc}
                 revision={editor.revision}
@@ -4322,6 +4378,7 @@ export default function App() {
                 }}
                 pageNumbers={{ disabled: hasPageNumbers(doc), run: commands.pageNumbers }}
                 contentsList={{ label: findContents(doc) ? t('Update the contents list') : t('Add a contents list'), run: commands.contentsList }}
+                spreads={{ on: !!doc.spreads, run: commands.spreads }}
               />
             </>
           ) : (
@@ -4387,6 +4444,7 @@ export default function App() {
                     title={tableTarget ? t('Words in the table') : pickedTexts > 1 && !textEdit ? t('{count} texts', { count: pickedTexts }) : textTarget ? textTarget.name || t('Text') : t('New text')}
                     style={textShown ?? { ...textDefaults, size: textDefaults.size ?? textSizeFor(doc.width, doc.height, 0.08) }}
                     scope={textEdit ? (pickedWords ? 'words' : 'all') : null}
+                    pair={textEdit && !textEdit.cell ? pairControl : null}
                     wrap={textTarget?.wrap ?? false}
                     hasRtl={tableTarget ? hasRtlLetters(tableTarget.cells.flat().join('')) : !!textTarget && hasRtlLetters(textTarget.text)}
                     sample={fontSample(textTarget?.text ?? '')}

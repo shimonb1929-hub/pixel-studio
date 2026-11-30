@@ -57,10 +57,12 @@ interface PagesBarProps {
   everyPage: { label: string; disabled: boolean; run: () => void }
   pageNumbers: { disabled: boolean; run: () => void }
   contentsList: { label: string; run: () => void }
+  // Facing pages side by side, like an open book.
+  spreads: { on: boolean; run: () => void }
 }
 
 // The pages of the design, in a row at the bottom. With one page it's just a button to add more.
-export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, onMove, onDelete, everyPage, pageNumbers, contentsList }: PagesBarProps) {
+export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, onMove, onDelete, everyPage, pageNumbers, contentsList, spreads }: PagesBarProps) {
   const pages = allPages(doc)
   const current = pageIndex(doc)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -86,6 +88,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
     { label: everyPage.label, run: everyPage.run, disabled: everyPage.disabled },
     { label: t('Add page numbers'), run: pageNumbers.run, disabled: pageNumbers.disabled },
     ...(several ? [{ label: contentsList.label, run: contentsList.run }] : []),
+    ...(pages.length > 2 || spreads.on ? [{ label: spreads.on ? t('See one page at a time') : t('See pages side by side'), run: spreads.run }] : []),
     { label: t('Delete this page'), run: onDelete },
   ]
 
@@ -97,7 +100,8 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
       {several && (
         <ol className="flex min-w-0 items-center gap-1 overflow-x-auto">
           {pages.map((page, i) => (
-            <li key={page.id} className="shrink-0">
+            // Side by side, each pair of pages that face each other sits together.
+            <li key={page.id} className={`shrink-0 ${spreads.on && i > 0 && i % 2 === 1 ? 'ms-2' : ''}`}>
               <Tooltip
                 side="top"
                 title={sizes ? `${t('Page {number}', { number: i + 1 })} · ${formatInUnit(page.width, unit, ppi)} × ${formatInUnit(page.height, unit, ppi)} ${unitShort(unit)}` : t('Page {number}', { number: i + 1 })}

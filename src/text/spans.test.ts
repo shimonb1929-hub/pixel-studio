@@ -45,7 +45,7 @@ describe('words with their own look', () => {
       [2, 4, true],
       [4, 6, false],
     ])
-    expect(sharedStyle(spans, base, 0, 6)).toEqual({ font: 'inter', weight: 400, color: '#111111' })
+    expect(sharedStyle(spans, base, 0, 6)).toEqual({ font: 'inter', weight: 400, color: '#111111', letterSpacing: 0 })
     expect(sharedStyle(spans, base, 2, 4).italic).toBe(true)
   })
 })

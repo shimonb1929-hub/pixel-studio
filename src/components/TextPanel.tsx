@@ -1,7 +1,7 @@
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronDown, CircleHelp, Columns2, FlipVertical2, Italic, LayoutGrid, List, ListOrdered, Minus, Plus, Search, Shapes, Spline, Strikethrough, Subscript, Superscript, Underline, WrapText, X, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { AlignCenter, AlignJustify, CaseUpper, AlignLeft, AlignRight, ChevronDown, CircleHelp, Columns2, FlipVertical2, Italic, LayoutGrid, List, ListOrdered, Minus, Plus, Search, Shapes, Spline, Strikethrough, Subscript, Superscript, Underline, WrapText, X, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import type { Gradient } from '../editor/gradient.ts'
-import type { TextStyle } from '../editor/types.ts'
+import type { TabLeader, TextStyle } from '../editor/types.ts'
 import type { FontInfo } from '../text/fontCatalog.ts'
 import { allFonts, fontInfo, fontName, fontStack, isOwnFont, loadFont, nearestWeight, ownFonts } from '../text/fonts.ts'
 import { addOwnFont, FontFileError, removeOwnFont } from '../text/ownFonts.ts'
@@ -24,6 +24,8 @@ const sizeToPosition = (size: number) => Math.log(size / MIN_SIZE) / Math.log(MA
 const positionToSize = (position: number) => Math.round(MIN_SIZE * (MAX_SIZE / MIN_SIZE) ** position)
 
 const MIN_SPACING = -0.1
+// Two letters can come closer than letters in general, to tuck in pairs like AV or To.
+const MIN_PAIR = -0.3
 const MAX_SPACING = 0.5
 const MIN_LINE = 0.7
 const MAX_LINE = 3
@@ -552,6 +554,13 @@ const LETTER_CASE_CHOICES: { kind: LetterCase; label: string; shows: string; des
   { kind: 'sentence', label: msg('First word capital'), shows: 'Ab cd.', description: msg('Only the first word of each sentence starts with a capital: Hello there.') },
 ])
 
+// What fills the gap a Tab makes (pro: Tab Leader).
+const TAB_FILLS: { value: 'none' | TabLeader; label: string; shows: string; description: string }[] = live([
+  { value: 'none', label: msg('Empty gap'), shows: msg('None'), description: msg('Nothing between the words and what comes after the Tab.') },
+  { value: 'dots', label: msg('Row of dots'), shows: '·····', description: msg('A row of dots leads the eye across, like a menu or a contents list.') },
+  { value: 'line', label: msg('Line across'), shows: '——', description: msg('A line across the gap, like a form to fill in.') },
+])
+
 type ListChoice = 'none' | ListKind
 
 // Letters show the alphabet the text is written in: א ב ג for Hebrew and Yiddish, a b c for English.
@@ -619,6 +628,34 @@ export interface TextPanelProps {
   onStraighten?: () => void
   // Set when a text and a shape are picked together: runs the words along the shape's edge.
   onAlongShape?: () => void
+  // While typing: the room between the two letters on each side of the cursor, when it's between two.
+  pair?: PairControl | null
+}
+
+export interface PairControl {
+  subscribe: (listener: () => void) => () => void
+  // Where the cursor is, when it's between two letters.
+  at: () => number | null
+  spacing: (at: number) => number
+  onChange: (at: number, spacing: number) => void
+}
+
+// The room between the two letters on each side of the cursor (pro: Kerning). It shows only while
+// the cursor is between two letters, and follows the cursor as it moves.
+function PairSpacing({ control }: { control: PairControl }) {
+  const at = useSyncExternalStore(control.subscribe, control.at)
+  if (at === null) return null
+  const spacing = control.spacing(at)
+  return (
+    <Slider
+      label={t('Space between these two letters')}
+      help={t('Moves just the two letters on each side of the cursor closer together or further apart, for a headline that looks just right.')}
+      value={(spacing - MIN_PAIR) / (MAX_SPACING - MIN_PAIR)}
+      origin={-MIN_PAIR / (MAX_SPACING - MIN_PAIR)}
+      display={`${spacing > 0 ? '+' : ''}${Math.round(spacing * 100)}%`}
+      onChange={(position) => control.onChange(at, Math.round((MIN_PAIR + position * (MAX_SPACING - MIN_PAIR)) * 100) / 100)}
+    />
+  )
 }
 
 // Lines under or through the letters, and small raised or lowered letters (m², H₂O).
@@ -640,6 +677,14 @@ function TextMarks({ style, words, onStyle }: { style: TextStyle; words: boolean
       icon: Strikethrough,
       on: !!style.strike,
       toggle: () => onStyle({ strike: !style.strike }, style.strike ? t('No line through') : t('Line through')),
+    },
+    {
+      key: 'small-caps',
+      label: t('Small capitals'),
+      description: t('Small letters become small capitals, for an elegant heading or name. Hebrew and Yiddish letters stay as they are.'),
+      icon: CaseUpper,
+      on: !!style.smallCaps,
+      toggle: () => onStyle({ smallCaps: !style.smallCaps }, style.smallCaps ? t('Ordinary letters') : t('Small capitals')),
     },
     {
       key: 'up',
@@ -710,7 +755,7 @@ export function TextPanel(props: TextPanelProps) {
         {props.scope && (
           <p role="note" aria-live="polite" className={`rounded-lg px-2.5 py-2 text-[12px] leading-snug ${props.scope === 'words' ? 'bg-accent-soft text-accent' : 'bg-subtle text-ink-2'}`}>
             {props.scope === 'words'
-              ? t('Font, boldness, slant and color now change only the words you picked.')
+              ? t('Font, boldness, slant, color and letter spacing now change only the words you picked.')
               : t('Changes go to all the text. To change just some words, pick them with the mouse first.')}
           </p>
         )}
@@ -950,7 +995,7 @@ export function TextPanel(props: TextPanelProps) {
           )}
         </div>}
 
-        <Tooltip title={t('More')} description={t('Shows capitals and small letters, the spacing between letters, lines and paragraphs, a big first letter, and the reading direction.')} className="flex self-start">
+        <Tooltip title={t('More')} description={t('Shows capitals and small letters, the spacing between letters, lines and paragraphs, what fills a Tab, breaking long words, a big first letter, and the reading direction.')} className="flex self-start">
           <button
             type="button"
             aria-expanded={more}
@@ -996,6 +1041,7 @@ export function TextPanel(props: TextPanelProps) {
                 props.onStyle({ letterSpacing: Math.round((MIN_SPACING + position * (MAX_SPACING - MIN_SPACING)) * 100) / 100 }, t('Letter spacing'), 'text-spacing')
               }
             />
+            {props.pair && <PairSpacing control={props.pair} />}
             <Slider
               label={t("Line spacing")}
               help={t("Space between lines, as a multiple of the size.")}
@@ -1018,6 +1064,37 @@ export function TextPanel(props: TextPanelProps) {
                     }}
                   />
                 </div>
+              </Tooltip>
+            )}
+            {!props.table && (
+              <Tooltip title={t('Tab fill')} description={t('Press the Tab key while typing to send the words after it to the far edge, like the price after a dish on a menu. Choose what fills the gap.')} className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[12px] font-medium text-ink-2">{t('Tab fill')}</span>
+                  <ChoiceRow
+                    keepTyping
+                    label={t('Tab fill')}
+                    value={style.tabLeader ?? 'none'}
+                    choices={TAB_FILLS}
+                    onChange={(fill) => props.onStyle({ tabLeader: fill === 'none' ? null : fill }, t('Tab fill'))}
+                  />
+                </div>
+              </Tooltip>
+            )}
+            {!props.table && props.wrap && !style.bend && (
+              <Tooltip title={t('Break long words')} description={t('Long English words may break at the end of a line with a hyphen, so lines are more even and boxes with even edges have no big gaps.')} className="flex self-start">
+                <button
+                  type="button"
+                  aria-label={t('Break long words')}
+                  aria-pressed={!!style.hyphenate}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => props.onStyle({ hyphenate: !style.hyphenate }, style.hyphenate ? t('Keep words whole') : t('Break long words'))}
+                  className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${
+                    style.hyphenate ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'
+                  }`}
+                >
+                  <WrapText size={15} />
+                  {t('Break long words')}
+                </button>
               </Tooltip>
             )}
             <Slider

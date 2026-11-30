@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { resizeDocument } from './documentOps.ts'
-import { addPage, allPages, changeEveryPage, goToPage, movePage, pageCount, pageDocuments, pageIndex, pageOfLayer, removePage } from './pages.ts'
+import { addPage, allPages, changeEveryPage, facingPage, goToPage, movePage, pageCount, pageDocuments, pageIndex, pageOfLayer, readsRightToLeft, removePage } from './pages.ts'
 import type { EditorDocument, ShapeLayer } from './types.ts'
 
 const shape = (id: string): ShapeLayer => ({
@@ -84,5 +84,32 @@ describe('pages', () => {
     expect(first.layers[0].kind === 'shape' && first.layers[0].box.cx).toBe(200)
     expect(second.layers[0].kind === 'shape' && second.layers[0].box.cx).toBe(200)
     expect(pageIndex(doc)).toBe(1)
+  })
+})
+
+describe('facing pages', () => {
+  const book = (pages: number, text = '') => {
+    let doc: EditorDocument = { ...design(), spreads: true }
+    if (text) doc = { ...doc, layers: [...doc.layers, { id: 't', kind: 'text', name: 't', visible: true, opacity: 1, locked: false, adjust: null, box: { cx: 0, cy: 0, width: 10, height: 10, rotation: 0 }, text, style: { font: 'heebo', size: 20, weight: 400, italic: false, color: '#000000', align: 'auto', direction: 'auto', letterSpacing: 0, lineHeight: 1.2 }, wrap: false }] }
+    for (let i = 1; i < pages; i++) doc = addPage(doc)
+    return doc
+  }
+
+  it('the first page stands alone, then pages pair up 2 with 3, 4 with 5', () => {
+    const doc = book(5)
+    expect(facingPage(goToPage(doc, 0))).toBeNull()
+    expect(facingPage(goToPage(doc, 1))).toEqual({ index: 2, side: 'right' })
+    expect(facingPage(goToPage(doc, 2))).toEqual({ index: 1, side: 'left' })
+    expect(facingPage(goToPage(doc, 3))).toEqual({ index: 4, side: 'right' })
+    // The last page with no partner stands alone; so does every page when it's turned off.
+    expect(facingPage(goToPage(book(4), 3))).toBeNull()
+    expect(facingPage({ ...goToPage(doc, 1), spreads: undefined })).toBeNull()
+  })
+
+  it('a book in Hebrew or Yiddish turns the other way', () => {
+    const doc = book(3, 'שלום עליכם')
+    expect(readsRightToLeft(doc)).toBe(true)
+    expect(facingPage(goToPage(doc, 1))).toEqual({ index: 2, side: 'left' })
+    expect(readsRightToLeft(book(3, 'Hello there'))).toBe(false)
   })
 })
