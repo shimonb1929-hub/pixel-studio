@@ -365,6 +365,26 @@ describe('effects in projects', () => {
     expect(read.layers[0].blend).toBe('multiply')
   })
 
+  it('keeps effects inside the object', () => {
+    const effects = {
+      shadow: null,
+      glow: null,
+      outline: null,
+      innerShadow: { color: '#000000', opacity: 0.5, blur: 12, distance: 4, angle: 90 },
+      raised: { color: '#ffffff', size: 8, strength: 0.7, angle: 225, inward: true },
+      colorOver: { color: '#ffb703', to: '#ff4f9a', angle: 45, opacity: 0.8 },
+    }
+    const read = validateManifest(manifest({ activeLayer: 0, layers: [shape({ effects })] }))
+    expect(read.layers[0].effects).toEqual(effects)
+    expect(() => validateManifest(manifest({ activeLayer: 0, layers: [shape({ effects: { ...effects, raised: { ...effects.raised, strength: 5 } } })] }))).toThrow(ProjectError)
+  })
+
+  it('keeps creative looks', () => {
+    const adjust = { ...NO_ADJUSTMENTS, twoColor: 1, twoColors: ['#000000', '#ffffff'] as [string, string], motion: 0.4, motionAngle: 30, focusStrip: 0.5, focusAt: 0.3 }
+    expect(validateManifest(manifest({ layers: [pixels({ adjust })], activeLayer: 0 })).layers[0].adjust).toEqual(adjust)
+    expect(() => validateManifest(manifest({ layers: [pixels({ adjust: { ...adjust, focusAt: 2 } })], activeLayer: 0 }))).toThrow(ProjectError)
+  })
+
   it('refuses made-up effects and blend modes', () => {
     expect(() => validateManifest(manifest({ activeLayer: 0, layers: [shape({ blend: 'sparkle' as never })] }))).toThrow(ProjectError)
     expect(() => validateManifest(manifest({ activeLayer: 0, layers: [shape({ effects: { shadow: null, glow: { color: 'red', opacity: 1, size: 3 }, outline: null } })] }))).toThrow(ProjectError)
@@ -383,5 +403,20 @@ describe('effects in projects', () => {
     ]
     for (const patch of bad) expect(() => validateManifest({ ...original, ...patch }), JSON.stringify(patch)).toThrow(ProjectError)
     expect(() => validateManifest(manifest({ layers: [words({ styleId: 5 as never })], activeLayer: 0 }))).toThrow(ProjectError)
+  })
+})
+
+describe('outline looks in project files', () => {
+  it('keeps ends, corners, where the outline sits, a gradient and thick and thin', () => {
+    const gradient = { type: 'linear' as const, angle: 30, stops: [{ at: 0, color: '#ff0000', opacity: 1 }, { at: 1, color: '#0000ff', opacity: 1 }] }
+    const outline = { color: '#1b1d23', width: 6, ends: 'square' as const, corners: 'sharp' as const, place: 'outside' as const, gradient, thickThin: 'hand' as const, widths: [0.2, 1, 0.5] }
+    const kept = validateManifest(manifest({ layers: [shape({ outline })], activeLayer: 0 }))
+    expect((kept.layers[0] as Extract<ProjectLayer, { kind: 'shape' }>).outline).toEqual(outline)
+  })
+
+  it('turns away outline looks it doesn’t know', () => {
+    for (const outline of [{ ends: 'pointy' }, { corners: 7 }, { place: 'above' }, { thickThin: 'wobbly' }, { widths: [2] }, { widths: 'thin' }]) {
+      expect(() => validateManifest(manifest({ layers: [shape({ outline: { color: '#000000', width: 2, ...outline } as never })], activeLayer: 0 })), JSON.stringify(outline)).toThrow(ProjectError)
+    }
   })
 })

@@ -48,6 +48,9 @@ function swapEffects(effects: LayerEffects, from: string, to: string): LayerEffe
   if (next.shadow) next.shadow = { ...next.shadow, color: swap(next.shadow.color, from, to) }
   if (next.glow) next.glow = { ...next.glow, color: swap(next.glow.color, from, to) }
   if (next.outline) next.outline = { ...next.outline, color: swap(next.outline.color, from, to) }
+  if (next.innerShadow) next.innerShadow = { ...next.innerShadow, color: swap(next.innerShadow.color, from, to) }
+  if (next.raised) next.raised = { ...next.raised, color: swap(next.raised.color, from, to) }
+  if (next.colorOver) next.colorOver = { ...next.colorOver, color: swap(next.colorOver.color, from, to), to: next.colorOver.to && swap(next.colorOver.to, from, to) }
   return next
 }
 
@@ -124,6 +127,10 @@ export function colorUses(doc: EditorDocument, hex: string): number {
       check(layer.effects?.shadow?.color)
       check(layer.effects?.glow?.color)
       check(layer.effects?.outline?.color)
+      check(layer.effects?.innerShadow?.color)
+      check(layer.effects?.raised?.color)
+      check(layer.effects?.colorOver?.color)
+      check(layer.effects?.colorOver?.to)
       if (layer.kind === 'shape') {
         if (layer.fill.kind === 'color') check(layer.fill.color)
         if (layer.fill.kind === 'gradient') checkGradient(layer.fill.gradient)

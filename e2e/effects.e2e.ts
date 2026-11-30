@@ -145,3 +145,65 @@ test('effects stay folded away until wanted, and the search box finds them', asy
   await header.click()
   await expect(header).toContainText('Soft shadow')
 })
+
+test('effects inside: color over, two colors, shadow inside and raised edges', async ({ page }) => {
+  const size = await newDesign(page)
+  await drawRectangle(page, size, [100, 100], [300, 220])
+  await openEffects(page)
+  const panel = effectsPanel(page)
+
+  // More effects opens to show the effects inside the object.
+  await panel.getByRole('button', { name: 'More effects' }).click()
+  await panel.getByRole('button', { name: 'Add color over' }).click()
+  await panel.getByRole('button', { name: 'Over color' }).click()
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  expectColor(await designPixel(page, size, 200, 160), RED)
+  // Only the shape is colored, not the page around it.
+  expectColor(await designPixel(page, size, 95, 160), WHITE)
+  expect(await undoLabel(page)).toContain('Undo over color')
+
+  // Two colors run from top to bottom.
+  await panel.getByRole('checkbox', { name: 'Two colors' }).check()
+  await panel.getByRole('button', { name: 'Second color' }).click()
+  await page.getByRole('button', { name: 'Blue', exact: true }).click()
+  const top = await designPixel(page, size, 200, 104)
+  const bottom = await designPixel(page, size, 200, 216)
+  expect(top[0]).toBeGreaterThan(200)
+  expect(bottom[2]).toBeGreaterThan(200)
+  expect(bottom[0]).toBeLessThan(100)
+  await panel.getByRole('button', { name: 'Remove color over' }).click()
+  expectColor(await designPixel(page, size, 200, 160), BLUE)
+
+  // A shadow inside darkens the top edge, not the middle.
+  await panel.getByRole('button', { name: 'Add shadow inside' }).click()
+  expect(darkness(await designPixel(page, size, 200, 102))).toBeGreaterThan(darkness(await designPixel(page, size, 200, 160)) + 30)
+  expectColor(await designPixel(page, size, 200, 160), BLUE)
+  await panel.getByRole('button', { name: 'Remove shadow inside' }).click()
+
+  // Raised edges: lit at the top left, shaded at the bottom right; pressing in turns them round.
+  await panel.getByRole('button', { name: 'Add raised edges' }).click()
+  const lit = () => designPixel(page, size, 102, 160)
+  const shaded = () => designPixel(page, size, 298, 160)
+  expect(darkness(await lit())).toBeLessThan(darkness(await shaded()) - 40)
+  await panel.getByRole('checkbox', { name: 'Press in' }).check()
+  expect(darkness(await lit())).toBeGreaterThan(darkness(await shaded()) + 40)
+  expect(await undoLabel(page)).toContain('Undo press in')
+})
+
+test('ready-made Gold and Button effects', async ({ page }) => {
+  const size = await newDesign(page)
+  await drawRectangle(page, size, [100, 100], [300, 220])
+  await openEffects(page)
+  const panel = effectsPanel(page)
+  await panel.getByRole('radio', { name: 'Gold' }).click()
+  await expect(panel.getByRole('radio', { name: 'Gold' })).toHaveAttribute('aria-checked', 'true')
+  // Gold: warm yellow in the middle, the shape's blue gone.
+  const middle = await designPixel(page, size, 200, 160)
+  expect(middle[0]).toBeGreaterThan(middle[2] + 60)
+  // More effects opened by itself, showing the raised edges and color over that make it.
+  await expect(panel.getByRole('button', { name: 'Remove raised edges' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Remove color over' })).toBeVisible()
+  await panel.getByRole('radio', { name: 'Button' }).click()
+  expectColor(await designPixel(page, size, 200, 160), BLUE)
+  expect(darkness(await designPixel(page, size, 200, 223))).toBeGreaterThan(30)
+})

@@ -111,18 +111,88 @@ export interface OutlineEffect {
   width: number
 }
 
+// A shadow cast inside, along the edges, as if the object were pressed into the page.
+export interface InnerShadowEffect {
+  color: string
+  opacity: number
+  blur: number
+  distance: number
+  // Which way it falls, in degrees: 0 is right, 90 is down.
+  angle: number
+}
+
+// Light and shade along the edges, so it looks raised like a button or carved letters.
+export interface RaisedEffect {
+  // The color of the lit edge. The other edge is in shade.
+  color: string
+  // How wide the rounded edge is, in design pixels.
+  size: number
+  // 0 to 1.
+  strength: number
+  // Where the light comes from, in degrees: 0 is from the right, 270 from above.
+  angle: number
+  // True presses it in instead, like a stamp.
+  inward?: boolean
+}
+
+// A color, or two colors blending into each other, laid over everything on the layer.
+export interface ColorOverEffect {
+  color: string
+  // A second color turns it into a gradient from `color` to `to`.
+  to?: string | null
+  // Which way the gradient runs, in degrees: 90 runs from top to bottom.
+  angle: number
+  // 0 to 1.
+  opacity: number
+}
+
 export interface LayerEffects {
   shadow: ShadowEffect | null
   glow: GlowEffect | null
   outline: OutlineEffect | null
+  // Effects drawn on top of what's on the layer, inside its shape. Older designs don't have them.
+  innerShadow?: InnerShadowEffect | null
+  raised?: RaisedEffect | null
+  colorOver?: ColorOverEffect | null
 }
 
 export const NO_EFFECTS: LayerEffects = { shadow: null, glow: null, outline: null }
 
 export type EffectKind = keyof LayerEffects
+export const EFFECT_KINDS: EffectKind[] = ['shadow', 'glow', 'outline', 'innerShadow', 'raised', 'colorOver']
+
+// What the Color panel can color: each effect's color, and the second color of a gradient over it.
+export type EffectColorKind = EffectKind | 'colorOverTo'
+
+// What each color is called in Undo and on its button.
+export const EFFECT_COLOR_NAMES: Record<EffectColorKind, string> = live({
+  shadow: msg('Shadow color'),
+  glow: msg('Glow color'),
+  outline: msg('Outline color'),
+  innerShadow: msg('Inside shadow color'),
+  raised: msg('Shine color'),
+  colorOver: msg('Over color'),
+  colorOverTo: msg('Second color'),
+})
+export function effectColorOf(effects: LayerEffects | null | undefined, kind: EffectColorKind): string | null {
+  if (!effects) return null
+  if (kind === 'colorOverTo') return effects.colorOver?.to ?? null
+  return effects[kind]?.color ?? null
+}
+
+export function withEffectColor(effects: LayerEffects, kind: EffectColorKind, color: string): LayerEffects {
+  if (kind === 'colorOverTo') return effects.colorOver ? { ...effects, colorOver: { ...effects.colorOver, to: color } } : effects
+  const effect = effects[kind]
+  return effect ? { ...effects, [kind]: { ...effect, color } } : effects
+}
 
 export function hasEffects(effects: LayerEffects | null | undefined): effects is LayerEffects {
-  return !!effects && !!(effects.shadow || effects.glow || effects.outline)
+  return !!effects && EFFECT_KINDS.some((kind) => !!effects[kind])
+}
+
+// Whether anything is drawn on top of what's on the layer.
+export function hasEffectsOnTop(effects: LayerEffects | null | undefined): boolean {
+  return !!effects && !!(effects.innerShadow || effects.raised || effects.colorOver)
 }
 
 // Sizes for effects grow with the design, so a shadow looks the same on a phone story and a poster.
@@ -140,6 +210,18 @@ export function defaultGlow(unit: number): GlowEffect {
 
 export function defaultOutline(unit: number): OutlineEffect {
   return { color: '#ffffff', width: Math.max(1, Math.round(8 * unit)) }
+}
+
+export function defaultInnerShadow(unit: number): InnerShadowEffect {
+  return { color: '#000000', opacity: 0.5, blur: Math.round(14 * unit), distance: Math.round(6 * unit), angle: 90 }
+}
+
+export function defaultRaised(unit: number): RaisedEffect {
+  return { color: '#ffffff', size: Math.max(1, Math.round(14 * unit)), strength: 0.8, angle: 225 }
+}
+
+export function defaultColorOver(): ColorOverEffect {
+  return { color: '#ffb703', to: null, angle: 90, opacity: 1 }
 }
 
 export interface EffectLook {
@@ -183,17 +265,52 @@ export const EFFECT_LOOKS: EffectLook[] = live([
     }),
   },
   { id: 'outline', name: msg('Outline'), description: msg('A dark line all the way around it.'), effects: (u) => ({ ...NO_EFFECTS, outline: { color: '#1b1d23', width: Math.max(1, Math.round(6 * u)) } }) },
+  {
+    id: 'raised',
+    name: msg('Button'),
+    description: msg('Light and shade on its edges and a soft shadow, so it looks raised like a button.'),
+    effects: (u) => ({
+      ...NO_EFFECTS,
+      shadow: { color: '#000000', opacity: 0.3, blur: Math.round(16 * u), distance: Math.round(8 * u), angle: 90 },
+      raised: defaultRaised(u),
+    }),
+  },
+  {
+    id: 'pressed',
+    name: msg('Pressed in'),
+    description: msg('A shadow inside its edges, as if it were pressed into the page.'),
+    effects: (u) => ({ ...NO_EFFECTS, innerShadow: defaultInnerShadow(u) }),
+  },
+  {
+    id: 'gold',
+    name: msg('Gold'),
+    description: msg('Shiny gold colors with raised edges. Great for big titles and badges.'),
+    effects: (u) => ({
+      ...NO_EFFECTS,
+      shadow: { color: '#000000', opacity: 0.35, blur: Math.round(10 * u), distance: Math.round(5 * u), angle: 90 },
+      raised: { color: '#fff6d5', size: Math.max(1, Math.round(6 * u)), strength: 0.8, angle: 225 },
+      colorOver: { color: '#fbe38e', to: '#b8860b', angle: 90, opacity: 1 },
+    }),
+  },
+  {
+    id: 'sunset-colors',
+    name: msg('Two colors'),
+    description: msg('Pink fading into orange over everything on it. Choose your own two colors after.'),
+    effects: () => ({ ...NO_EFFECTS, colorOver: { color: '#ff4f9a', to: '#ffb703', angle: 90, opacity: 1 } }),
+  },
 ])
 
-function sameEffect<T extends object>(a: T | null, b: T | null): boolean {
-  if (!a || !b) return a === b
-  return (Object.keys(a) as (keyof T)[]).every((key) => a[key] === b[key])
+function sameEffect<T extends object>(a: T | null | undefined, b: T | null | undefined): boolean {
+  if (!a || !b) return !a && !b
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof T>
+  // A missing setting is the same as one that's off (no second color, not pressed in).
+  return [...keys].every((key) => (a[key] ?? null) === (b[key] ?? null) || (!a[key] && !b[key]))
 }
 
 export function sameEffects(a: LayerEffects | null | undefined, b: LayerEffects | null | undefined): boolean {
   const x = a ?? NO_EFFECTS
   const y = b ?? NO_EFFECTS
-  return sameEffect(x.shadow, y.shadow) && sameEffect(x.glow, y.glow) && sameEffect(x.outline, y.outline)
+  return EFFECT_KINDS.every((kind) => sameEffect<object>(x[kind], y[kind]))
 }
 
 export function matchingEffectLook(effects: LayerEffects | null | undefined, unit: number): EffectLook | undefined {
@@ -217,7 +334,9 @@ export function effectsReach(effects: LayerEffects | null | undefined): number {
   const outline = effects.outline?.width ?? 0
   const shadow = effects.shadow ? 1.5 * effects.shadow.blur + effects.shadow.distance : 0
   const glow = effects.glow ? (GLOW_SPREAD + 3 * GLOW_SIGMA) * effects.glow.size : 0
-  return Math.ceil(outline + Math.max(shadow, glow)) + 2
+  // Effects inside don't spread past the object, but they look this far across its edge.
+  const inner = Math.max(effects.innerShadow ? 1.5 * effects.innerShadow.blur + effects.innerShadow.distance : 0, effects.raised ? 2 * effects.raised.size : 0)
+  return Math.ceil(outline + Math.max(shadow, glow, inner)) + 2
 }
 
 // Grows a shape (how solid each pixel is, 0 to 1) outward by `amount` pixels, with smooth edges. A
@@ -276,18 +395,18 @@ function hexToRgb(hex: string): [number, number, number] {
 
 // Effects at a given size: pixel sizes already multiplied by how many screen or file pixels one
 // design pixel is.
-export interface ScaledEffects {
-  shadow: ShadowEffect | null
-  glow: GlowEffect | null
-  outline: OutlineEffect | null
-}
+export type ScaledEffects = LayerEffects
 
 export function scaleEffects(effects: LayerEffects, scale: number): ScaledEffects {
-  return {
+  const out: LayerEffects = {
     shadow: effects.shadow && { ...effects.shadow, blur: effects.shadow.blur * scale, distance: effects.shadow.distance * scale },
     glow: effects.glow && { ...effects.glow, size: effects.glow.size * scale },
     outline: effects.outline && { ...effects.outline, width: effects.outline.width * scale },
   }
+  if (effects.innerShadow) out.innerShadow = { ...effects.innerShadow, blur: effects.innerShadow.blur * scale, distance: effects.innerShadow.distance * scale }
+  if (effects.raised) out.raised = { ...effects.raised, size: effects.raised.size * scale }
+  if (effects.colorOver) out.colorOver = { ...effects.colorOver }
+  return out
 }
 
 // Works out the shadow, glow and outline around a picture whose see-through parts are given by
@@ -369,6 +488,106 @@ export function effectPixels(contentAlpha: Uint8ClampedArray | Uint8Array, width
   return out
 }
 
+const clamp1 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x)
+
+// Color over, shadow inside and raised edges, changing `data` (RGBA, what's on the layer) in place.
+// How see-through each pixel is never changes, so these stay inside the object's shape. `box` is
+// the whole object in these pixels, for which way a gradient runs (only part of it may be here).
+export function effectsOnTop(data: Uint8ClampedArray, width: number, height: number, effects: ScaledEffects, box: Rect): void {
+  if (!hasEffectsOnTop(effects)) return
+  const count = width * height
+  const content = new Float32Array(count)
+  for (let i = 0; i < count; i++) content[i] = data[i * 4 + 3] / 255
+
+  const over = effects.colorOver
+  if (over && over.opacity > 0) {
+    const from = hexToRgb(over.color)
+    const to = over.to ? hexToRgb(over.to) : from
+    const ux = Math.cos((over.angle * Math.PI) / 180)
+    const uy = Math.sin((over.angle * Math.PI) / 180)
+    // The gradient runs from one side of the object to the other along its direction.
+    const cx = box.x + box.width / 2
+    const cy = box.y + box.height / 2
+    const half = Math.max(1e-6, (Math.abs(ux) * box.width + Math.abs(uy) * box.height) / 2)
+    for (let i = 0; i < count; i++) {
+      if (content[i] <= 0) continue
+      const x = (i % width) + 0.5
+      const y = Math.floor(i / width) + 0.5
+      const along = clamp1(((x - cx) * ux + (y - cy) * uy) / (2 * half) + 0.5)
+      const o = i * 4
+      const k = over.opacity
+      data[o] += ((from[0] + (to[0] - from[0]) * along) - data[o]) * k
+      data[o + 1] += ((from[1] + (to[1] - from[1]) * along) - data[o + 1]) * k
+      data[o + 2] += ((from[2] + (to[2] - from[2]) * along) - data[o + 2]) * k
+    }
+  }
+
+  const inner = effects.innerShadow
+  if (inner && inner.opacity > 0) {
+    // The shadow comes from the outside of the shape, blurred and moved in.
+    const outside = new Float32Array(count)
+    for (let i = 0; i < count; i++) outside[i] = 1 - content[i]
+    const soft = blurValues(outside, width, height, Math.max(0.5, inner.blur / 2))
+    const dx = Math.round(Math.cos((inner.angle * Math.PI) / 180) * inner.distance)
+    const dy = Math.round(Math.sin((inner.angle * Math.PI) / 180) * inner.distance)
+    const [sr, sg, sb] = hexToRgb(inner.color)
+    for (let i = 0; i < count; i++) {
+      if (content[i] <= 0) continue
+      const x = (i % width) - dx
+      const y = Math.floor(i / width) - dy
+      // Past the edges counts as outside, as nothing is there.
+      const cover = x >= 0 && y >= 0 && x < width && y < height ? soft[y * width + x] : 1
+      const k = clamp1(cover * 1.3) * inner.opacity
+      if (k <= 0) continue
+      const o = i * 4
+      data[o] += (sr - data[o]) * k
+      data[o + 1] += (sg - data[o + 1]) * k
+      data[o + 2] += (sb - data[o + 2]) * k
+    }
+  }
+
+  const raised = effects.raised
+  if (raised && raised.strength > 0 && raised.size >= 0.5) {
+    // A smooth height: low at the edges, rising to full height `size` pixels inside. Light falls on
+    // the slopes that face it and the others are in shade.
+    const sigma = raised.size / 2
+    const heightMap = blurValues(content, width, height, sigma)
+    const lx = Math.cos((raised.angle * Math.PI) / 180)
+    const ly = Math.sin((raised.angle * Math.PI) / 180)
+    const sign = raised.inward ? -1 : 1
+    // The steepest slope of a blurred edge is about 1 / (2.5 sigma); this makes it about 1.
+    const gain = 2.5 * sigma * raised.strength * sign
+    const [hr, hg, hb] = hexToRgb(raised.color)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x
+        if (content[i] <= 0) continue
+        const left = heightMap[i - (x > 0 ? 1 : 0)]
+        const right = heightMap[i + (x < width - 1 ? 1 : 0)]
+        const up = heightMap[i - (y > 0 ? width : 0)]
+        const down = heightMap[i + (y < height - 1 ? width : 0)]
+        const gx = (right - left) / 2
+        const gy = (down - up) / 2
+        // Height rises inward; a slope rising away from the light faces it.
+        const shade = -(gx * lx + gy * ly) * gain
+        if (Math.abs(shade) < 0.002) continue
+        const o = i * 4
+        if (shade > 0) {
+          const k = clamp1(shade)
+          data[o] += (hr - data[o]) * k
+          data[o + 1] += (hg - data[o + 1]) * k
+          data[o + 2] += (hb - data[o + 2]) * k
+        } else {
+          const k = 1 - 0.85 * clamp1(-shade)
+          data[o] *= k
+          data[o + 1] *= k
+          data[o + 2] *= k
+        }
+      }
+    }
+  }
+}
+
 // Drawing a layer with its effects and blend mode.
 
 export interface DrawOptions {
@@ -447,7 +666,7 @@ export function drawWithEffects(
     if (rect.width * rect.height > MAX_EFFECT_PIXELS) rect = intersectRect(whole, snapRect(grow(visible, reach)))!
     const area = rect.width * rect.height
     const shrink = area > MAX_EFFECT_PIXELS ? Math.sqrt(MAX_EFFECT_PIXELS / area) : 1
-    group = { key, rect, canvas: renderGroup(ctx, effects, rect, m, anchorX, anchorY, draw, shrink) }
+    group = { key, rect, canvas: renderGroup(ctx, effects, rect, m, anchorX, anchorY, draw, shrink, bounds) }
     const next = [group, ...kept.filter((g) => g.key !== key)].slice(0, KEEP_SIZES)
     groups.set(cacheKey, next)
   }
@@ -468,6 +687,7 @@ function renderGroup(
   anchorY: number,
   draw: (ctx: CanvasRenderingContext2D) => void,
   shrink: number,
+  bounds: Rect,
 ): HTMLCanvasElement {
   const width = Math.max(1, Math.round(rect.width * shrink))
   const height = Math.max(1, Math.round(rect.height * shrink))
@@ -483,7 +703,22 @@ function renderGroup(
   const alpha = new Uint8ClampedArray(width * height)
   for (let i = 0; i < alpha.length; i++) alpha[i] = image.data[i * 4 + 3]
   const scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) * shrink
-  const behind = effectPixels(alpha, width, height, scaleEffects(effects, scale))
+  const scaled = scaleEffects(effects, scale)
+  const behind = effectPixels(alpha, width, height, scaled)
+  if (hasEffectsOnTop(effects)) {
+    // The object's box in these pixels: its corners, placed the same way as what was drawn.
+    const corners = [
+      [bounds.x, bounds.y],
+      [bounds.x + bounds.width, bounds.y],
+      [bounds.x, bounds.y + bounds.height],
+      [bounds.x + bounds.width, bounds.y + bounds.height],
+    ].map(([x, y]) => [(m.a * x + m.c * y + m.e - anchorX - rect.x) * shrink, (m.b * x + m.d * y + m.f - anchorY - rect.y) * shrink])
+    const xs = corners.map((c) => c[0])
+    const ys = corners.map((c) => c[1])
+    const box = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) }
+    effectsOnTop(image.data, width, height, scaled, box)
+    cctx.putImageData(image, 0, 0)
+  }
 
   const out = createCanvas(width, height)
   const octx = getContext2d(out)

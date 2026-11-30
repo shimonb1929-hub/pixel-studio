@@ -2,6 +2,7 @@ import { ChevronDown, CircleHelp, Palette, RotateCcw, SunMedium } from 'lucide-r
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ADJUSTMENT_NAMES,
+  twoColorsOf,
   COLOR_RANGE_HUES,
   COLOR_RANGES,
   describeAdjustment,
@@ -40,7 +41,22 @@ const HELP: Record<AdjustmentKey, string> = live({
   denoise: msg('Takes away the fine colored specks a photo gets in low light or at night, and keeps edges sharp (pro: Reduce Noise). Use only as much as you need: too much makes skin and leaves look smooth, like plastic.'),
   vignette: msg('Darkens the corners and edges, which draws the eye to the middle. Move it left for light corners instead.'),
   grain: msg('Adds fine, even specks, like a photo printed from film. A little makes a picture feel real.'),
+  twoColor: msg('Turns the photo into just two colors: the dark parts take the first color and the light parts the second. Great for bold posters and covers.'),
+  posterize: msg('Uses fewer, flat colors, like a printed poster or a comic. Further right gives fewer colors.'),
+  invert: msg('Turns light into dark and every color into its opposite, like a film negative.'),
+  motion: msg('Blurs in one direction only, with streaks, as if it were moving fast.'),
+  focusStrip: msg('Keeps a strip across the photo sharp and blurs above and below it, so a big place looks like a tiny model.'),
 })
+
+// Ready-made pairs for a two-color photo: the dark color, then the light one.
+const COLOR_PAIRS: [string, string][] = [
+  ['#14213d', '#fca311'],
+  ['#3a0ca3', '#f72585'],
+  ['#073b4c', '#06d6a0'],
+  ['#2b2d42', '#edf2f4'],
+  ['#5f0f40', '#fb8b24'],
+  ['#1b4332', '#d8f3dc'],
+]
 
 // The sliders always shown, and those under "More", for each group.
 const GROUPS: { id: string; title: string; keys: AdjustmentKey[]; more: AdjustmentKey[] }[] = live([
@@ -203,6 +219,80 @@ function OneColor({ settings, onChange }: { settings: Adjustments; onChange: (se
   )
 }
 
+// Two-color photo, fewer colors, flip colors, speed blur and the focus strip.
+function Creative({ settings, onChange, slider }: { settings: Adjustments; onChange: (settings: Adjustments) => void; slider: (key: AdjustmentKey) => ReactNode }) {
+  const [dark, light] = twoColorsOf(settings)
+  const setColors = (pair: [string, string]) => onChange({ ...settings, twoColors: pair, twoColor: settings.twoColor > 0 ? settings.twoColor : 1 })
+  const swatch = (label: string, help: string, value: string, pick: (hex: string) => void) => (
+    <Tooltip title={label} description={help} side="bottom" className="flex">
+      <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-1.5 py-1 text-[11px] font-medium text-ink-2 hover:bg-subtle hover:text-ink">
+        <span className="relative h-4 w-4 overflow-hidden rounded border border-[rgb(16_24_40/0.15)]" style={{ background: value }}>
+          <input type="color" aria-label={label} value={value} onChange={(e) => pick(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+        </span>
+        {label}
+      </label>
+    </Tooltip>
+  )
+  return (
+    <div className="flex flex-col gap-2.5">
+      {slider('twoColor')}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {swatch(t('Dark color'), t('The color the darkest parts of the photo take.'), dark, (hex) => setColors([hex, light]))}
+        {swatch(t('Light color'), t('The color the lightest parts of the photo take.'), light, (hex) => setColors([dark, hex]))}
+      </div>
+      <div role="radiogroup" aria-label={t('Ready-made color pairs')} className="flex flex-wrap gap-1.5">
+        {COLOR_PAIRS.map((pair) => {
+          const chosen = pair[0] === dark && pair[1] === light
+          return (
+            <Tooltip key={pair.join()} title={t('Color pair')} description={t('Use these two colors for the two-color photo.')} side="bottom" className="flex">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={chosen}
+                aria-label={t('Color pair')}
+                onClick={() => setColors(pair)}
+                className={`h-6 w-9 rounded-md border-2 transition-transform ${chosen ? 'scale-110 border-ink' : 'border-surface hover:scale-110'}`}
+                style={{ background: `linear-gradient(90deg, ${pair[0]}, ${pair[1]})`, boxShadow: '0 0 0 1px var(--color-line)' }}
+              />
+            </Tooltip>
+          )
+        })}
+      </div>
+      {slider('posterize')}
+      <Tooltip title={ADJUSTMENT_NAMES.invert} description={HELP.invert} side="bottom" className="flex">
+        <label className="flex items-center gap-2 text-[12px] text-ink-2">
+          <input type="checkbox" checked={settings.invert > 0} onChange={(e) => onChange({ ...settings, invert: e.target.checked ? 1 : 0 })} />
+          {ADJUSTMENT_NAMES.invert}
+        </label>
+      </Tooltip>
+      {slider('motion')}
+      {settings.motion > 0 && (
+        <Slider
+          label={t('Streak direction')}
+          help={t('Which way the streaks run. In the middle they run across; at either end they run up and down.')}
+          pro="Angle"
+          value={((settings.motionAngle ?? 0) + 90) / 180}
+          origin={0.5}
+          step={1 / 180}
+          display={`${Math.round(settings.motionAngle ?? 0)}°`}
+          onChange={(p) => onChange({ ...settings, motionAngle: Math.round(p * 180 - 90) })}
+        />
+      )}
+      {slider('focusStrip')}
+      {settings.focusStrip > 0 && (
+        <Slider
+          label={t('Strip place')}
+          help={t('Where the sharp strip is, from the top of the photo to the bottom.')}
+          value={settings.focusAt ?? 0.5}
+          origin={0.5}
+          display={`${Math.round((settings.focusAt ?? 0.5) * 100)}%`}
+          onChange={(p) => onChange({ ...settings, focusAt: Math.round(p * 100) / 100 })}
+        />
+      )}
+    </div>
+  )
+}
+
 interface AdjustPanelProps {
   settings: Adjustments
   // Small pictures of each look, in the same order as LOOKS.
@@ -232,6 +322,7 @@ export function AdjustPanel({ settings, thumbnails, histogram, blocked, onChange
     color: settings.vibrance !== 0 || settings.tint !== 0,
     curve: hasCurve(settings),
     oneColor: hasColorChanges(settings),
+    creative: settings.twoColor > 0 || settings.posterize > 0 || settings.invert > 0 || settings.motion > 0 || settings.focusStrip > 0,
   }
   // Asking for "Match colors" from the menu opens its part, until it's closed again.
   const focusKey = focus && `focus${focus.at}`
@@ -389,6 +480,18 @@ export function AdjustPanel({ settings, thumbnails, histogram, blocked, onChange
               </div>
             </div>
           ))}
+
+          <div className="mt-4">
+            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{t('Creative')}</h3>
+            <More
+              open={isOpen('creative')}
+              onToggle={() => toggle('creative')}
+              label={t('Creative looks')}
+              help={t('Show bold looks: a photo in just two colors, fewer flat colors like a poster, opposite colors, streaks of speed, and a sharp strip that makes places look tiny.')}
+            >
+              <Creative settings={settings} onChange={onChange} slider={slider} />
+            </More>
+          </div>
         </>
       )}
     </section>

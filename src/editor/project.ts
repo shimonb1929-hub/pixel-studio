@@ -1,5 +1,5 @@
 import { WARP_KINDS, type WarpKind } from './warp.ts'
-import { COLOR_RANGES, CURVE_CHANNELS, NO_ADJUSTMENTS, SLIDER_KEYS, tidyAdjustments, type Adjustments, type CurvePoint } from './adjust.ts'
+import { COLOR_RANGES, CURVE_CHANNELS, NO_ADJUSTMENTS, ONE_WAY_KEYS, SLIDER_KEYS, tidyAdjustments, type Adjustments, type CurvePoint } from './adjust.ts'
 import { drawLayer } from './compose.ts'
 import { BLEND_MODES, hasEffects, type BlendMode, type LayerEffects } from './effects.ts'
 import { createCanvas, createDesignId, createId, getContext2d, layerFromCanvas, MAX_LAYER_SIDE, validateDocumentSize } from './document.ts'
@@ -292,7 +292,7 @@ function readBox(value: unknown): TransformBox {
 
 // Sliders added after the first six may be missing from older projects; they start at 0.
 const FIRST_ADJUSTMENT_KEYS = new Set(['brightness', 'contrast', 'saturation', 'warmth', 'blur', 'sharpen'])
-const ONE_WAY_ADJUSTMENTS = new Set(['blur', 'sharpen', 'grain', 'denoise'])
+const ONE_WAY_ADJUSTMENTS = new Set<string>(ONE_WAY_KEYS)
 
 function readAdjust(value: unknown): Adjustments | null {
   if (value === null || value === undefined) return null
@@ -304,7 +304,19 @@ function readAdjust(value: unknown): Adjustments | null {
     if (!isBetween(v, ONE_WAY_ADJUSTMENTS.has(key) ? 0 : -1, 1)) damaged()
     settings[key] = v
   }
-  const { colors, curve } = value
+  const { colors, curve, twoColors, motionAngle, focusAt } = value
+  if (twoColors !== undefined) {
+    if (!Array.isArray(twoColors) || twoColors.length !== 2) damaged()
+    settings.twoColors = [readColor(twoColors[0]), readColor(twoColors[1])]
+  }
+  if (motionAngle !== undefined) {
+    if (!isBetween(motionAngle, -360, 360)) damaged()
+    settings.motionAngle = motionAngle
+  }
+  if (focusAt !== undefined) {
+    if (!isBetween(focusAt, 0, 1)) damaged()
+    settings.focusAt = focusAt
+  }
   if (colors !== undefined) {
     if (!isRecord(colors)) damaged()
     settings.colors = {}
@@ -350,6 +362,32 @@ function readEffects(value: unknown): LayerEffects | null {
   if (outline !== null && outline !== undefined) {
     if (!isRecord(outline) || !isBetween(outline.width, 0, MAX_EFFECT_SIZE)) damaged()
     effects.outline = { color: readColor(outline.color), width: outline.width }
+  }
+  const { innerShadow, raised, colorOver } = value
+  if (innerShadow !== null && innerShadow !== undefined) {
+    if (!isRecord(innerShadow) || !isBetween(innerShadow.opacity, 0, 1) || !isBetween(innerShadow.blur, 0, MAX_EFFECT_SIZE)) damaged()
+    if (!isBetween(innerShadow.distance, 0, MAX_EFFECT_SIZE) || !isBetween(innerShadow.angle, -360, 360)) damaged()
+    effects.innerShadow = {
+      color: readColor(innerShadow.color),
+      opacity: innerShadow.opacity,
+      blur: innerShadow.blur,
+      distance: innerShadow.distance,
+      angle: innerShadow.angle,
+    }
+  }
+  if (raised !== null && raised !== undefined) {
+    if (!isRecord(raised) || !isBetween(raised.size, 0, MAX_EFFECT_SIZE) || !isBetween(raised.strength, 0, 1) || !isBetween(raised.angle, -360, 360)) damaged()
+    effects.raised = { color: readColor(raised.color), size: raised.size, strength: raised.strength, angle: raised.angle }
+    if (raised.inward === true) effects.raised.inward = true
+  }
+  if (colorOver !== null && colorOver !== undefined) {
+    if (!isRecord(colorOver) || !isBetween(colorOver.opacity, 0, 1) || !isBetween(colorOver.angle, -360, 360)) damaged()
+    effects.colorOver = {
+      color: readColor(colorOver.color),
+      to: colorOver.to === null || colorOver.to === undefined ? null : readColor(colorOver.to),
+      angle: colorOver.angle,
+      opacity: colorOver.opacity,
+    }
   }
   return hasEffects(effects) ? effects : null
 }
@@ -467,6 +505,24 @@ function readOutline(value: unknown): ShapeOutline | null {
   if (value.dash !== undefined && value.dash !== 'dashed' && value.dash !== 'dotted' && value.dash !== 'solid') damaged()
   const outline: ShapeOutline = { color: readColor(value.color), width: value.width }
   if (value.dash === 'dashed' || value.dash === 'dotted') outline.dash = value.dash
+  const oneOf = <T extends string>(v: unknown, kinds: T[]): T | undefined => {
+    if (v === undefined) return undefined
+    if (!kinds.includes(v as T)) damaged()
+    return v as T
+  }
+  const ends = oneOf(value.ends, ['round', 'flat', 'square'])
+  if (ends) outline.ends = ends
+  const corners = oneOf(value.corners, ['round', 'sharp', 'cut'])
+  if (corners) outline.corners = corners
+  const place = oneOf(value.place, ['middle', 'inside', 'outside'])
+  if (place && place !== 'middle') outline.place = place
+  if (value.gradient !== undefined) outline.gradient = readGradient(value.gradient)
+  const thickThin = oneOf(value.thickThin, ['pointed', 'grow', 'shrink', 'hand'])
+  if (thickThin) outline.thickThin = thickThin
+  if (value.widths !== undefined) {
+    if (!Array.isArray(value.widths) || value.widths.length > 512 || !value.widths.every((v) => isBetween(v, 0, 1))) damaged()
+    outline.widths = value.widths as number[]
+  }
   return outline
 }
 
