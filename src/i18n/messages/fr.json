@@ -2743,8 +2743,6 @@
  "Tab fill": "Remplissage de tabulation",
  "Type the dish, press the Tab key, then type its price: the price goes to the far edge. Press More in the Text panel and pick Row of dots under Tab fill.": "Tapez le plat, appuyez sur la touche Tab, puis tapez son prix : le prix va au bord opposé. Appuyez sur Plus dans le panneau Texte et choisissez Rangée de points sous Remplissage de tabulation.",
  "Write in small capitals": "Écrire en petites capitales",
- "Font, boldness, slant and color now change only the words you picked.": "La police, la graisse, l’inclinaison et la couleur changent maintenant seulement les mots choisis.",
- "Shows capitals and small letters, the spacing between letters, lines and paragraphs, a big first letter, and the reading direction.": "Montre les majuscules et minuscules, l’espace entre les lettres, les lignes et les paragraphes, une grande première lettre et le sens de lecture.",
  "A list saved from a spreadsheet as a CSV or text file.": "Une liste enregistrée depuis un tableur, en fichier CSV ou texte.",
  "A long name gets a little smaller, so it fits where the words were.": "Un nom long devient un peu plus petit, pour tenir là où étaient les mots.",
  "A picture holds one page, so this saves page {number} of {count}. Tick this to get every page.": "Une image contient une seule page : ceci enregistre la page {number} sur {count}. Cochez ceci pour avoir toutes les pages.",

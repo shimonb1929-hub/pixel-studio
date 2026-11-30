@@ -2743,8 +2743,6 @@
  "Tab fill": "מילוי Tab",
  "Type the dish, press the Tab key, then type its price: the price goes to the far edge. Press More in the Text panel and pick Row of dots under Tab fill.": "הקלד את שם המנה, לחץ על מקש Tab ואז הקלד את המחיר: המחיר יעבור לקצה הרחוק. לחץ “עוד” בחלונית הטקסט ובחר “שורת נקודות” תחת “מילוי Tab”.",
  "Write in small capitals": "לכתוב באותיות רישיות קטנות",
- "Font, boldness, slant and color now change only the words you picked.": "הגופן, העובי, ההטיה והצבע משנים עכשיו רק את המילים שבחרת.",
- "Shows capitals and small letters, the spacing between letters, lines and paragraphs, a big first letter, and the reading direction.": "מציג אותיות גדולות וקטנות, את הרווח בין אותיות, שורות ופסקאות, אות ראשונה גדולה, ואת כיוון הקריאה.",
  "A list saved from a spreadsheet as a CSV or text file.": "רשימה שנשמרה מגיליון אלקטרוני כקובץ CSV או כקובץ טקסט.",
  "A long name gets a little smaller, so it fits where the words were.": "שם ארוך נעשה קצת קטן יותר, כדי שייכנס במקום שבו היו המילים.",
  "A picture holds one page, so this saves page {number} of {count}. Tick this to get every page.": "תמונה מכילה עמוד אחד, לכן זה שומר את עמוד {number} מתוך {count}. סמן כאן כדי לקבל את כל העמודים.",

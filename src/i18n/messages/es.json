@@ -2743,8 +2743,6 @@
  "Tab fill": "Relleno del Tab",
  "Type the dish, press the Tab key, then type its price: the price goes to the far edge. Press More in the Text panel and pick Row of dots under Tab fill.": "Escribe el plato, pulsa la tecla Tab y luego escribe su precio: el precio va al borde opuesto. Pulsa Más en el panel Texto y elige Fila de puntos en Relleno del Tab.",
  "Write in small capitals": "Escribir en versalitas",
- "Font, boldness, slant and color now change only the words you picked.": "La fuente, el grosor, la inclinación y el color ahora cambian solo las palabras que elegiste.",
- "Shows capitals and small letters, the spacing between letters, lines and paragraphs, a big first letter, and the reading direction.": "Muestra mayúsculas y minúsculas, el espacio entre letras, líneas y párrafos, una primera letra grande y la dirección de lectura.",
  "A list saved from a spreadsheet as a CSV or text file.": "Una lista guardada desde una hoja de cálculo como archivo CSV o de texto.",
  "A long name gets a little smaller, so it fits where the words were.": "Un nombre largo se hace un poco más pequeño para que quepa donde estaban las palabras.",
  "A picture holds one page, so this saves page {number} of {count}. Tick this to get every page.": "Una imagen guarda una sola página, así que esto guarda la página {number} de {count}. Marca esto para obtener todas las páginas.",
