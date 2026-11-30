@@ -2749,5 +2749,7 @@
  "Took the words off “{name}” and put them back as text you can change. Double-click a line to change its words.": "המילים הורדו מ„{name}” והוחזרו כטקסט שאפשר לשנות. לחץ פעמיים על שורה כדי לשנות את המילים שלה.",
  "Very clear and strong: colors may get heavy.": "בהיר וחזק מאוד: הצבעים עלולים להיות כבדים.",
  "Very hazy, like fog.": "מעורפל מאוד, כמו ערפל סמיך.",
- "White paper and dark writing, with colored ink, stamps and drawings kept in color.": "נייר לבן וכתב כהה, עם דיו צבעוני, חותמות וציורים שנשארים בצבע."
+ "White paper and dark writing, with colored ink, stamps and drawings kept in color.": "נייר לבן וכתב כהה, עם דיו צבעוני, חותמות וציורים שנשארים בצבע.",
+ "Cleaning up “{name}”…": "מנקה את „{name}”…",
+ "Taking the words off…": "מוריד את המילים…"
 }

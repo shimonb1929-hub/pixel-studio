@@ -1,4 +1,4 @@
-import { extremeAround, guidedSmooth } from './localFilters.ts'
+import { extremeAround, growGrid, guidedSmooth } from './localFilters.ts'
 
 // Clear haze (what professionals call Dehaze): takes away the milky veil that mist, smog or a
 // window puts over a photo, so far-off hills and buildings get their color and depth back. It
@@ -21,12 +21,13 @@ export function dehazeLookAround(amount: number, size: number): number {
 }
 
 // The color of the haze: the average of the haziest part of the picture (the brightest of the
-// dark channel), never darker than a light gray.
-function hazeColor(data: Uint8ClampedArray, dark: Float32Array): [number, number, number] {
+// dark channel), never darker than a light gray. `rgb` holds red, green and blue (0 to 1) and
+// `solid` whether each pixel shows, in the same grid as `dark`.
+function hazeColor(rgb: Float32Array[], solid: Uint8Array, dark: Float32Array): [number, number, number] {
   const bins = new Uint32Array(1024)
   let total = 0
   for (let p = 0; p < dark.length; p++) {
-    if (data[p * 4 + 3] === 0) continue
+    if (!solid[p]) continue
     bins[Math.min(1023, Math.floor(dark[p] * 1024))]++
     total++
   }
@@ -39,26 +40,25 @@ function hazeColor(data: Uint8ClampedArray, dark: Float32Array): [number, number
     seen += bins[from]
     if (seen >= wanted) break
   }
-  let r = 0
-  let g = 0
-  let b = 0
+  const sum = [0, 0, 0]
   let n = 0
   for (let p = 0; p < dark.length; p++) {
-    const i = p * 4
-    if (data[i + 3] === 0 || Math.min(1023, Math.floor(dark[p] * 1024)) < from) continue
-    r += data[i]
-    g += data[i + 1]
-    b += data[i + 2]
+    if (!solid[p] || Math.min(1023, Math.floor(dark[p] * 1024)) < from) continue
+    for (let c = 0; c < 3; c++) sum[c] += rgb[c][p]
     n++
   }
   if (n === 0) return [1, 1, 1]
   const floor = 0.7
   // A bright but strongly colored area (a sunset) shouldn't tint the whole photo: the haze color is
   // pulled halfway toward its own gray.
-  const color = [r / n / 255, g / n / 255, b / n / 255].map((c) => Math.max(floor, c))
+  const color = sum.map((c) => Math.max(floor, c / n))
   const gray = (color[0] + color[1] + color[2]) / 3
   return color.map((c) => (c + gray) / 2) as [number, number, number]
 }
+
+// Haze changes only slowly across a photo, so how much there is gets worked out on a copy at most
+// this big (its longer side), which keeps a 12-megapixel photo quick.
+const HAZE_SIDE = 1000
 
 // Clears (amount > 0) or adds (amount < 0) haze, changing `data` (RGBA) in place. `amount` is -1 to 1.
 export function dehazePixels(data: Uint8ClampedArray, width: number, height: number, amount: number, size: number): void {
@@ -69,22 +69,47 @@ export function dehazePixels(data: Uint8ClampedArray, width: number, height: num
     return
   }
   const r = dehazeRadius(size)
-  // The darkest of red, green and blue at each pixel, and the darkest of those around it.
-  const lowest = new Float32Array(n)
-  const light = new Float32Array(n)
-  for (let p = 0; p < n; p++) {
-    const i = p * 4
-    lowest[p] = data[i + 3] === 0 ? 0 : Math.min(data[i], data[i + 1], data[i + 2]) / 255
-    light[p] = (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255
+  // A smaller copy, each pixel the average of a block: red, green, blue, light, and whether it shows.
+  const factor = Math.max(1, Math.ceil(Math.max(width, height) / HAZE_SIDE))
+  const sw = Math.ceil(width / factor)
+  const sh = Math.ceil(height / factor)
+  const sn = sw * sh
+  const rgb = [new Float32Array(sn), new Float32Array(sn), new Float32Array(sn)]
+  const counts = new Float32Array(sn)
+  const shows = new Float32Array(sn)
+  for (let y = 0; y < height; y++) {
+    const row = Math.floor(y / factor) * sw
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4
+      const k = row + Math.floor(x / factor)
+      counts[k]++
+      if (data[i + 3] === 0) continue
+      shows[k]++
+      rgb[0][k] += data[i]
+      rgb[1][k] += data[i + 1]
+      rgb[2][k] += data[i + 2]
+    }
   }
-  const dark = extremeAround(lowest, width, height, r)
-  const air = hazeColor(data, dark)
+  const solid = new Uint8Array(sn)
+  const lowest = new Float32Array(sn)
+  const light = new Float32Array(sn)
+  for (let k = 0; k < sn; k++) {
+    solid[k] = shows[k] * 2 >= counts[k] ? 1 : 0
+    const weight = shows[k] > 0 ? 1 / (shows[k] * 255) : 0
+    for (let c = 0; c < 3; c++) rgb[c][k] *= weight
+    // The darkest of red, green and blue, then (below) the darkest of those around it.
+    lowest[k] = solid[k] ? Math.min(rgb[0][k], rgb[1][k], rgb[2][k]) : 0
+    light[k] = 0.2126 * rgb[0][k] + 0.7152 * rgb[1][k] + 0.0722 * rgb[2][k]
+  }
+  const sr = Math.max(1, Math.round(r / factor))
+  const dark = extremeAround(lowest, sw, sh, sr)
+  const air = hazeColor(rgb, solid, dark)
   // How much of each pixel is haze, smoothed so it follows the picture's edges (no halos around
   // a building against the sky). The darkest is measured against the haze's own color.
-  const hazeShare = new Float32Array(n)
   const airLowest = Math.min(air[0], air[1], air[2])
-  for (let p = 0; p < n; p++) hazeShare[p] = dark[p] / airLowest
-  const smooth = guidedSmooth(light, hazeShare, width, height, 2 * r, 0.002)
+  for (let k = 0; k < sn; k++) dark[k] /= airLowest
+  const smallShare = guidedSmooth(light, dark, sw, sh, 2 * sr, 0.002)
+  const smooth = factor > 1 ? growGrid(smallShare, sw, sh, factor, width, height) : smallShare
   // Up to 95% of the haze goes; some is always kept, so far things still look far away.
   const keep = 0.95 * Math.min(1, amount * 1.15)
   // How much is left of what's behind the haze: never too little, or the noise in it would be
@@ -92,14 +117,18 @@ export function dehazePixels(data: Uint8ClampedArray, width: number, height: num
   const least = 0.1 + 0.15 * (1 - amount)
   // Taking the haze away darkens a photo a little; some of that is given back gently.
   const lift = 1 - 0.1 * amount
+  const steps = 4096
+  const lifted = new Uint8ClampedArray(steps + 1)
+  for (let k = 0; k <= steps; k++) lifted[k] = Math.round(Math.pow(k / steps, lift) * 255)
+  const airLight = air.map((a) => a * 255)
   for (let p = 0; p < n; p++) {
     const i = p * 4
     if (data[i + 3] === 0) continue
     const through = Math.max(least, 1 - keep * Math.max(0, Math.min(1, smooth[p])))
+    const scale = steps / (255 * through)
     for (let c = 0; c < 3; c++) {
-      const v = data[i + c] / 255
-      const clear = Math.max(0, Math.min(1, (v - air[c]) / through + air[c]))
-      data[i + c] = Math.pow(clear, lift) * 255
+      const clear = (data[i + c] - airLight[c]) * scale + airLight[c] * (steps / 255)
+      data[i + c] = lifted[clear <= 0 ? 0 : clear >= steps ? steps : Math.round(clear)]
     }
   }
 }

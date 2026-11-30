@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { readWords, type OcrProgress } from '../ai/ocr.ts'
 import { OCR_ENGINE_BYTES, OCR_LANGUAGE_BYTES, type OcrLanguage } from '../ai/ocrFiles.ts'
 import { addWordLayers, defaultOcrLanguages, wordLayers, type FoundLine } from '../ai/ocrLayout.ts'
-import { takeWordsOff } from '../ai/wordsOff.ts'
+import { fixedCanvas } from '../editor/photoFix.ts'
 import { createId } from '../editor/document.ts'
 import { replaceLayer } from '../editor/layers.ts'
 import type { EditorDocument, PixelLayer } from '../editor/types.ts'
@@ -276,7 +276,13 @@ const LANGUAGE_CHOICES: { id: OcrLanguage; name: () => string }[] = [
   { id: 'yid', name: () => t('Yiddish') },
 ]
 
-type WordsStage = { stage: 'choose' } | { stage: 'reading'; progress: OcrProgress } | { stage: 'found'; lines: FoundLine[] } | { stage: 'failed' }
+type WordsStage =
+  | { stage: 'choose' }
+  | { stage: 'reading'; progress: OcrProgress }
+  | { stage: 'found'; lines: FoundLine[] }
+  // The old words are being taken off the photo, in the background.
+  | { stage: 'taking'; lines: FoundLine[] }
+  | { stage: 'failed' }
 
 function WordsDialog({ layer, change, inform, onClose }: PictureHelperProps) {
   const [languages, setLanguages] = useState<OcrLanguage[]>(() => defaultOcrLanguages(language()))
@@ -305,15 +311,16 @@ function WordsDialog({ layer, change, inform, onClose }: PictureHelperProps) {
     }
   }
 
-  function add(lines: FoundLine[]) {
+  async function add(lines: FoundLine[]) {
     const words = wordLayers(lines, layer, canvasPixels(layer.canvas), { ...DEFAULT_TEXT_STYLE, font: DEFAULT_FONT }, textMeasure, () => createId('layer'), textName)
     const name = t('Words from picture')
     // The letters are measured for color and size on the photo as it was, before they're taken off.
     let cleaned: PixelLayer | null = null
     if (takeOff) {
-      const pixels = canvasPixels(layer.canvas)
-      takeWordsOff(pixels.data, pixels.width, pixels.height, lines)
-      cleaned = { ...layer, canvas: pixelsCanvas(pixels) }
+      // Filling in many lines takes a moment on a big photo, so it's done in the background.
+      setState({ stage: 'taking', lines })
+      cleaned = { ...layer, canvas: await fixedCanvas(layer.canvas, { kind: 'words', lines }) }
+      if (!openRef.current) return
     }
     change(name, (d) => addWordLayers(cleaned ? replaceLayer(d, cleaned) : d, layer.id, words, { id: createId('group'), name }), cleaned ? { bytes: cleaned.canvas.width * cleaned.canvas.height * 4 } : undefined)
     inform(
@@ -326,16 +333,16 @@ function WordsDialog({ layer, change, inform, onClose }: PictureHelperProps) {
     onClose()
   }
 
-  const found = state.stage === 'found' ? state.lines : null
-  const submitLabel = state.stage === 'reading' ? t('Reading…') : found?.length ? t('Add as text') : state.stage === 'choose' ? t('Find the words') : t('Try again')
+  const found = state.stage === 'found' || state.stage === 'taking' ? state.lines : null
+  const submitLabel = state.stage === 'reading' ? t('Reading…') : state.stage === 'taking' ? t('Taking the words off…') : found?.length ? t('Add as text') : state.stage === 'choose' ? t('Find the words') : t('Try again')
 
   return (
     <Dialog
       title={t('Words from a picture')}
       subtitle={t('Finds the words in “{name}” and puts them on your design as real text you can change, where they were and about the same size and color. The photo stays as it is, unless you choose to take the words off it.', { name: layer.name })}
       submitLabel={submitLabel}
-      submitDisabled={state.stage === 'reading' || languages.length === 0}
-      onSubmit={() => (found?.length ? add(found) : void read())}
+      submitDisabled={state.stage === 'reading' || state.stage === 'taking' || languages.length === 0}
+      onSubmit={() => (found?.length ? void add(found) : void read())}
       onClose={onClose}
     >
       <Field
@@ -392,7 +399,7 @@ function WordsDialog({ layer, change, inform, onClose }: PictureHelperProps) {
             ))}
           </ul>
           <label className="flex cursor-pointer items-start gap-2.5 text-[13px]">
-            <input type="checkbox" checked={takeOff} onChange={(e) => setTakeOff(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" />
+            <input type="checkbox" checked={takeOff} disabled={state.stage === 'taking'} onChange={(e) => setTakeOff(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               <span className="font-medium text-ink">{t('Take the words off the photo')}</span>
               <span className="block text-ink-2">

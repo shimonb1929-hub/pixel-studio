@@ -2749,5 +2749,7 @@
  "Took the words off “{name}” and put them back as text you can change. Double-click a line to change its words.": "Les mots ont été enlevés de « {name} » et remis en texte modifiable. Double-cliquez sur une ligne pour changer ses mots.",
  "Very clear and strong: colors may get heavy.": "Très net et fort : les couleurs peuvent devenir lourdes.",
  "Very hazy, like fog.": "Très brumeux, comme du brouillard.",
- "White paper and dark writing, with colored ink, stamps and drawings kept in color.": "Papier blanc et écriture foncée, avec l’encre de couleur, les tampons et les dessins gardés en couleur."
+ "White paper and dark writing, with colored ink, stamps and drawings kept in color.": "Papier blanc et écriture foncée, avec l’encre de couleur, les tampons et les dessins gardés en couleur.",
+ "Cleaning up “{name}”…": "Nettoyage de « {name} »…",
+ "Taking the words off…": "Retrait des mots…"
 }

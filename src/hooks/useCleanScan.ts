@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { createCanvas, getContext2d } from '../editor/document.ts'
 import { replaceLayer } from '../editor/layers.ts'
+import { fixedCanvas } from '../editor/photoFix.ts'
 import type { LayerOverride } from '../editor/render.ts'
 import { cleanScan, type ScanLook } from '../editor/scan.ts'
 import { boxedLayer, previewCopy } from '../editor/smartPhoto.ts'
@@ -19,6 +20,8 @@ interface Session {
   // session is over.
   layer: PixelLayer
   look: ScanLook
+  // True while the full photo is being cleaned (in the background) after Apply.
+  applying?: boolean
   // The smaller copy, cleaned each way so far.
   previews: Partial<Record<ScanLook, HTMLCanvasElement>>
 }
@@ -26,6 +29,7 @@ interface Session {
 export interface CleanScanPanelState {
   name: string
   look: ScanLook
+  applying: boolean
   onLook: (look: ScanLook) => void
   apply: () => void
   cancel: () => void
@@ -45,6 +49,8 @@ function cleaned(source: HTMLCanvasElement, look: ScanLook): HTMLCanvasElement {
 
 export function useCleanScan(editor: Editor, onProblem: (message: string) => void) {
   const [session, setSession] = useState<Session | null>(null)
+  // Goes up whenever a session ends, so a cleaning that finishes after Cancel or undo is dropped.
+  const round = useRef(0)
   const doc = editor.doc
   const live = session && doc?.layers.find((l) => l.id === session.layer.id) === session.layer ? session : null
 
@@ -60,19 +66,33 @@ export function useCleanScan(editor: Editor, onProblem: (message: string) => voi
   }
 
   function setLook(look: ScanLook): void {
-    if (!live) return
+    if (!live || live.applying) return
     const boxed = boxedLayer(live.layer)
     if (!boxed) return
     const preview = live.previews[look] ?? cleaned(previewCopy(boxed.canvas, PREVIEW_SIDE), look)
     setSession({ ...live, look, previews: { ...live.previews, [look]: preview } })
   }
 
-  function apply(): void {
-    const boxed = live && boxedLayer(live.layer)
-    if (!live || !boxed) return setSession(null)
-    const next: PixelLayer = { ...boxed, canvas: cleaned(boxed.canvas, live.look) }
-    editor.change(t('Clean up a scan'), (d) => replaceLayer(d, next), { bytes: next.canvas.width * next.canvas.height * 4 })
+  function end(): void {
+    round.current++
     setSession(null)
+  }
+
+  // The full photo is cleaned in the background, so a big photo never freezes the program; the
+  // card says so meanwhile. It's one undo step once it's done.
+  async function apply(): Promise<void> {
+    const boxed = live && boxedLayer(live.layer)
+    if (!live || !boxed) return end()
+    if (live.applying) return
+    const started = ++round.current
+    const layer = live.layer
+    setSession({ ...live, applying: true })
+    const canvas = await fixedCanvas(boxed.canvas, { kind: 'scan', look: live.look })
+    // Only if nothing was cancelled and the photo is still there, unchanged.
+    if (round.current !== started || editor.getDoc()?.layers.find((l) => l.id === layer.id) !== layer) return
+    const next: PixelLayer = { ...boxed, canvas }
+    editor.change(t('Clean up a scan'), (d) => replaceLayer(d, next), { bytes: canvas.width * canvas.height * 4 })
+    end()
   }
 
   const override = useMemo((): LayerOverride | null => {
@@ -84,7 +104,7 @@ export function useCleanScan(editor: Editor, onProblem: (message: string) => voi
   }, [live])
 
   const panel: CleanScanPanelState | null = live
-    ? { name: live.layer.name, look: live.look, onLook: setLook, apply, cancel: () => setSession(null) }
+    ? { name: live.layer.name, look: live.look, applying: !!live.applying, onLook: setLook, apply: () => void apply(), cancel: end }
     : null
 
   return {
@@ -93,7 +113,7 @@ export function useCleanScan(editor: Editor, onProblem: (message: string) => voi
     override,
     // True while a cleaned page waits to be applied.
     pending: !!live,
-    apply,
-    cancel: () => setSession(null),
+    apply: () => void apply(),
+    cancel: end,
   }
 }
