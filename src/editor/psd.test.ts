@@ -44,6 +44,30 @@ describe('psd', () => {
     expect(Array.from(file.composite!.data.slice(0, 4))).toEqual([255, 255, 255, 255])
   })
 
+  it('reads indexed colors through their color table', () => {
+    const bytes: number[] = [...'8BPS'].map((c) => c.charCodeAt(0))
+    const u16 = (v: number) => bytes.push((v >> 8) & 255, v & 255)
+    const u32 = (v: number) => bytes.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255)
+    u16(1)
+    bytes.push(0, 0, 0, 0, 0, 0)
+    u16(1) // channels
+    u32(1) // height
+    u32(2) // width
+    u16(8)
+    u16(2) // indexed
+    u32(768)
+    const table = new Array(768).fill(0)
+    table[1] = 255 // index 1: red
+    table[512 + 2] = 255 // index 2: blue
+    bytes.push(...table)
+    u32(0) // resources
+    u32(0) // layers
+    u16(0) // raw
+    bytes.push(1, 2)
+    const file = readPsd(Uint8Array.from(bytes))
+    expect(Array.from(file.composite!.data)).toEqual([255, 0, 0, 255, 0, 0, 255, 255])
+  })
+
   it('says when a file is not a Photoshop file or too big', () => {
     expect(() => readPsd(new Uint8Array(30))).toThrow()
     const bytes = writePsd(20, 20, [], pixels(20, 20, [0, 0, 0, 255]))

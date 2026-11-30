@@ -16,7 +16,6 @@ export interface ListTable {
 // Splits one line of a list made in a spreadsheet: by tabs (copied straight from a spreadsheet),
 // or by commas, where "quoted parts" may hold commas of their own.
 function splitLine(line: string, separator: string): string[] {
-  if (separator === '\t') return line.split('\t').map((cell) => cell.trim())
   const cells: string[] = []
   let cell = ''
   let quoted = false
@@ -40,11 +39,32 @@ function splitLine(line: string, separator: string): string[] {
   return cells
 }
 
+// The lines of a spreadsheet's list. A "quoted cell" can hold line breaks of its own (an address
+// on two lines), so only line breaks outside quotes start a new line.
+function splitRecords(text: string): string[] {
+  const records: string[] = []
+  let current = ''
+  let quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '"') quoted = !quoted
+    if (!quoted && (c === '\n' || c === '\r')) {
+      if (c === '\r' && text[i + 1] === '\n') i++
+      records.push(current)
+      current = ''
+    } else current += c
+  }
+  records.push(current)
+  return records
+}
+
 // Reads a list typed or pasted in, or from a spreadsheet's CSV file. One design for each line.
 // With only one column, commas stay part of the words ("Cohen, Moshe"), unless the list is a CSV
 // file, where they always separate.
 export function readList(text: string, csv = false): ListTable {
-  const lines = text.replace(/^﻿/, '').split(/\r\n|\n|\r/).filter((line) => line.trim() !== '')
+  const clean = text.replace(/^﻿/, '')
+  const quoted = csv || clean.includes('\t')
+  const lines = (quoted ? splitRecords(clean) : clean.split(/\r\n|\n|\r/)).filter((line) => line.trim() !== '')
   const tabs = lines.some((line) => line.includes('\t'))
   const separator = tabs ? '\t' : csv ? (lines.some((line) => line.includes(',')) ? ',' : lines.some((line) => line.includes(';')) ? ';' : ',') : ''
   const rows = lines.map((line) => (separator ? splitLine(line, separator) : [line.trim()]))
@@ -142,7 +162,10 @@ export function pageForLine(page: DesignPage, texts: TextLayer[], choices: ListC
         return at >= 0 ? (line[at] ?? '') : whole
       })
     }
-    layers[index] = withWords(layer, words, choices.shrink) as Layer
+    const changed = withWords(layer, words, choices.shrink)
+    // Words of their own on each page can't stay the same on every page.
+    if (changed !== layer && changed.everyPage) delete (changed as Partial<TextLayer>).everyPage
+    layers[index] = changed as Layer
   }
   const active = page.layers.findIndex((l) => l.id === page.activeLayerId)
   return { ...page, id: createId('page'), layers, activeLayerId: layers[active]?.id ?? '' }

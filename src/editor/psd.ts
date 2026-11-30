@@ -183,7 +183,8 @@ function readChannel(r: Reader, end: number, width: number, height: number, dept
 }
 
 // Red, green, blue and see-through from the file's channels, in its color mode.
-function toRgba(channels: Map<number, Uint8Array>, count: number, mode: number): Uint8ClampedArray {
+// `palette` is the color table of an indexed-color file: 256 reds, then 256 greens, then 256 blues.
+function toRgba(channels: Map<number, Uint8Array>, count: number, mode: number, palette: Uint8Array | null = null): Uint8ClampedArray {
   const data = new Uint8ClampedArray(count * 4)
   const c0 = channels.get(0)
   const c1 = channels.get(1)
@@ -198,7 +199,12 @@ function toRgba(channels: Map<number, Uint8Array>, count: number, mode: number):
       r = (c0?.[i] ?? 255) * k
       g = (c1?.[i] ?? 255) * k
       b = (c2?.[i] ?? 255) * k
-    } else if (mode === 1 || mode === 8 || mode === 2) {
+    } else if (mode === 2 && palette) {
+      const index = c0?.[i] ?? 0
+      r = palette[index]
+      g = palette[256 + index]
+      b = palette[512 + index]
+    } else if (mode === 1 || mode === 8) {
       r = g = b = c0?.[i] ?? 0
     } else {
       r = c0?.[i] ?? 0
@@ -315,7 +321,11 @@ export function readPsd(bytes: Uint8Array, maxSide = Infinity): PsdFile {
   if (depth === 1) throw new PsdError('This is a black-and-white bitmap file. Save it as grayscale in Photoshop, then open it here.')
   if (![1, 2, 3, 4, 8].includes(mode)) throw new PsdError('This file uses a color mode Pixel Studio can’t read yet. Save it as RGB in Photoshop, then open it here.')
   if (width > maxSide || height > maxSide) throw new PsdError(`TOO_BIG:${width}x${height}`)
-  r.skip(r.u32()) // color mode data
+  // Color mode data: the color table of an indexed-color file.
+  const colorDataLength = r.u32()
+  const palette = mode === 2 && colorDataLength >= 768 ? r.take(768) : null
+  if (mode === 2 && !palette) throw new PsdError('This indexed-color file has no color table.')
+  r.skip(colorDataLength - (palette ? 768 : 0))
   r.skip(r.u32()) // image resources
   const layerAndMaskLength = big ? r.u64() : r.u32()
   const layerAndMaskEnd = r.offset + layerAndMaskLength
@@ -398,7 +408,7 @@ export function readPsd(bytes: Uint8Array, maxSide = Infinity): PsdFile {
           name: rec.name,
           left: rec.left,
           top: rec.top,
-          pixels: w > 0 && h > 0 ? { width: w, height: h, data: toRgba(channels, w * h, mode) } : null,
+          pixels: w > 0 && h > 0 ? { width: w, height: h, data: toRgba(channels, w * h, mode, palette) } : null,
           opacity,
           visible,
           blend: rec.blend,
@@ -437,7 +447,7 @@ export function readPsd(bytes: Uint8Array, maxSide = Infinity): PsdFile {
       }
       // In a file without layers, an extra channel is a kept selection, not see-through parts.
       if (layers.length === 0) channels.delete(-1)
-      if (channels.size) composite = { width, height, data: toRgba(channels, count, mode) }
+      if (channels.size) composite = { width, height, data: toRgba(channels, count, mode, palette) }
     } catch {
       composite = null
     }

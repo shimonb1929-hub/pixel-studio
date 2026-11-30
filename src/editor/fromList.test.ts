@@ -17,6 +17,9 @@ describe('making designs from a list', () => {
     expect(csv.rows).toEqual([['Name', 'Note'], ['Cohen, Moshe', 'Said "hi"'], ['Levi', '']])
     expect(csv.columns).toBe(2)
     expect(readList('a;b\nc;d', true).rows).toEqual([['a', 'b'], ['c', 'd']])
+    // A quoted cell can hold its own line breaks.
+    expect(readList('Name,Address\nAlice,"First line\nSecond line"\nBob,Home', true).rows).toEqual([['Name', 'Address'], ['Alice', 'First line\nSecond line'], ['Bob', 'Home']])
+    expect(readList('Alice\t"One\r\nTwo"\nBob\tHome').rows).toEqual([['Alice', 'One\r\nTwo'], ['Bob', 'Home']])
   })
 
   it('knows when the first line names the columns', () => {
