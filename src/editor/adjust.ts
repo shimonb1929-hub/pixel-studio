@@ -1,5 +1,6 @@
 import { live, msg, t } from '../i18n/i18n.ts'
 import type { Rect } from './geometry.ts'
+import { dehazeLookAround, dehazePixels } from './dehaze.ts'
 import { denoiseLookAround, denoisePixels } from './denoise.ts'
 // Light, color and detail adjustments: the math, done on plain RGBA pixel arrays so it can be
 // tested without a browser. Most change each pixel on its own; blur, sharpen and the light of dark
@@ -30,6 +31,8 @@ export const SLIDER_KEYS = [
   'blur',
   // Takes away the speckles of a photo taken in low light (pro: Reduce Noise).
   'denoise',
+  // Positive takes away mist and haze, negative adds a soft haze (pro: Dehaze).
+  'dehaze',
   // Positive darkens the corners, negative lightens them.
   'vignette',
   'grain',
@@ -106,6 +109,7 @@ export const ADJUSTMENT_NAMES: Record<AdjustmentKey, string> = live({
   clarity: msg('Clear details'),
   blur: msg('Blur'),
   denoise: msg('Clean grain'),
+  dehaze: msg('Clear haze'),
   vignette: msg('Dark corners'),
   grain: msg('Film grain'),
   twoColor: msg('Two-color photo'),
@@ -340,6 +344,11 @@ export function describeAdjustment(key: AdjustmentKey, value: number): string {
       [t('Fewer specks, all the detail kept.'), t('Smooth and clean, edges still sharp.'), t('Very smooth: the finest texture may soften.')],
       [],
     ],
+    dehaze: () => [
+      none,
+      [t('A little clearer and deeper.'), t('Haze gone: far things clear and colorful.'), t('Very clear and strong: colors may get heavy.')],
+      [t('A light mist.'), t('Soft and hazy.'), t('Very hazy, like fog.')],
+    ],
     vignette: () => [
       none,
       [t('Corners a little darker.'), t('Dark corners.'), t('Very dark corners.')],
@@ -408,7 +417,7 @@ function changesLocalLight(a: Adjustments): boolean {
 
 // How far past the changed pixels an adjustment needs to look, beyond how far it reaches.
 export function adjustmentLookAround(a: Adjustments, size: number): number {
-  return Math.max(changesLocalLight(a) ? Math.ceil(3 * localSigma(size)) : 0, denoiseLookAround(a.denoise, size))
+  return Math.max(changesLocalLight(a) ? Math.ceil(3 * localSigma(size)) : 0, denoiseLookAround(a.denoise, size), dehazeLookAround(a.dehaze, size))
 }
 
 // Whether adjustColors has anything to do.
@@ -1115,7 +1124,7 @@ export function sharpenWith(data: Uint8ClampedArray, soft: Uint8ClampedArray, am
   }
 }
 
-// Every adjustment, in place, in the order they're applied: blur, clean grain, sharpen (so it never
+// Every adjustment, in place, in the order they're applied: blur, clean grain, clear haze, sharpen (so it never
 // sharpens the specks), then light and colors. `size` is the design's longer side in these pixels'
 // scale.
 export function adjustPixels(data: Uint8ClampedArray, width: number, height: number, a: Adjustments, size: number, place?: PixelPlace): void {
@@ -1123,6 +1132,7 @@ export function adjustPixels(data: Uint8ClampedArray, width: number, height: num
   if (sigma >= 0.3) blurPixels(data, width, height, sigma)
   blurLooks(data, width, height, a, size, place)
   if (a.denoise > 0) denoisePixels(data, width, height, a.denoise, size)
+  if (a.dehaze !== 0) dehazePixels(data, width, height, a.dehaze, size)
   if (a.sharpen > 0) {
     const soft = data.slice()
     blurPixels(soft, width, height, sharpenSigma(size))

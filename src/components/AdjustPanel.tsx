@@ -39,6 +39,7 @@ const HELP: Record<AdjustmentKey, string> = live({
   clarity: msg('Makes texture and detail stand out, without making edges rough. Move it left for a soft glow.'),
   blur: msg('Makes it soft and out of focus.'),
   denoise: msg('Takes away the fine colored specks a photo gets in low light or at night, and keeps edges sharp (pro: Reduce Noise). Use only as much as you need: too much makes skin and leaves look smooth, like plastic.'),
+  dehaze: msg('Takes away the milky veil of mist, smog or a dirty window, so far-off things get their color and depth back (pro: Dehaze). Move it left to add a soft haze.'),
   vignette: msg('Darkens the corners and edges, which draws the eye to the middle. Move it left for light corners instead.'),
   grain: msg('Adds fine, even specks, like a photo printed from film. A little makes a picture feel real.'),
   twoColor: msg('Turns the photo into just two colors: the dark parts take the first color and the light parts the second. Great for bold posters and covers.'),
@@ -62,7 +63,7 @@ const COLOR_PAIRS: [string, string][] = [
 const GROUPS: { id: string; title: string; keys: AdjustmentKey[]; more: AdjustmentKey[] }[] = live([
   { id: 'light', title: msg('Lighting'), keys: ['brightness', 'contrast', 'highlights', 'shadows'], more: ['whites', 'blacks'] },
   { id: 'color', title: msg('Color'), keys: ['saturation', 'warmth'], more: ['vibrance', 'tint'] },
-  { id: 'detail', title: msg('Detail'), keys: ['denoise', 'sharpen', 'clarity', 'blur'], more: [] },
+  { id: 'detail', title: msg('Detail'), keys: ['denoise', 'dehaze', 'sharpen', 'clarity', 'blur'], more: [] },
   { id: 'finish', title: msg('Finishing touches'), keys: ['vignette', 'grain'], more: [] },
 ])
 
@@ -307,7 +308,7 @@ interface AdjustPanelProps {
   // "Match another photo": the photos to pick from, ready to show.
   match?: ReactNode
   // Opens a part of the panel and brings it into view, when asked for from the menu or search.
-  focus?: { part: 'match' | 'denoise'; at: number } | null
+  focus?: { part: 'match' | 'denoise' | 'dehaze'; at: number } | null
 }
 
 type ThumbnailList = HTMLCanvasElement[] | null
