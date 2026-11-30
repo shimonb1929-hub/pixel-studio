@@ -92,10 +92,16 @@ function straightGlyphs(layer: TextLayer, layout: TextLayout): StraightGlyph[] {
   for (const line of layout.lines) {
     let x = line.x
     for (const run of line.runs) {
+      // A Tab is just room on a curve.
+      if (run.tab) {
+        x += run.width
+        continue
+      }
       ctx.direction = run.rtl ? 'rtl' : 'ltr'
       const looks = styledPieces(layer.spans, style, run.start, run.end)
       for (const look of run.rtl ? looks.reverse() : looks) {
         ctx.font = cssFont(look.style)
+        ctx.letterSpacing = `${look.style.letterSpacing * style.size}px`
         const piece = layer.text.slice(look.start, look.end)
         const total = ctx.measureText(piece).width
         const letters = splitLetters(piece, look.start)

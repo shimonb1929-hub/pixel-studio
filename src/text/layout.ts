@@ -1,4 +1,5 @@
 import bidiFactory from 'bidi-js'
+import { hyphenPoints } from './hyphenate.ts'
 
 // Laying text out in lines: which way each paragraph reads, where lines wrap, and where each line
 // sits. Measuring is passed in, so this works the same for the screen, downloads and tests.
@@ -15,6 +16,8 @@ export type TextAlign = 'auto' | 'left' | 'center' | 'right' | 'justify'
 export type TextDirection = 'auto' | Direction
 // A list: each paragraph starts with a dot, a number or a letter (א ב ג for right-to-left text).
 export type ListKind = 'bullet' | 'number' | 'letter'
+// What fills the gap a Tab makes (pro: Tab Leader).
+export type TabLeader = 'dots' | 'line'
 
 export interface TextMeasure {
   // How wide a piece of text is, in design pixels, read in the given direction.
@@ -43,6 +46,10 @@ export interface LayoutSettings {
   // A big first letter (pro: Drop Cap) as tall as this many lines, with the first lines wrapping
   // beside it. Missing or below 2: none. Only for text wrapped in a box.
   dropCap?: number
+  // What fills the gap before the words after the last Tab of a line, which go to the far edge.
+  tabLeader?: TabLeader | null
+  // Long English words may break at the end of a line with a hyphen. Only for text wrapped in a box.
+  hyphenate?: boolean
 }
 
 // The big first letter of a text and where it sits, from the top-left of the text.
@@ -85,6 +92,18 @@ export interface TextRun {
   end: number
   rtl: boolean
   width: number
+  // Set for a Tab: one letter wide in the text, `width` wide on the line, with nothing drawn but
+  // what fills it.
+  tab?: TabGap
+}
+
+// What fills the gap a Tab makes, from its left edge: dots (the `dots`, drawn from `from` in the
+// text's look) or a line from `from` to `to`. Null: nothing.
+export interface TabGap {
+  leader: TabLeader | null
+  from: number
+  to: number
+  dots: string
 }
 
 export interface LayoutLine {
@@ -108,6 +127,12 @@ export interface LayoutLine {
   wordSpacing: number
   // The line's pieces from left to right as they appear.
   runs: TextRun[]
+  // Set when the line ends with part of a word, drawn with a hyphen after it (its width is part of
+  // the line's width).
+  hyphen?: boolean
+  // For each Tab on the line, in the order they're typed: how far from where the line starts it
+  // ends (for the typing box, whose tab stops count from there).
+  tabStops?: number[]
 }
 
 export interface TextLayout {
@@ -236,6 +261,15 @@ export interface WrappedLine {
   text: string
   row: number
   slot: LineSlot
+  // The line ends inside a word, which goes on in the next line after a hyphen.
+  hyphen?: boolean
+}
+
+// Breaking long words at the end of lines: where a piece of a paragraph (a word with what follows
+// it) may break, and how wide the hyphen drawn there is.
+export interface WordBreaks {
+  points: (piece: string) => number[]
+  hyphenWidth: number
 }
 
 // Rows are looked at no further than this below where a paragraph starts, in case nothing fits.
@@ -245,7 +279,7 @@ const MAX_SKIPPED_ROWS = 10000
 // line keeps the spaces it ends with, so the lines put together give back the paragraph exactly.
 // `width` is told where in the paragraph the piece it measures starts, for text whose words look
 // different from each other.
-export function wrapInRows(paragraph: string, firstRow: number, slots: RowSlots, width: (text: string, start: number) => number): WrappedLine[] {
+export function wrapInRows(paragraph: string, firstRow: number, slots: RowSlots, width: (text: string, start: number) => number, breaks?: WordBreaks): WrappedLine[] {
   let row = firstRow
   let slot = openSlot()
   function openSlot(): LineSlot {
@@ -266,10 +300,35 @@ export function wrapInRows(paragraph: string, firstRow: number, slots: RowSlots,
     row++
     slot = openSlot()
   }
-  for (const piece of wrapPieces(paragraph)) {
+  for (const whole of wrapPieces(paragraph)) {
+    let piece = whole
     if (fits(line + piece)) {
       line += piece
       continue
+    }
+    // A long word breaks with a hyphen at the last place it may that still fits on the line, the
+    // way browsers break at a soft hyphen.
+    if (breaks) {
+      const points = breaks.points(whole)
+      let cut = 0
+      for (;;) {
+        const fitting = points.filter((p) => p > cut && width(line + whole.slice(cut, p), lineStart) + breaks.hyphenWidth <= slot.width + FIT_SLACK)
+        if (!fitting.length) break
+        const at = fitting[fitting.length - 1]
+        line += whole.slice(cut, at)
+        lines.push({ text: line, row, slot, hyphen: true })
+        lineStart += line.length
+        line = ''
+        row++
+        slot = openSlot()
+        cut = at
+        if (fits(whole.slice(cut))) break
+      }
+      piece = whole.slice(cut)
+      if (fits(line + piece)) {
+        line += piece
+        continue
+      }
     }
     if (line) push('')
     // Beside something the text flows around, a word that doesn't fit goes on down.
@@ -458,7 +517,11 @@ export function layoutText(
   const lineHeight = settings.size * settings.lineHeight
   // Room after each paragraph. Text that flows around things keeps even rows, so it has none.
   const gap = rows ? 0 : Math.max(0, settings.paragraphSpace ?? 0) * settings.size
-  const raw: { start: number; full: string; direction: Direction; last: boolean; runs: TextRun[]; row: number; slot: LineSlot | null; paragraph: number }[] = []
+  // A Tab is at least this wide; the last one on a line widens to send what follows to the far edge.
+  const tabGap = settings.size * TAB_GAP
+  const widthOf: RangeWidth = text.includes('\t') ? withTabs(text, rangeWidth, tabGap) : rangeWidth
+  const hyphenWidth = settings.hyphenate && wrapWidth !== null ? measure.width('-', 'ltr') : 0
+  const raw: { start: number; full: string; direction: Direction; last: boolean; runs: TextRun[]; row: number; slot: LineSlot | null; paragraph: number; hyphen: boolean }[] = []
   const fullWidth = wrapWidth === null ? null : { x: 0, width: wrapWidth, narrowed: false }
   const slots: RowSlots | null = wrapWidth === null ? null : (rows ?? (() => fullWidth))
   const ascentOffset = measure.baseline?.(lineHeight) ?? (lineHeight - (measure.ascent + measure.descent)) / 2 + measure.ascent
@@ -482,17 +545,23 @@ export function layoutText(
       cap && slots
         ? (r) => (r * lineHeight + paragraphIndex * gap < cap.height - 0.5 ? { x: cap.direction === 'ltr' ? cap.room : 0, width: wrapWidth! - cap.room, narrowed: true } : slots(r))
         : slots
-    const lines: { text: string; row: number; slot: LineSlot | null }[] =
-      capSlots === null ? [{ text: paragraph, row, slot: null }] : wrapInRows(paragraph, row, capSlots, (t, from) => rangeWidth(at + from, at + from + t.length, paragraphDirection))
+    // Only English words break, in paragraphs that read left to right.
+    const breaks: WordBreaks | undefined = hyphenWidth && paragraphDirection === 'ltr' ? { points: hyphenPoints, hyphenWidth } : undefined
+    const lines: { text: string; row: number; slot: LineSlot | null; hyphen?: boolean }[] =
+      capSlots === null ? [{ text: paragraph, row, slot: null }] : wrapInRows(paragraph, row, capSlots, (t, from) => widthOf(at + from, at + from + t.length, paragraphDirection), breaks)
     let start = 0
     lines.forEach((line, i) => {
       const full = line.text
       const end = start + trimEnd(full).length
-      const runs = visualRuns(levels, start, end).map((run) => {
+      const runs = visualRuns(levels, start, end).flatMap((run) => {
         const rtl = run.level % 2 === 1
-        return { start: offset + run.start, end: offset + run.end, rtl, width: rangeWidth(offset + run.start, offset + run.end, rtl ? 'rtl' : 'ltr') }
+        return splitTabs(text, offset + run.start, offset + run.end, rtl).map((piece) =>
+          text[piece.start] === '\t' && piece.end === piece.start + 1
+            ? { ...piece, rtl, width: tabGap, tab: { leader: null, from: 0, to: 0, dots: '' } }
+            : { ...piece, rtl, width: rangeWidth(piece.start, piece.end, rtl ? 'rtl' : 'ltr') },
+        )
       })
-      raw.push({ start: offset + start, full, direction: paragraphDirection, last: i === lines.length - 1, runs, row: line.row, slot: line.slot, paragraph: paragraphIndex })
+      raw.push({ start: offset + start, full, direction: paragraphDirection, last: i === lines.length - 1, runs, row: line.row, slot: line.slot, paragraph: paragraphIndex, hyphen: !!line.hyphen })
       start += full.length
       row = line.row + 1
     })
@@ -501,18 +570,23 @@ export function layoutText(
 
   const measured = raw.map((line) => {
     const drawn = trimEnd(line.full)
-    return { ...line, text: drawn, width: line.runs.reduce((sum, run) => sum + run.width, 0) }
+    return { ...line, text: drawn, width: line.runs.reduce((sum, run) => sum + run.width, 0) + (line.hyphen ? hyphenWidth : 0) }
   })
   const width = wrapWidth ?? Math.max(1, ...measured.map((line) => line.width))
 
   const lines = measured.map((line): LayoutLine => {
     // Each line lines up inside the room its row has.
     const room = line.slot ?? { x: 0, width }
-    const justify = settings.align === 'justify' && wrapWidth !== null && !line.last
+    // The words after a line's last Tab go to the far edge (a hair inside it, so the typing box,
+    // which measures on its own, never has to wrap them).
+    const tabs = line.runs.filter((run) => run.tab)
+    if (tabs.length) line.width = widenLastTab(tabs, room.width - (wrapWidth === null ? 0 : TAB_SLACK), line.width, settings.tabLeader ?? null)
+    const justify = settings.align === 'justify' && wrapWidth !== null && !line.last && !tabs.length
     const spaces = justify ? countSpaces(line.text) : 0
     const align = justify && spaces > 0 ? 'left' : resolveAlign(settings.align, line.direction)
     const x = room.x + (align === 'right' ? room.width - line.width : align === 'center' ? (room.width - line.width) / 2 : 0)
     const top = line.row * lineHeight + line.paragraph * gap
+    if (tabs.length) placeLeaders(line.runs, x, measure)
     return {
       start: line.start,
       end: line.start + line.text.length,
@@ -525,10 +599,97 @@ export function layoutText(
       direction: line.direction,
       wordSpacing: spaces > 0 ? (room.width - line.width) / spaces : 0,
       runs: line.runs,
+      ...(line.hyphen ? { hyphen: true } : {}),
+      ...(tabs.length ? { tabStops: tabStops(line.runs, x, line.width, line.direction, room, wrapWidth ?? width) } : {}),
     }
   })
   const bottom = Math.max(lines.length ? lines[lines.length - 1].top + lineHeight : lineHeight, cap?.height ?? 0)
   return { width, height: Math.max(lineHeight, bottom), lineHeight, lines, direction, ...(gap ? { paragraphGap: gap } : {}), ...(cap ? { dropCap: cap } : {}) }
+}
+
+// The smallest gap a Tab makes, as a share of the size, and how far inside the edge the words
+// after the last Tab end.
+export const TAB_GAP = 1
+const TAB_SLACK = 0.5
+
+// Measures text with Tabs in it, each Tab `gap` wide.
+function withTabs(text: string, width: RangeWidth, gap: number): RangeWidth {
+  return (start, end, direction) => {
+    let sum = 0
+    let from = start
+    for (let i = start; i < end; i++) {
+      if (text[i] !== '\t') continue
+      if (i > from) sum += width(from, i, direction)
+      sum += gap
+      from = i + 1
+    }
+    return end > from ? sum + width(from, end, direction) : sum
+  }
+}
+
+// A piece of a line cut so every Tab is a piece of its own, left to right as they appear.
+function splitTabs(text: string, start: number, end: number, rtl: boolean): { start: number; end: number }[] {
+  const pieces: { start: number; end: number }[] = []
+  let from = start
+  for (let i = start; i < end; i++) {
+    if (text[i] !== '\t') continue
+    if (i > from) pieces.push({ start: from, end: i })
+    pieces.push({ start: i, end: i + 1 })
+    from = i + 1
+  }
+  if (end > from) pieces.push({ start: from, end })
+  return rtl ? pieces.reverse() : pieces
+}
+
+// Widens the last Tab typed on a line so the line is `target` wide, and gives it what fills it.
+// Returns the line's new width.
+function widenLastTab(tabs: TextRun[], target: number, natural: number, leader: TabLeader | null): number {
+  const last = tabs.reduce((a, b) => (b.start > a.start ? b : a))
+  const extra = Math.max(0, target - natural)
+  last.width += extra
+  if (leader) last.tab = { leader, from: 0, to: 0, dots: '' }
+  return natural + extra
+}
+
+// Where the dots or line of each filled Tab go. Dots sit on an even grid across the whole text, so
+// the dots of lines above and below each other line up, as in a well-set menu.
+function placeLeaders(runs: TextRun[], x: number, measure: TextMeasure): void {
+  let left = x
+  for (const run of runs) {
+    const tab = run.tab
+    if (tab?.leader) {
+      const pad = measure.width(' ', 'ltr') * 0.6
+      if (tab.leader === 'line') {
+        tab.from = Math.min(pad, run.width / 2)
+        tab.to = Math.max(tab.from, run.width - pad)
+      } else {
+        const step = Math.max(1, measure.width('.', 'ltr'))
+        const first = Math.ceil((left + pad) / step) * step
+        const count = Math.max(0, Math.floor((left + run.width - pad - first) / step))
+        tab.from = first - left
+        tab.to = tab.from + count * step
+        tab.dots = '.'.repeat(count)
+      }
+    }
+    left += run.width
+  }
+}
+
+// Where each Tab of a line ends, counted the way a browser counts tab stops: from the line's start
+// edge, moved over by however the line is lined up but not by things the text flows around.
+function tabStops(runs: TextRun[], x: number, width: number, direction: Direction, room: { x: number; width: number }, boxWidth: number): number[] {
+  const stops: { start: number; stop: number }[] = []
+  let left = x
+  for (const run of runs) {
+    if (run.tab) {
+      // Left to right: from the left edge to the Tab's right end. Right to left: from the right
+      // edge to its left end.
+      const stop = direction === 'ltr' ? room.x + (left + run.width - x) : boxWidth - (room.x + room.width) + (width - (left - x))
+      stops.push({ start: run.start, stop })
+    }
+    left += run.width
+  }
+  return stops.sort((a, b) => a.start - b.start).map((s) => s.stop)
 }
 
 // The smallest and largest big first letter, in lines.
@@ -602,14 +763,15 @@ export function indexAt(text: string, layout: TextLayout, x: number, y: number, 
   let bestDistance = Infinity
   let left = line.x
   // Justified lines are stretched; the cursor positions stretch with them.
-  const natural = line.runs.reduce((sum, run) => sum + run.width, 0)
+  const natural = line.hyphen ? line.width : line.runs.reduce((sum, run) => sum + run.width, 0)
   const scale = natural ? line.width / natural : 1
   for (const run of line.runs) {
     const runWidth = run.width * scale
     let index = run.start
     for (const step of [0, ...graphemes(text.slice(run.start, run.end)).map((g) => g.length)]) {
       index += step
-      const before = rangeWidth(run.start, index, run.rtl ? 'rtl' : 'ltr') * scale
+      // A Tab is as wide as its gap.
+      const before = (run.tab ? (index > run.start ? run.width : 0) : rangeWidth(run.start, index, run.rtl ? 'rtl' : 'ltr')) * scale
       const at = run.rtl ? left + runWidth - before : left + before
       const distance = Math.abs(at - x)
       if (distance < bestDistance) {

@@ -8,7 +8,7 @@ import { patternPath } from './pattern.ts'
 import { tableParts, tableTexts } from './table.ts'
 import type { EditorDocument, Layer, PixelLayer, ShapeLayer, TextLayer } from './types.ts'
 import { cssFont, familyName, fontFormat, fontInfo, fontStack, fontStackIds } from '../text/fonts.ts'
-import { raiseShift, styledPieces } from '../text/spans.ts'
+import { raiseShift, styleAt, styledPieces } from '../text/spans.ts'
 import { decorationLines, dropCapStyle, lineShift, textCurve, textLayout } from '../text/textLayer.ts'
 import type { CurvedText } from '../text/textCurve.ts'
 
@@ -257,11 +257,33 @@ function textSvg(layer: TextLayer, ids: Ids, defs: string[]): string {
     measure.wordSpacing = `${line.wordSpacing}px`
     let x = line.x
     for (const run of line.runs) {
+      // A Tab shows only what fills its gap.
+      if (run.tab) {
+        const tab = run.tab
+        if (tab.leader === 'line' && tab.to > tab.from) {
+          const thickness = Math.max(1, style.size * 0.05)
+          pieces.push(`<rect x="${n(x + tab.from)}" y="${n(line.baseline - thickness)}" width="${n(tab.to - tab.from)}" height="${n(thickness)}" fill="${fill}"/>`)
+        } else if (tab.dots) {
+          const attributes = [
+            `x="${n(x + tab.from)}"`,
+            `y="${n(line.baseline)}"`,
+            `fill="${fill}"`,
+            `font-family="${escape(fontStack(style.font))}"`,
+            `font-size="${n(style.size)}"`,
+            `font-weight="${style.weight}"`,
+            style.letterSpacing ? `letter-spacing="${n(style.letterSpacing * style.size)}"` : '',
+          ]
+          pieces.push(`<text ${attributes.filter(Boolean).join(' ')}>${tab.dots}</text>`)
+        }
+        x += run.width
+        continue
+      }
       measure.direction = run.rtl ? 'rtl' : 'ltr'
       const looks = styledPieces(layer.spans, style, run.start, run.end)
       for (const look of run.rtl ? looks.reverse() : looks) {
         const piece = layer.text.slice(look.start, look.end)
         measure.font = cssFont(look.style)
+        measure.letterSpacing = `${look.style.letterSpacing * style.size}px`
         const width = measure.measureText(piece).width
         if (piece.trim()) {
           const color = look.style.color !== style.color ? look.style.color : fill
@@ -276,8 +298,9 @@ function textSvg(layer: TextLayer, ids: Ids, defs: string[]): string {
             `font-size="${n(look.style.size)}"`,
             `font-weight="${look.style.weight}"`,
             look.style.italic ? 'font-style="italic"' : '',
+            look.style.smallCaps ? 'font-variant="small-caps"' : '',
             run.rtl ? 'direction="rtl" unicode-bidi="embed"' : '',
-            style.letterSpacing ? `letter-spacing="${n(style.letterSpacing * style.size)}"` : '',
+            look.style.letterSpacing ? `letter-spacing="${n(look.style.letterSpacing * style.size)}"` : '',
             line.wordSpacing ? `word-spacing="${n(line.wordSpacing)}"` : '',
           ]
           pieces.push(`<text ${attributes.filter(Boolean).join(' ')} xml:space="preserve">${escape(piece)}</text>`)
@@ -292,6 +315,20 @@ function textSvg(layer: TextLayer, ids: Ids, defs: string[]): string {
         }
         x += width
       }
+    }
+    // A word broken at the line's end gets its hyphen.
+    if (line.hyphen) {
+      const look = styleAt(layer.spans, style, line.end - 1)
+      const attributes = [
+        `x="${n(x)}"`,
+        `y="${n(line.baseline + raiseShift(look, style.size))}"`,
+        `fill="${look.color !== style.color ? look.color : fill}"`,
+        `font-family="${escape(fontStack(look.font))}"`,
+        `font-size="${n(look.size)}"`,
+        `font-weight="${look.weight}"`,
+        look.italic ? 'font-style="italic"' : '',
+      ]
+      pieces.push(`<text ${attributes.filter(Boolean).join(' ')}>-</text>`)
     }
   }
   const flip = box.width < 0 || box.height < 0 ? ` scale(${box.width < 0 ? -1 : 1} ${box.height < 0 ? -1 : 1})` : ''
