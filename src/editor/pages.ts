@@ -135,3 +135,37 @@ export function pageOfLayer(doc: EditorDocument, layerId: string): number {
 export function pageDocuments(doc: EditorDocument): EditorDocument[] {
   return allPages(doc).map((page) => pageDocument(doc, page))
 }
+
+// Facing pages (pro: Spreads): the first page stands alone, like a book's cover, then the pages go
+// in pairs, 2 with 3, 4 with 5. In a book that reads left to right the even page is on the left;
+// in Hebrew and Yiddish, which read right to left, it's on the right.
+export function facingPage(doc: EditorDocument, rtl = readsRightToLeft(doc)): { index: number; side: 'left' | 'right' } | null {
+  if (!doc.spreads) return null
+  const count = pageCount(doc)
+  const index = pageIndex(doc)
+  const number = index + 1
+  if (number === 1) return null
+  const partner = number % 2 === 0 ? index + 1 : index - 1
+  if (partner < 1 || partner >= count) return null
+  // The partner of an even page comes after it, which is to the right when reading left to right.
+  const after = partner > index
+  return { index: partner, side: after !== rtl ? 'right' : 'left' }
+}
+
+const RTL_LETTER = /[֐-׿יִ-ﭏ]/g
+const LATIN_LETTER = /[A-Za-zÀ-ɏ]/g
+
+// Whether the design's words are mostly Hebrew or Yiddish, so its pages turn the other way.
+export function readsRightToLeft(doc: EditorDocument): boolean {
+  let rtl = 0
+  let ltr = 0
+  for (const page of allPages(doc)) {
+    for (const layer of page.layers) {
+      const text = layer.kind === 'text' ? layer.text : layer.kind === 'table' ? layer.cells.flat().join(' ') : ''
+      if (!text) continue
+      rtl += text.match(RTL_LETTER)?.length ?? 0
+      ltr += text.match(LATIN_LETTER)?.length ?? 0
+    }
+  }
+  return rtl > ltr
+}

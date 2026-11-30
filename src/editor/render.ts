@@ -6,8 +6,10 @@ import { drawHidden, drawLayerContent, layerBounds, layerPixels } from './object
 import { layerVersion } from './pixelVersion.ts'
 import { drawingScreen, sharpVersion } from './sharp.ts'
 import { applyAffine, type Affine } from './transform.ts'
-import type { EditorDocument, Layer, Viewport } from './types.ts'
+import type { DesignPage, EditorDocument, Layer, Viewport } from './types.ts'
 import { paintPage } from './gradient.ts'
+import { drawLayer } from './compose.ts'
+import { fontsVersion } from '../text/fonts.ts'
 import { wrapLayers } from '../text/wrapAround.ts'
 import type { ChangedAreas } from './changedAreas.ts'
 
@@ -306,12 +308,48 @@ function shownLayers(layers: Layer[], override: LayerOverride | null | undefined
   return changed.some((l) => l.textWrap) ? wrapLayers(changed) : changed
 }
 
+// The page facing the open one in a book (pro: Spreads), drawn beside it: a picture of it, made
+// again only when that page or the zoom changes.
+export interface FacingPage {
+  page: DesignPage
+  side: 'left' | 'right'
+}
+
+let facingPicture: { page: DesignPage; scale: number; fonts: number; canvas: HTMLCanvasElement } | null = null
+
+function pictureOfFacing(doc: EditorDocument, page: DesignPage, width: number, height: number): HTMLCanvasElement {
+  const scale = width / page.width
+  if (facingPicture && facingPicture.page === page && facingPicture.fonts === fontsVersion() && Math.abs(facingPicture.scale - scale) < 1e-9) return facingPicture.canvas
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')!
+  ctx.imageSmoothingQuality = 'high'
+  ctx.setTransform(scale, 0, 0, height / page.height, 0, 0)
+  paintPage(ctx, page, page.width, page.height, undefined, '#ffffff')
+  for (const layer of page.layers) {
+    if (!layer.visible || layer.opacity <= 0) continue
+    ctx.globalAlpha = layer.opacity
+    drawLayer(ctx, doc, layer)
+  }
+  facingPicture = { page, scale, fonts: fontsVersion(), canvas }
+  return canvas
+}
+
+// Where the facing page sits on screen, in CSS pixels.
+export function facingRect(doc: EditorDocument, viewport: Viewport, facing: FacingPage): Rect {
+  const width = facing.page.width * viewport.zoom
+  const x = facing.side === 'left' ? viewport.panX - width : viewport.panX + doc.width * viewport.zoom
+  return { x, y: viewport.panY, width, height: facing.page.height * viewport.zoom }
+}
+
 export function renderScene(
   ctx: CanvasRenderingContext2D,
   surface: Surface,
   doc: EditorDocument,
   viewport: Viewport,
   override?: LayerOverride | null,
+  facing?: FacingPage | null,
 ): void {
   const { dpr } = surface
   ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -330,6 +368,19 @@ export function renderScene(
     dots.setTransform(new DOMMatrix([1, 0, 0, 1, left, top]))
     ctx.fillStyle = dots
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  }
+
+  if (facing) {
+    const rect = facingRect(doc, viewport, facing)
+    const fx = Math.round(rect.x * dpr)
+    const fy = Math.round(rect.y * dpr)
+    const fw = Math.max(1, Math.round((rect.x + rect.width) * dpr) - fx)
+    const fh = Math.max(1, Math.round((rect.y + rect.height) * dpr) - fy)
+    // Only when it's somewhere on screen.
+    if (fx < ctx.canvas.width && fx + fw > 0 && fy < ctx.canvas.height && fy + fh > 0 && fw * fh < 64e6) {
+      drawPageShadow(ctx, fx, fy, fw, fh, dpr)
+      ctx.drawImage(pictureOfFacing(doc, facing.page, fw, fh), fx, fy, fw, fh)
+    }
   }
 
   drawPageShadow(ctx, left, top, width, height, dpr)
