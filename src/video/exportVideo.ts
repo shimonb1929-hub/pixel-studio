@@ -1,7 +1,9 @@
 import { createCanvas, getContext2d } from '../editor/document.ts'
 import type { EditorDocument } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
-import { drawVideoFrame, videoSize } from './frame.ts'
+import { captionLinesOf, drawVideoFrame, videoSize } from './frame.ts'
+import { videoSound } from './audio.ts'
+import { loadCaptionFonts } from './captions.ts'
 import { DEFAULT_FRAME_RATE, timeline, videoLength } from './motion.ts'
 
 // Making the video file, all inside the browser: each frame is drawn and handed to the browser's
@@ -58,7 +60,22 @@ export async function exportVideo(doc: EditorDocument, options: VideoExportOptio
   const output = new mb.Output({ format: mp4 ? new mb.Mp4OutputFormat({ fastStart: 'in-memory' }) : new mb.WebMOutputFormat(), target })
   const source = new mb.CanvasSource(canvas, { codec, quality: mb.QUALITY_HIGH, keyFrameInterval: 2 })
   output.addVideoTrack(source, { frameRate })
+  // The sound: AAC in MP4 where the browser can make it, else Opus (which newer players all play).
+  const mix = await videoSound(doc)
+  let audio: InstanceType<typeof mb.AudioBufferSource> | null = null
+  if (mix) {
+    const audioCodec = await mb.getFirstEncodableAudioCodec(mp4 ? ['aac', 'opus'] : ['opus', 'vorbis'], { numberOfChannels: 2, sampleRate: mix.sampleRate })
+    if (audioCodec) {
+      audio = new mb.AudioBufferSource({ codec: audioCodec, quality: mb.QUALITY_HIGH })
+      output.addAudioTrack(audio)
+    }
+  }
+  if (doc.video?.captions) await loadCaptionFonts(doc.video.captions, captionLinesOf(doc))
   await output.start()
+  if (audio && mix) {
+    await audio.add(mix)
+    audio.close()
+  }
   const scenes = timeline(doc)
   try {
     for (let i = 0; i < frames; i++) {

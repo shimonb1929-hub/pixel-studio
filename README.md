@@ -44,6 +44,10 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   with fades, slides, circles, doors, clocks and more. A small screen plays every choice while it is
   pointed at, a timeline shows when each thing shows (drag its bar), Play shows it big, and Download
   video makes an MP4 right in the browser (no watermark, no limit, nothing sent anywhere).
+  Music and voices go under the video (pick a file or record one, with soft starts and ends, and
+  music that gets quieter by itself while a voice speaks). Find the words listens to a voice right
+  on the computer (Hebrew, Yiddish and English) and shows its words on the video in time with it,
+  in five looks, and Download the words makes a subtitles file (.srt).
 - **Everything is an object.** Pictures, photos and shapes are all things you click to pick, drag
   to move, pull a corner to resize and turn with the round handle, all with one tool (Arrange).
   Pictures keep their original pixels, so making something tiny and then big again never blurs

@@ -1,10 +1,11 @@
-import { Copy, Play, Plus } from 'lucide-react'
+import { Copy, Mic, Music, Play, Plus } from 'lucide-react'
 import { useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import type { EditorDocument, Layer } from '../../editor/types.ts'
 import { pageIndex } from '../../editor/pages.ts'
 import { t } from '../../i18n/i18n.ts'
 import { clamp, formatTime, motionOf, shownSpan, timeline, videoLength } from '../../video/motion.ts'
-import type { LayerMotion } from '../../video/types.ts'
+import { playedLength } from '../../video/audio.ts'
+import type { LayerMotion, Sound } from '../../video/types.ts'
 import { changeName, moveName, seconds } from '../../video/words.ts'
 import { PageThumb } from '../PagesBar.tsx'
 import { Tooltip } from '../Tooltip.tsx'
@@ -19,19 +20,48 @@ interface VideoTimelineProps {
   onPick: (layerId: string) => void
   onMotion: (layerId: string, change: Partial<LayerMotion>, label: string, mergeKey: string) => void
   onPlay: (from: number) => void
+  onSound: (id: string, change: Partial<Sound>, label: string, mergeKey: string) => void
 }
 
 const SNAP = 0.1
+// Each drag is one change to undo.
+let drags = 0
 
 // The bottom of the video studio: the scenes in a row, each as wide as it is long, and under them a
 // bar for each thing in the scene that shows when it comes and goes (pro: Timeline). Drag a bar to
 // move it in time, or its ends to make it show sooner or longer.
-export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onCopyScene, onPick, onMotion, onPlay }: VideoTimelineProps) {
+export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onCopyScene, onPick, onMotion, onPlay, onSound }: VideoTimelineProps) {
   const scenes = timeline(doc)
   const current = pageIndex(doc)
   const scene = scenes[current]
   const total = videoLength(doc)
   const trackRef = useRef<HTMLDivElement>(null)
+  const soundTrackRef = useRef<HTMLDivElement>(null)
+  const sounds = doc.video?.sounds ?? []
+  // Sounds go across the whole video, and a little past it when they go on after it.
+  const soundSpan = Math.max(1, total, ...sounds.map((s) => s.start + playedLength(s)))
+
+  function dragSound(event: ReactPointerEvent, sound: Sound) {
+    event.preventDefault()
+    const track = soundTrackRef.current
+    if (!track) return
+    const width = track.getBoundingClientRect().width
+    const startX = event.clientX
+    const rtl = getComputedStyle(track).direction === 'rtl'
+    const key = `timeline-sound-${sound.id}-${++drags}`
+    const move = (e: PointerEvent) => {
+      const dx = ((e.clientX - startX) / width) * soundSpan * (rtl ? -1 : 1)
+      onSound(sound.id, { start: Math.max(0, Math.round((sound.start + dx) / SNAP) * SNAP) }, t('Starts at'), key)
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
   // Things on top come first, as in the Layers panel.
   const layers = [...doc.layers].reverse().filter((l) => l.visible)
 
@@ -47,7 +77,7 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onCopyScene, 
     const span = shownSpan(motion, length)
     const startX = event.clientX
     const rtl = getComputedStyle(track).direction === 'rtl'
-    const key = `timeline-${layer.id}-${part}-${Date.now()}`
+    const key = `timeline-${layer.id}-${part}-${++drags}`
     const move = (e: PointerEvent) => {
       const dx = ((e.clientX - startX) / width) * length * (rtl ? -1 : 1)
       const snap = (v: number) => Math.round(v / SNAP) * SNAP
@@ -149,6 +179,51 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onCopyScene, 
                       {exit > 0 && <span className="h-full bg-accent" style={{ width: `${exit}%` }} />}
                       <span onPointerDown={(e) => drag(e, layer, 'start')} className="absolute inset-y-0 start-0 w-2 cursor-ew-resize bg-white/30" />
                       <span onPointerDown={(e) => drag(e, layer, 'end')} className="absolute inset-y-0 end-0 w-2 cursor-ew-resize bg-white/30" />
+                    </div>
+                  </Tooltip>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {sounds.length > 0 && (
+        <div aria-label={t('Sounds')} role="group" className="mt-1 border-t border-line pt-1">
+          {sounds.map((sound, i) => {
+            const Icon = sound.kind === 'music' ? Music : Mic
+            const played = playedLength(sound)
+            return (
+              <div key={sound.id} className="flex h-7 items-center gap-2">
+                <span className="flex w-28 shrink-0 items-center gap-1 truncate text-[11px] text-ink-2">
+                  <Icon size={12} className="shrink-0" aria-hidden />
+                  <span className="truncate">{sound.name}</span>
+                </span>
+                <div ref={i === 0 ? soundTrackRef : undefined} className="relative h-5 min-w-0 flex-1 rounded-md bg-subtle">
+                  {total < soundSpan && <span aria-hidden className="absolute inset-y-0 border-e border-dashed border-ink-3" style={{ insetInlineStart: 0, width: `${(total / soundSpan) * 100}%` }} />}
+                  <Tooltip side="top" title={sound.name} description={`${formatTime(sound.start)} – ${formatTime(sound.start + played)}. ${t('Drag to change when it starts.')}`} className="absolute inset-0">
+                    <div
+                      role="slider"
+                      tabIndex={0}
+                      aria-label={t('When “{name}” plays', { name: sound.name })}
+                      aria-valuemin={0}
+                      aria-valuemax={Math.round(soundSpan * 10) / 10}
+                      aria-valuenow={sound.start}
+                      aria-valuetext={formatTime(sound.start)}
+                      onPointerDown={(e) => dragSound(e, sound)}
+                      onKeyDown={(e) => {
+                        const step = e.shiftKey ? 1 : SNAP
+                        const rtl = getComputedStyle(e.currentTarget).direction === 'rtl'
+                        const sign = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0
+                        if (!sign) return
+                        e.preventDefault()
+                        const dir = e.key === 'ArrowRight' || e.key === 'ArrowLeft' ? (rtl ? -sign : sign) : sign
+                        onSound(sound.id, { start: Math.max(0, Math.round((sound.start + dir * step) * 10) / 10) }, t('Starts at'), `timeline-sound-${sound.id}-keys`)
+                      }}
+                      className={`absolute inset-y-0 cursor-grab rounded-md ${sound.kind === 'music' ? 'bg-emerald-500/50' : 'bg-sky-500/60'}`}
+                      style={{ insetInlineStart: `${(sound.start / soundSpan) * 100}%`, width: `${Math.max(1, (played / soundSpan) * 100)}%` }}
+                    >
+                      {sound.words?.length ? <span className="absolute inset-x-1 top-1/2 h-px -translate-y-1/2 bg-white/60" /> : null}
                     </div>
                   </Tooltip>
                 </div>

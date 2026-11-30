@@ -81,8 +81,58 @@ export interface Scene {
   change?: SceneChange | null
 }
 
+// One word heard in a voice, with when it is said, in seconds from the start of the sound file.
+export interface SpokenWord {
+  text: string
+  start: number
+  end: number
+}
+
+// Music or a voice, playing along with the video (pro: Audio track).
+export interface Sound {
+  id: string
+  name: string
+  kind: 'music' | 'voice'
+  // The sound file as it was picked or recorded.
+  data: Blob
+  // How long the whole file is, in seconds.
+  duration: number
+  // When it starts in the video, in seconds.
+  start: number
+  // Where in the file it starts playing, and how many seconds of it play (null: to its end).
+  from: number
+  length: number | null
+  // 0 silent to 1 as it is (up to 2 louder).
+  volume: number
+  // Seconds it takes to come up at the start and go down at the end.
+  fadeIn: number
+  fadeOut: number
+  // Music: gets quieter by itself while a voice speaks (pro: Ducking).
+  quieter?: boolean
+  // Voices: the words heard in it, once Words from speech has listened to it.
+  words?: SpokenWord[]
+}
+
+export type CaptionLook = 'clean' | 'box' | 'lights' | 'pop' | 'karaoke'
+export type CaptionPlace = 'bottom' | 'middle' | 'top'
+
+// How the words heard in voices show on the video (pro: Captions, Subtitles).
+export interface CaptionSettings {
+  look: CaptionLook
+  place: CaptionPlace
+  // Height of the letters as a share of the video's height.
+  size: number
+  color: string
+  // The color of the word being said, for looks that light it up.
+  highlight: string
+  font: string
+}
+
 export interface VideoSettings {
   // Each scene's settings, by the id of its page. A page with none gets the usual length.
   scenes: Record<string, Scene>
   frameRate?: number
+  sounds?: Sound[]
+  // Missing or null: words heard in voices don't show.
+  captions?: CaptionSettings | null
 }

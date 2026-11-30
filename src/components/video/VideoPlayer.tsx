@@ -5,6 +5,7 @@ import { downloadBlob } from '../../editor/io.ts'
 import type { EditorDocument } from '../../editor/types.ts'
 import { t } from '../../i18n/i18n.ts'
 import { exportVideo, VIDEO_SIZES, VideoExportError } from '../../video/exportVideo.ts'
+import { playSound, videoSound } from '../../video/audio.ts'
 import { drawVideoFrame, videoSize } from '../../video/frame.ts'
 import { DEFAULT_FRAME_RATE, formatTime, timeline, videoLength } from '../../video/motion.ts'
 import { Tooltip } from '../Tooltip.tsx'
@@ -91,12 +92,26 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
     let start = performance.now() - timeRef.current * 1000
     if (timeRef.current >= length - 0.01) start = performance.now()
     let frame = 0
+    // The sound plays along, from wherever the picture is when it's ready.
+    let mix: AudioBuffer | null = null
+    let sound: ReturnType<typeof playSound> | null = null
+    let stopped = false
+    const startSound = () => {
+      sound?.stop()
+      sound = mix ? playSound(mix, Math.max(0, (performance.now() - start) / 1000)) : null
+    }
+    void videoSound(doc).then((m) => {
+      if (stopped || !m) return
+      mix = m
+      startSound()
+    }).catch(() => {})
     const tick = (now: number) => {
       let at = (now - start) / 1000
       if (at >= length) {
         if (loop) {
           start = now
           at = 0
+          startSound()
         } else {
           drawVideoFrame(ctx, doc, length, scenes)
           setTime(length)
@@ -109,7 +124,11 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      stopped = true
+      sound?.stop()
+      cancelAnimationFrame(frame)
+    }
   }, [doc, playing, loop, length, box])
 
   useEffect(() => {

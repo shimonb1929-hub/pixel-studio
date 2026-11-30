@@ -19,6 +19,10 @@ export const PRO_NAMES: Record<string, string> = {
   Timeline: 'Timeline, Keyframes',
   'Slow zoom': 'Ken Burns effect',
   'Download video': 'Export video, Render',
+  'Sound and words': 'Audio tracks',
+  'Words from speech': 'Speech to text, Transcription, Auto captions',
+  'Record a voice': 'Voice-over',
+  'Words on the video': 'Captions, Subtitles',
   // Starting designs
   'Ready layouts': 'Templates',
   'Keep as my layout': 'Save as Template',

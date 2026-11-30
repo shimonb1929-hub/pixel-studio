@@ -26,6 +26,14 @@ export const GOALS: Goal[] = [
     keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'mp4', 'transition', 'slideshow', 'reel', 'motion', 'animaker'],
   },
   {
+    id: 'video-words',
+    goal: msg('Add a voice or music to a video, with its words on screen'),
+    how: msg('Press Video at the top. Under Sound and words, add music or a voice, or record one. Open the voice and press Find the words: the words show on the video in time with the voice.'),
+    action: 'video-studio',
+    pro: 'Audio track, Voice-over, Speech to text, Captions, Subtitles',
+    keywords: ['sound', 'music', 'audio', 'voice', 'record', 'narration', 'captions', 'subtitles', 'srt', 'transcribe', 'speech', 'words'],
+  },
+  {
     id: 'lighter',
     goal: msg('Make a photo lighter or darker'),
     how: msg('Click the photo, choose Adjust, and move the Brightness slider. Contrast makes darks darker and lights lighter.'),

@@ -1,5 +1,5 @@
-import { readMotion, readScene } from '../video/read.ts'
-import type { LayerMotion, Scene } from '../video/types.ts'
+import { MAX_SOUNDS, readCaptions, readMotion, readScene, readSound, type SavedSound } from '../video/read.ts'
+import type { CaptionSettings, LayerMotion, Scene, Sound } from '../video/types.ts'
 import { WARP_KINDS, type WarpKind } from './warp.ts'
 import { COLOR_RANGES, CURVE_CHANNELS, NO_ADJUSTMENTS, ONE_WAY_KEYS, SLIDER_KEYS, tidyAdjustments, type Adjustments, type CurvePoint } from './adjust.ts'
 import { drawLayer } from './compose.ts'
@@ -55,7 +55,7 @@ import { MAX_DESIGN_COLORS, MAX_TEXT_STYLES } from './designStyles.ts'
 // video: how each thing moves (motion) and how long each page lasts as a scene (scene).
 // Older files still open.
 
-export const PROJECT_VERSION = 21
+export const PROJECT_VERSION = 22
 
 const MAGIC = 'PXSTUDIO'
 const HEADER_BYTES = MAGIC.length + 4
@@ -189,6 +189,10 @@ export interface ProjectManifest {
   textStyles?: SavedTextStyle[]
   // Fonts of your own the text uses, whose files come after the pictures, in this order.
   fonts?: ProjectFont[]
+  // A video's music and voices, whose files come after the fonts, in this order, and how the words
+  // heard in voices show.
+  sounds?: SavedSound[]
+  captions?: CaptionSettings
 }
 
 export interface ProjectFont {
@@ -246,7 +250,7 @@ export async function isProjectFile(file: Blob): Promise<boolean> {
 }
 
 // Reads the description and finds each picture's PNG, without decoding any pixels yet.
-export async function unpackProject(file: Blob): Promise<{ manifest: ProjectManifest; images: Blob[]; fonts: OwnFont[] }> {
+export async function unpackProject(file: Blob): Promise<{ manifest: ProjectManifest; images: Blob[]; fonts: OwnFont[]; sounds: Sound[] }> {
   if (file.size < HEADER_BYTES || !(await hasMagic(file))) throw new ProjectError(t(DAMAGED))
   const length = new DataView(await file.slice(MAGIC.length, HEADER_BYTES).arrayBuffer()).getUint32(0, true)
   if (length > MAX_DESCRIPTION_BYTES || HEADER_BYTES + length > file.size) throw new ProjectError(t(DAMAGED))
@@ -268,8 +272,13 @@ export async function unpackProject(file: Blob): Promise<{ manifest: ProjectMani
     offset += bytes
     return { ...font, data }
   })
+  const sounds = (manifest.sounds ?? []).map(({ bytes, type, ...sound }): Sound => {
+    const data = file.slice(offset, offset + bytes, type)
+    offset += bytes
+    return { ...sound, data }
+  })
   if (offset > file.size) throw new ProjectError(t(DAMAGED))
-  return { manifest, images, fonts }
+  return { manifest, images, fonts, sounds }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -818,7 +827,14 @@ export function validateManifest(value: unknown): ProjectManifest {
     ...(value.colors === undefined ? {} : { colors: readColors(value.colors) }),
     ...(value.textStyles === undefined ? {} : { textStyles: readTextStyles(value.textStyles) }),
     ...(value.fonts === undefined ? {} : { fonts: readFonts(value.fonts) }),
+    ...(value.sounds === undefined ? {} : { sounds: readSounds(value.sounds) }),
+    ...(value.captions === undefined ? {} : { captions: readCaptions(value.captions) ?? damaged() }),
   }
+}
+
+function readSounds(value: unknown): SavedSound[] {
+  if (!Array.isArray(value) || value.length > MAX_SOUNDS) damaged()
+  return value.map((sound) => readSound(sound) ?? damaged())
 }
 
 function readColors(value: unknown): string[] {
@@ -962,6 +978,7 @@ export async function encodeProject(doc: EditorDocument): Promise<Blob> {
     const font = ownFontData(id)
     return font ? [font] : []
   })
+  const sounds = (doc.video?.sounds ?? []).filter((sound) => sound.data.size > 0)
   const manifest: ProjectManifest = {
     version: PROJECT_VERSION,
     name: doc.name,
@@ -977,8 +994,10 @@ export async function encodeProject(doc: EditorDocument): Promise<Blob> {
     ...(doc.colors?.length ? { colors: doc.colors } : {}),
     ...(doc.textStyles?.length ? { textStyles: doc.textStyles } : {}),
     ...(fonts.length ? { fonts: fonts.map(({ data, ...font }) => ({ ...font, bytes: data.size })) } : {}),
+    ...(sounds.length ? { sounds: sounds.map(({ data, ...sound }) => ({ ...sound, bytes: data.size, type: data.type })) } : {}),
+    ...(doc.video?.captions ? { captions: doc.video.captions } : {}),
   }
-  return packProject(manifest, [...pictures.flat(2), ...fonts.map((font) => font.data)])
+  return packProject(manifest, [...pictures.flat(2), ...fonts.map((font) => font.data), ...sounds.map((sound) => sound.data)])
 }
 
 async function decodePicture(png: Blob, width: number, height: number): Promise<HTMLCanvasElement> {
@@ -1056,7 +1075,7 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
 // Turns a project back into a design. `id` keeps a design kept in the browser under its own
 // name; files opened from the computer get a new one, so they never replace a kept design.
 export async function decodeProject(file: Blob, id = createDesignId()): Promise<EditorDocument> {
-  const { manifest, images, fonts } = await unpackProject(file)
+  const { manifest, images, fonts, sounds } = await unpackProject(file)
   await addFontsFromDesign(fonts)
   let next = 0
   // Groups get new ids, like layers do, and only whole groups are kept.
@@ -1104,7 +1123,9 @@ export async function decodeProject(file: Blob, id = createDesignId()): Promise<
     ...(manifest.spreads ? { spreads: true } : {}),
     ...(manifest.colors ? { colors: manifest.colors } : {}),
     ...(manifest.textStyles ? { textStyles: manifest.textStyles } : {}),
-    ...(Object.keys(scenes).length ? { video: { scenes } } : {}),
+    ...(Object.keys(scenes).length || sounds.length || manifest.captions
+      ? { video: { scenes, ...(sounds.length ? { sounds } : {}), ...(manifest.captions ? { captions: manifest.captions } : {}) } }
+      : {}),
   }
 }
 

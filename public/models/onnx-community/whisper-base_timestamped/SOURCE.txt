@@ -1,0 +1,2 @@
+Whisper base (onnx-community/whisper-base_timestamped), MIT License.
+Downloaded by scripts/models/fetch-speech.mjs from https://huggingface.co/onnx-community/whisper-base_timestamped at revision 608c49e61301901684bc36cac8f74b95ff6b5a8e.

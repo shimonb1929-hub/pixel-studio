@@ -89,3 +89,53 @@ test('moves and scene lengths are kept when the design is opened again', async (
   await page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: Kept/ }).click()
   await expect(comesIn(page).getByRole('button', { name: 'Rise', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
+
+const sounds = (page: Page) => page.getByRole('region', { name: 'Sound and words' })
+
+test('a voice: words from speech on our own computer, words on the video, .srt, and sound in the MP4', async ({ page, context }) => {
+  test.setTimeout(240_000)
+  const outside = await blockOutsideSites(context)
+  await newDesign(page, 320, 180)
+  await page.getByRole('button', { name: 'Video', exact: true }).click()
+
+  const chooser = page.waitForEvent('filechooser')
+  await sounds(page).getByRole('button', { name: 'Voice', exact: true }).click()
+  await (await chooser).setFiles({ name: 'hello-voice.wav', mimeType: 'audio/wav', buffer: await readFile('e2e/files/hello-voice.wav') })
+  await expect(sounds(page).getByRole('list', { name: 'Sounds' })).toContainText('hello-voice')
+  await expect(timelineBar(page).getByRole('slider', { name: /When “hello-voice” plays/ })).toBeVisible()
+
+  // The words are found right here, with the listener from our own site.
+  await sounds(page).getByRole('combobox', { name: 'Language spoken' }).selectOption('english')
+  await sounds(page).getByRole('button', { name: 'Find the words' }).click()
+  await expect(sounds(page).getByRole('textbox', { name: 'Word 1', exact: true })).toHaveValue(/hello/i, { timeout: 180_000 })
+  await expect(sounds(page).getByRole('checkbox', { name: 'Show the words' })).toBeChecked()
+
+  // Fixing a word changes it everywhere.
+  await sounds(page).getByRole('textbox', { name: 'Word 1', exact: true }).fill('Shalom')
+  await sounds(page).getByRole('textbox', { name: 'Word 1', exact: true }).press('Enter')
+  await expect(sounds(page).getByRole('textbox', { name: 'Word 1', exact: true })).toHaveValue('Shalom')
+
+  const srt = page.waitForEvent('download')
+  await sounds(page).getByRole('button', { name: 'Download the words' }).click()
+  const srtText = (await readFile(await (await srt).path())).toString()
+  expect(srtText).toMatch(/^1\n00:00:00,\d{3} --> 00:00:0\d,\d{3}\nShalom/)
+
+  await panel(page).getByRole('button', { name: 'Download video' }).click()
+  const player = page.getByRole('dialog', { name: 'Play the video' })
+  const download = page.waitForEvent('download', { timeout: 60_000 })
+  await player.getByRole('button', { name: 'Make the video' }).click()
+  const file = await download
+  const bytes = await readFile(await file.path())
+  // The sound is in the file: AAC in an MP4, or Opus.
+  expect(bytes.includes('mp4a') || bytes.includes('Opus') || bytes.includes('A_OPUS')).toBe(true)
+  expect(outside).toEqual([])
+  await player.getByRole('button', { name: 'Close' }).click()
+
+  // The voice and its words are kept with the design.
+  await expect(page.locator('header').getByText(/^(Saving…|Saved|Not saved)$/)).toHaveText('Saved')
+  await page.reload()
+  await page.getByRole('button', { name: 'Open My design 1' }).click()
+  await expect(sounds(page).getByRole('list', { name: 'Sounds' })).toContainText('hello-voice')
+  await sounds(page).getByRole('button', { name: /hello-voice/ }).click()
+  await expect(sounds(page).getByRole('textbox', { name: 'Word 1', exact: true })).toHaveValue('Shalom')
+})

@@ -5,6 +5,8 @@ import { layerBounds } from '../editor/objects.ts'
 import type { DesignPage, EditorDocument, Layer, TextLayer, TextSpan } from '../editor/types.ts'
 import { changeInto, clamp, lookAt, sceneAt, timeline, type Look, type TimedScene } from './motion.ts'
 import { drawChange } from './changes.ts'
+import { allCaptionLines, drawCaptions, type CaptionLine } from './captions.ts'
+import type { Sound } from './types.ts'
 
 // Drawing one moment of a video: the scene playing then, each thing as it looks at that moment, and
 // the scene change while one scene turns into the next.
@@ -181,6 +183,16 @@ function spareCanvas(key: 'a' | 'b', width: number, height: number): HTMLCanvasE
   return c
 }
 
+// Caption lines are worked out once for each set of sounds.
+const linesKept = new WeakMap<Sound[], CaptionLine[]>()
+export function captionLinesOf(doc: EditorDocument): CaptionLine[] {
+  const sounds = doc.video?.sounds
+  if (!sounds) return []
+  let lines = linesKept.get(sounds)
+  if (!lines) linesKept.set(sounds, (lines = allCaptionLines(sounds)))
+  return lines
+}
+
 // Draws the video at `time` seconds onto the whole of `ctx`'s canvas.
 export function drawVideoFrame(ctx: CanvasRenderingContext2D, doc: EditorDocument, time: number, scenes = timeline(doc)) {
   const width = ctx.canvas.width
@@ -204,5 +216,7 @@ export function drawVideoFrame(ctx: CanvasRenderingContext2D, doc: EditorDocumen
   } else {
     drawSceneFitted(ctx, doc, at.scene, at.local, width, height)
   }
+  const captions = doc.video?.captions
+  if (captions) drawCaptions(ctx, captions, captionLinesOf(doc), time, width, height)
   ctx.restore()
 }

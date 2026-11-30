@@ -55,9 +55,11 @@ import { changeCaseOf, hasCase, type LetterCase } from './text/letterCase.ts'
 import { hasGuides, withGuides } from './editor/guides.ts'
 import { QuickBar } from './components/QuickBar.tsx'
 import { VideoPanel } from './components/video/VideoPanel.tsx'
+import { SoundPanel } from './components/video/SoundPanel.tsx'
+import { withSound } from './video/sounds.ts'
 import { VideoTimeline } from './components/video/VideoTimeline.tsx'
 import { VideoPlayer } from './components/video/VideoPlayer.tsx'
-import { timeline as videoTimeline, withMotion, withScene } from './video/motion.ts'
+import { timeline as videoTimeline, videoLength, withMotion, withScene } from './video/motion.ts'
 import { setPointerSpot } from './hooks/usePointerSpot.ts'
 import { useRememberedChoice } from './hooks/useRememberedChoice.ts'
 import { DesignInfo, SelectionBar, StartHere, ToolHint, ZoomControls } from './components/WorkspaceOverlays.tsx'
@@ -4115,6 +4117,9 @@ export default function App() {
       onDownload={() => setPlayer({ from: 0, download: true })}
     />
   )
+  const soundPanel = doc && videoScene && (
+    <SoundPanel doc={doc} length={videoLength(doc)} at={videoScene.start} onChange={(label, fn, mergeKey) => editor.change(label, fn, mergeKey ? { mergeKey } : undefined)} />
+  )
   const [settingsName, settingsIcon]: [string, LucideIcon] =
     videoMode && doc ? [t('Video'), Clapperboard]
     : adjustOn ? [t('Adjust'), SlidersHorizontal]
@@ -4550,7 +4555,12 @@ export default function App() {
             settingsName={settingsName}
             settingsIcon={settingsIcon}
             panels={{
-              settings: videoMode && videoScene ? videoPanel : (
+              settings: videoMode && videoScene ? (
+                <>
+                  {videoPanel}
+                  {soundPanel}
+                </>
+              ) : (
                 <>
                 {tableTarget && !adjustOn && (
                   <TablePanel
@@ -4768,6 +4778,7 @@ export default function App() {
             onPick={(id) => editor.select(id)}
             onMotion={(id, change, label, mergeKey) => editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id ? withMotion(l, change) : l)) }), { mergeKey })}
             onPlay={(from) => setPlayer({ from })}
+            onSound={(id, change, label, mergeKey) => editor.change(label, (d) => withSound(d, id, change), { mergeKey })}
           />
         </div>
       )}
