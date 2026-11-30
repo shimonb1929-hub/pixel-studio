@@ -4,6 +4,7 @@ import { createCanvas, getContext2d } from './document.ts'
 import { paintPage } from './gradient.ts'
 import { curveMatrix, placeText, textCurve } from '../text/textLayer.ts'
 import { tableTexts } from './table.ts'
+import { linkAreas } from './links.ts'
 import { buildPdf, type PdfPage, type PdfTextLine } from './pdf.ts'
 import { pageDocuments } from './pages.ts'
 import { pageDrawing } from './pdfDrawing.ts'
@@ -71,6 +72,20 @@ function pageText(doc: EditorDocument, layout: PdfLayout): PdfTextLine[] {
   return lines
 }
 
+// Where each link is on the paper. Parts outside what is printed are left out.
+function pageLinks(doc: EditorDocument, layout: PdfLayout): PdfPage['links'] {
+  const { area, imageBox } = layout
+  const k = imageBox.width / area.width
+  return linkAreas(doc).flatMap((a) => {
+    const left = Math.max(a.x, area.x)
+    const top = Math.max(a.y, area.y)
+    const right = Math.min(a.x + a.width, area.x + area.width)
+    const bottom = Math.min(a.y + a.height, area.y + area.height)
+    if (right <= left || bottom <= top) return []
+    return [{ box: { x: imageBox.x + (left - area.x) * k, y: imageBox.y + (top - area.y) * k, width: (right - left) * k, height: (bottom - top) * k }, url: a.url }]
+  })
+}
+
 // Every page of the design, one after another. Pages of another size get paper of their own size,
 // at the same inches per pixel as the open page.
 export async function exportPdf(doc: EditorDocument, settings: PdfSettings): Promise<Blob> {
@@ -93,6 +108,7 @@ export async function exportPdf(doc: EditorDocument, settings: PdfSettings): Pro
       bleedBox: print ? layout.bleedBox : undefined,
       marks: layout.marks,
       text: pageText(page, layout),
+      links: pageLinks(page, layout),
     })
   }
   return new Blob([buildPdf(pages, doc.name)], { type: 'application/pdf' })

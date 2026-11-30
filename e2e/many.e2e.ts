@@ -245,6 +245,13 @@ test('a link on a shape', async ({ page }) => {
   await expect(page.getByText('Linked. It opens when clicked in the downloaded PDF.')).toBeVisible()
   const svg = await download(page, 'Sharp at any size', false)
   expect(svg.bytes.toString('utf8')).toContain('<a href="https://example.com/shop" target="_blank">')
+  // In a PDF, both for screens and for print, the square is a place to click.
+  for (const purpose of ['Screen', 'Printing']) {
+    const pdf = (await download(page, 'PDF', false, (d) => d.getByRole('radio', { name: purpose }).click())).bytes.toString('latin1')
+    expect(pdf).toContain('/Subtype /Link')
+    expect(pdf).toContain('/URI (https://example.com/shop)')
+    expect(pdf).toMatch(/\/Annots \[\d+ 0 R\]/)
+  }
   await runAction(page, 'Link to a website')
   await expect(dialog.getByLabel('Web address or email')).toHaveValue('example.com/shop')
   await dialog.getByRole('button', { name: 'Take the link off' }).click()
