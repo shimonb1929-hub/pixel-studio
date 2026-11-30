@@ -163,6 +163,19 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
 - **Clean grain.** A Detail slider that takes the speckles out of night and low-light photos while
   edges stay sharp (pro: Reduce Noise). Colored specks get extra cleaning, it's done before
   sharpening so the specks never get sharpened, and a 12-megapixel photo takes about a second.
+- **Clear haze.** A Clear haze slider in Adjust (pro: Dehaze) takes the milky veil of mist, smog or a
+  window off a photo, so far-off hills and buildings get their color and depth back; to the left it
+  adds a soft haze. It stays changeable on the photo like every other slider.
+- **Select the sky.** Select › Sky (pro: Select Sky) finds the sky, clouds and birds included, and
+  selects it in one click, so Adjust can make just the sky bluer, darker or warmer. Swap selects
+  everything but the sky.
+- **Clean up a scan.** Photo tools › Clean up a scan makes a phone photo of a page, a letter or a
+  drawing look scanned: the paper turns white, shadows and uneven light go away, and the writing
+  turns dark and crisp, in color or black and white. You see it first; Apply keeps it.
+- **Change the words on a photo.** In Words from a picture, "Take the words off the photo" fills the
+  old letters in with the paper or wall around them, so the sign or flyer shows only the new,
+  changeable text (pro: Content-Aware Fill, edit text in image).
+- These four are plain code on the user's own pixels: nothing is downloaded and they work offline.
 - **Mistakes are safe.** Painting never goes onto the page, a shape, text or a locked photo: it
   goes on a drawing above, so the eraser only rubs out your drawing. An opened photo starts
   locked. Undo goes back up to 100 steps, and a stroke that made a new drawing is one step.
