@@ -15,6 +15,7 @@ import {
   type Adjustments,
   type PixelPlace,
 } from './adjust.ts'
+import { dehazePixels } from './dehaze.ts'
 import { denoisePixels } from './denoise.ts'
 import { createCanvas, getContext2d, layerRect } from './document.ts'
 import { intersectRect, unionRect, type Rect } from './geometry.ts'
@@ -126,10 +127,13 @@ export function renderAdjusted(
     ctx.putImageData(image, 0, 0)
   }
   // Grain is cleaned after the blur and before sharpening, so the specks never get sharpened.
-  if (a.denoise > 0) {
+  // Haze is cleared after that too, so the specks it would make stronger are gone first.
+  if (a.denoise > 0 || a.dehaze !== 0) {
     const ctx = work.getContext('2d', { willReadFrequently: true })!
     const image = ctx.getImageData(0, 0, work.width, work.height)
-    denoisePixels(image.data, work.width, work.height, a.denoise, size * (work.width / read.width))
+    const workSize = size * (work.width / read.width)
+    if (a.denoise > 0) denoisePixels(image.data, work.width, work.height, a.denoise, workSize)
+    if (a.dehaze !== 0) dehazePixels(image.data, work.width, work.height, a.dehaze, workSize)
     ctx.putImageData(image, 0, 0)
   }
   if (sharpen || rest) {

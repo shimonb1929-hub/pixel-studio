@@ -1,4 +1,4 @@
-import { Bandage, Brush, LineSquiggle, Waves, Stamp, Crop, Eclipse, Eraser, Move, MousePointer2, PaintBucket, Spline, Pipette, Shapes, SlidersHorizontal, SquareDashed, Type, ZoomIn, type LucideIcon } from 'lucide-react'
+import { Bandage, Brush, LineSquiggle, Scissors, Waves, Stamp, Crop, Eclipse, Eraser, Move, MousePointer2, PaintBucket, Spline, Pipette, Shapes, SlidersHorizontal, SquareDashed, Type, ZoomIn, type LucideIcon } from 'lucide-react'
 import type { ToolId } from './editor/types.ts'
 import { t } from './i18n/i18n.ts'
 import { ALT_LABEL, MOD_LABEL } from './keys.ts'
@@ -146,6 +146,30 @@ export const TOOLS: ToolInfo[] = [
     group: 'add',
   },
   {
+    id: 'cut',
+    get name() {
+      return t('Scissors')
+    },
+    get label() {
+      return t('Scissors')
+    },
+    key: 'K',
+    icon: Scissors,
+    get description() {
+      return t('Cut shapes and lines, like scissors. Click a line to cut it there, or drag across a shape to cut it in two. The pieces stay sharp and can be moved apart.')
+    },
+    get hint() {
+      return t('Click a line to cut it there. Drag a line across a shape to cut it in two along that line.')
+    },
+    get when() {
+      return t('Use it to split a shape into pieces, open up a circle into an arc, or cut a line in two. To join lines again, pick them and press Join ends.')
+    },
+    pro: 'Scissors tool, Knife tool',
+    keywords: ['cut', 'scissors', 'knife', 'split', 'slice', 'divide', 'break', 'open path', 'cut shape', 'cut line', 'cut in half', 'pieces'],
+    group: 'add',
+    extra: true,
+  },
+  {
     id: 'draw',
     get name() {
       return t('Draw')
@@ -231,7 +255,7 @@ export const TOOLS: ToolInfo[] = [
       return t('Drag to rub out paint on the selected layer. Shift + click erases in a straight line.')
     },
     get when() {
-      return t('Use it to rub out paint you made with the Brush. To remove a whole photo or shape, pick it and press Delete instead.')
+      return t('Use it to rub out paint you made with the Brush, or part of a picked shape (the shape stays sharp). To remove a whole photo or shape, pick it and press Delete instead.')
     },
     pro: 'Eraser tool',
     keywords: ['erase', 'rub out', 'remove', 'delete paint', 'clean up', 'rubber'],

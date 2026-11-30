@@ -1,11 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { inflateSync } from 'node:zlib'
-import { clickAt, drag, expectColor, newDesign, WHITE } from './helpers.ts'
+import { clickAt, drag, newDesign } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
-const RED: [number, number, number] = [239, 68, 68]
-
-test('a PDF for printing keeps every pixel, with an edge and cut lines for print shops', async ({ page }) => {
+test('a PDF for printing is in print inks, with an edge and cut lines for print shops', async ({ page }) => {
   const size = await newDesign(page)
   await page.getByRole('button', { name: 'Red', exact: true }).click()
   await drag(page, size, [
@@ -48,16 +46,18 @@ test('a PDF for printing keeps every pixel, with an edge and cut lines for print
   expect(file).toContain('/BleedBox [18 18 132 108]')
   expect(file).toContain(' l S')
 
-  // The picture: the design plus an eighth of an inch (37.5 pixels) all round, kept exactly.
-  const head = /\/Width (\d+) \/Height (\d+) .*?\/Filter \/FlateDecode \/Length (\d+) >>\nstream\n/.exec(file)!
+  // The page (white) is painted out past the edge for cutting, in print inks: 37.5 design pixels
+  // all round. The red painting is a picture in print inks, with its see-through parts.
+  expect(file).toContain('0 0 0 0 k -37.5 -37.5 475 375 re f')
+  const head = /\/Width (\d+) \/Height (\d+) \/ColorSpace \/DeviceCMYK \/BitsPerComponent 8 \/Filter \/FlateDecode \/SMask \d+ 0 R \/Length (\d+) >>\nstream\n/.exec(file)!
   const [w, h, length] = [Number(head[1]), Number(head[2]), Number(head[3])]
-  expect([w, h]).toEqual([475, 375])
   const start = head.index + head[0].length
-  const rgb = inflateSync(bytes.subarray(start, start + length))
-  expect(rgb.length).toBe(w * h * 3)
-  const pixel = (x: number, y: number) => [...rgb.subarray((y * w + x) * 3, (y * w + x) * 3 + 3)]
-  expectColor(pixel(237, 137), RED)
-  expectColor(pixel(237, 237), WHITE)
+  const cmyk = inflateSync(bytes.subarray(start, start + length))
+  expect(cmyk.length).toBe(w * h * 4)
+  // Somewhere in it is red: magenta and yellow, no cyan.
+  let red = 0
+  for (let i = 0; i < cmyk.length; i += 4) if (cmyk[i] < 30 && cmyk[i + 1] > 150 && cmyk[i + 2] > 150) red++
+  expect(red).toBeGreaterThan(100)
 })
 
 test('a PDF for screens is small and needs no print settings', async ({ page }) => {

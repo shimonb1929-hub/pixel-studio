@@ -136,6 +136,11 @@ export interface CanvasViewProps {
   onNewDrawing: (light?: boolean) => PixelLayer | null
   // A stroke that ended without painting anything.
   onStrokeCancelled: () => void
+  // Cut: a click on a shape's line cuts it there; a drag across shapes cuts them along the line.
+  // `reach` is how close (in design pixels) a click must be to a line.
+  onCut?: (from: Point, to: Point, click: boolean, reach: number) => void
+  // The Eraser on a shape rubs out the part it went over, keeping the shape sharp.
+  onEraseShape?: (layerId: string, line: Point[], radius: number) => void
   onStrokeActiveChange: (active: boolean) => void
   onPickColor: (hex: string) => void
   onMove: (session: MoveSession, dx: number, dy: number) => void
@@ -461,6 +466,35 @@ function tracePath(ctx: CanvasRenderingContext2D, loops: Point[][], viewport: Vi
     })
     ctx.closePath()
   }
+}
+
+// The line being drawn with Cut (a dashed cut line) or with the Eraser over a shape (the band it rubs out).
+function drawLineGesture(ctx: CanvasRenderingContext2D, line: { kind: 'cut' | 'erase'; points: Point[]; radius?: number }, viewport: Viewport) {
+  const points = line.points.map((p) => toScreen(p, viewport))
+  if (points.length < 2) return
+  ctx.save()
+  ctx.beginPath()
+  points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  if (line.kind === 'erase') {
+    ctx.lineWidth = Math.max(2, (line.radius ?? 1) * 2 * viewport.zoom)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)'
+    ctx.stroke()
+    ctx.lineWidth = 1
+    ctx.strokeStyle = 'rgba(16, 24, 40, 0.6)'
+    ctx.setLineDash([4, 4])
+    ctx.stroke()
+  } else {
+    ctx.lineWidth = 3
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'
+    ctx.stroke()
+    ctx.lineWidth = 1.5
+    ctx.strokeStyle = 'rgba(220, 38, 38, 0.95)'
+    ctx.setLineDash([6, 4])
+    ctx.stroke()
+  }
+  ctx.restore()
 }
 
 // A thin outline around what the pointer is over, showing what a click would pick.
@@ -815,6 +849,9 @@ export function CanvasView(props: CanvasViewProps) {
   const shapeRef = useRef<ShapeDrag | null>(null)
   const photoRef = useRef<PhotoDrag | null>(null)
   const fadeRef = useRef<{ pointerId: number; stroke: HideStroke; mode: HideMode } | null>(null)
+  // A line drawn over shapes: with Cut, from where it started to where it is; with the Eraser on a
+  // shape, every point it went through.
+  const lineRef = useRef<{ pointerId: number; kind: 'cut' | 'erase'; points: Point[]; startClient: Point; layerId?: string; radius?: number } | null>(null)
   const textRef = useRef<TextDrag | null>(null)
   const penRef = useRef<number | null>(null)
   // A line being drawn by hand with Draw.
@@ -846,6 +883,7 @@ export function CanvasView(props: CanvasViewProps) {
       shapeRef.current ||
       photoRef.current ||
       fadeRef.current ||
+      lineRef.current ||
       textRef.current ||
       drawRef.current ||
       penRef.current !== null
@@ -1039,6 +1077,8 @@ export function CanvasView(props: CanvasViewProps) {
     }
 
     if (p.pen && p.tool === 'pen') p.pen.draw(ctx, p.viewport)
+    const line = lineRef.current
+    if (line) drawLineGesture(ctx, line, p.viewport)
     const hand = drawRef.current
     if (hand && p.draw && hand.spots.length > 0) {
       // The line as the hand goes, in its color and thickness; it turns into smooth curves when let go.
@@ -1545,6 +1585,17 @@ export function CanvasView(props: CanvasViewProps) {
     else propsRef.current.onStrokeCancelled()
   }
 
+  // Ends a line drawn with Cut or with the Eraser over a shape.
+  function finishLine(cancelled: boolean, click: boolean) {
+    const line = lineRef.current
+    lineRef.current = null
+    requestOverlay()
+    if (!line || cancelled) return
+    const p = propsRef.current
+    if (line.kind === 'cut') p.onCut?.(line.points[0], line.points[1], click, 6 / p.viewport.zoom)
+    else if (line.layerId) p.onEraseShape?.(line.layerId, line.points, line.radius ?? 1)
+  }
+
   // Brushing with Fade on the picked thing.
   function startFade(event: PointerEvent<HTMLCanvasElement>) {
     const fade = props.fade
@@ -1820,6 +1871,16 @@ export function CanvasView(props: CanvasViewProps) {
       event.currentTarget.setPointerCapture(event.pointerId)
       pickRef.current = event.pointerId
       setPicking(true)
+    } else if (tool === 'cut' && props.onCut) {
+      event.currentTarget.setPointerCapture(event.pointerId)
+      const point = documentPoint(event.clientX, event.clientY)
+      lineRef.current = { pointerId: event.pointerId, kind: 'cut', points: [point, point], startClient: { x: event.clientX, y: event.clientY } }
+      requestOverlay()
+    } else if (tool === 'eraser' && props.onEraseShape && activeLayer(doc)?.kind === 'shape' && !activeLayer(doc)?.locked && activeLayer(doc)?.visible) {
+      event.currentTarget.setPointerCapture(event.pointerId)
+      const point = documentPoint(event.clientX, event.clientY)
+      lineRef.current = { pointerId: event.pointerId, kind: 'erase', points: [point], startClient: { x: event.clientX, y: event.clientY }, layerId: activeLayer(doc)!.id, radius: brush.size / 2 }
+      requestOverlay()
     } else if (tool === 'brush' || tool === 'eraser') {
       startStroke(event)
     } else if (tool === 'heal') {
@@ -2083,6 +2144,15 @@ export function CanvasView(props: CanvasViewProps) {
       requestScene()
     }
 
+    const line = lineRef.current
+    if (line && line.pointerId === event.pointerId) {
+      if (line.kind === 'cut') line.points[1] = documentPoint(event.clientX, event.clientY)
+      else {
+        const coalesced = event.nativeEvent.getCoalescedEvents?.() ?? []
+        for (const e of coalesced.length > 0 ? coalesced : [event.nativeEvent]) line.points.push(documentPoint(e.clientX, e.clientY))
+      }
+    }
+
     const stroke = strokeRef.current
     if (stroke && stroke.pointerId === event.pointerId) {
       // Fast movements arrive as several points per event; using all of them keeps curves round.
@@ -2133,6 +2203,7 @@ export function CanvasView(props: CanvasViewProps) {
     }
     if (strokeRef.current?.pointerId === event.pointerId) finishStroke()
     if (fadeRef.current?.pointerId === event.pointerId) finishFade(cancelled)
+    if (lineRef.current?.pointerId === event.pointerId) finishLine(cancelled, Math.hypot(event.clientX - lineRef.current.startClient.x, event.clientY - lineRef.current.startClient.y) < clickSlop(event))
     let letGo = false
     if (letGoRef.current?.pointerId === event.pointerId) {
       const { x, y } = letGoRef.current
@@ -2213,7 +2284,7 @@ export function CanvasView(props: CanvasViewProps) {
     if (tool === 'text') return 'text'
     if (tool === 'pen') return penCursor
     if (tool === 'draw') return 'crosshair'
-    if (pickMode || copyPicking || tool === 'select' || tool === 'fill' || tool === 'shape') return 'crosshair'
+    if (pickMode || copyPicking || tool === 'select' || tool === 'fill' || tool === 'shape' || tool === 'cut') return 'crosshair'
     if (outlineVisible) return 'none'
     return painting ? 'crosshair' : 'default'
   }
@@ -2235,6 +2306,7 @@ export function CanvasView(props: CanvasViewProps) {
         onLostPointerCapture={(event) => {
           if (strokeRef.current?.pointerId === event.pointerId) finishStroke()
           if (fadeRef.current?.pointerId === event.pointerId) finishFade(false)
+          if (lineRef.current?.pointerId === event.pointerId) finishLine(true, false)
           if (moveRef.current?.pointerId === event.pointerId) finishMove()
           if (letGoRef.current?.pointerId === event.pointerId) letGoRef.current = null
           if (selectRef.current?.pointerId === event.pointerId) finishSelect()

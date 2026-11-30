@@ -4,14 +4,11 @@ import { createCanvas, getContext2d } from './document.ts'
 import { paintPage } from './gradient.ts'
 import { curveMatrix, placeText, textCurve } from '../text/textLayer.ts'
 import { tableTexts } from './table.ts'
-import { buildPdf, type PdfImage, type PdfPage, type PdfTextLine } from './pdf.ts'
+import { buildPdf, type PdfPage, type PdfTextLine } from './pdf.ts'
 import { pageDocuments } from './pages.ts'
+import { pageDrawing } from './pdfDrawing.ts'
 import { defaultWidthInches, pdfLayout, type PdfLayout, type PdfSettings } from './pdfLayout.ts'
 import type { EditorDocument } from './types.ts'
-
-// Each strip of the picture is at most this many pixels, so even a big poster never needs one
-// giant canvas (browsers refuse those).
-const STRIP_PIXELS = 4_000_000
 
 // Draws part of the design at the PDF's detail: rows `top` to `top + height` of the picture.
 // Text and shapes are drawn again at this size, so they stay sharp however big it prints.
@@ -39,30 +36,6 @@ function canvasToJpeg(canvas: HTMLCanvasElement): Promise<Uint8Array> {
       0.92,
     )
   })
-}
-
-// The picture for paper: every pixel kept exactly (no JPG blur around letters), packed strip by strip.
-async function losslessPicture(doc: EditorDocument, layout: PdfLayout): Promise<PdfImage> {
-  const { imageWidth: width, imageHeight: height } = layout
-  const packer = new CompressionStream('deflate')
-  const packed = new Response(packer.readable).arrayBuffer()
-  const writer = packer.writable.getWriter()
-  const stripHeight = Math.max(1, Math.floor(STRIP_PIXELS / width))
-  for (let top = 0; top < height; top += stripHeight) {
-    const rows = Math.min(stripHeight, height - top)
-    const rgba = getContext2d(drawStrip(doc, layout, top, rows)).getImageData(0, 0, width, rows).data
-    const rgb = new Uint8Array(width * rows * 3)
-    for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
-      rgb[j] = rgba[i]
-      rgb[j + 1] = rgba[i + 1]
-      rgb[j + 2] = rgba[i + 2]
-    }
-    await writer.write(rgb)
-    // Lets the page breathe between strips of a big poster.
-    await new Promise((resolve) => setTimeout(resolve))
-  }
-  await writer.close()
-  return { width, height, data: new Uint8Array(await packed), filter: 'FlateDecode' }
 }
 
 // The text objects of a page, to lay invisibly over its picture so the text can be selected,
@@ -106,14 +79,15 @@ export async function exportPdf(doc: EditorDocument, settings: PdfSettings): Pro
   const pages: PdfPage[] = []
   for (const page of pageDocuments(doc)) {
     const layout = pdfLayout(page.width, page.height, page.width === doc.width ? settings : { ...settings, widthInches: page.width * inchesPerPixel })
-    // For screens a JPG picture keeps the file small enough to send.
-    const image: PdfImage = print
-      ? await losslessPicture(page, layout)
-      : { width: layout.imageWidth, height: layout.imageHeight, data: await canvasToJpeg(drawStrip(page, layout, 0, layout.imageHeight)), filter: 'DCTDecode' }
+    // For paper, shapes and letters are drawn as real lines in print inks. For screens a JPG
+    // picture keeps the file small enough to send.
+    const look: Pick<PdfPage, 'image' | 'drawing'> = print
+      ? { drawing: await pageDrawing(page, layout) }
+      : { image: { width: layout.imageWidth, height: layout.imageHeight, data: await canvasToJpeg(drawStrip(page, layout, 0, layout.imageHeight)), filter: 'DCTDecode' } }
     pages.push({
       width: layout.pageWidth,
       height: layout.pageHeight,
-      image,
+      ...look,
       imageBox: layout.imageBox,
       trimBox: print ? layout.trimBox : undefined,
       bleedBox: print ? layout.bleedBox : undefined,

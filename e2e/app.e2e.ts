@@ -468,7 +468,9 @@ test.describe('downloading', () => {
     const text = pdf.bytes.toString('latin1')
     expect(text.startsWith('%PDF-')).toBe(true)
     expect(text).toContain('/MediaBox [0 0 595.2 841.92]')
-    expect(text).toContain('/Width 2480 /Height 3508')
+    // Drawn in print inks: the white page is a filled box, not a picture.
+    expect(text).toContain('/CS /DeviceCMYK')
+    expect(text).not.toContain('/Subtype /Image')
   })
 
   test('hidden layers are left out of the download', async ({ page }) => {

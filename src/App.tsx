@@ -111,18 +111,21 @@ import {
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
-import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, polygonPoints } from './editor/objects.ts'
+import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints } from './editor/objects.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
 import { FadePanel } from './components/FadeOptions.tsx'
 import { fitPathToBox, geometryToPath, type ShapePath } from './editor/path.ts'
 import { freehandPath, type HandSpot } from './editor/freehand.ts'
 import { combinable, combineAreas, combinedShape, type CombineMode } from './editor/combine.ts'
+import { cutDesign, eraseOnShape, growShape, joinable, joinEnds, outlineToShape, type CutResult } from './editor/cutActions.ts'
 import { gradientFrom, type Gradient } from './editor/gradient.ts'
 import { onGapFilled, type GapFill } from './editor/gapFill.ts'
 import { healRegion } from './editor/healRegion.ts'
 import { layerVersion, pixelVersion } from './editor/pixelVersion.ts'
 import { combineFound, maskToOps } from './ai/maskSelection.ts'
+import { refineEdge } from './ai/refineEdge.ts'
+import { findSky } from './editor/sky.ts'
 import { AI_PICTURE_SIDE, aiTrouble, findThing, onAiProgress, prepareThing } from './ai/segment.ts'
 import { useBlurBackground } from './ai/useBlurBackground.ts'
 import { PictureHelper, type PictureHelperKind } from './components/PictureHelpers.tsx'
@@ -144,6 +147,8 @@ import { useAutosave } from './hooks/useAutosave.ts'
 import { useEditor } from './hooks/useEditor.ts'
 import { useStraighten } from './hooks/useStraighten.ts'
 import { StraightenPanel } from './components/StraightenPanel.tsx'
+import { CleanScanPanel } from './components/CleanScanPanel.tsx'
+import { useCleanScan } from './hooks/useCleanScan.ts'
 import { RepeatPanel } from './components/RepeatPanel.tsx'
 import { StepsPanel } from './components/StepsPanel.tsx'
 import { FindDialog } from './components/FindDialog.tsx'
@@ -196,6 +201,10 @@ const DOT_BACKGROUND = {
 
 const DEFAULT_BRUSH = BRUSH_PRESETS.find((p) => p.id === 'pen')!
 const DEFAULT_ERASER = ERASER_PRESETS.find((p) => p.id === 'block')!
+
+// Select the sky looks at the picture this big (its longer side, in pixels): plenty for an edge
+// that hugs the hills, and quick.
+const SKY_PICTURE_SIDE = 640
 
 // Look pictures in the Adjust panel are drawn this big (in screen pixels, before the screen's sharpness).
 const LOOK_PICTURE_SIZE = 66
@@ -553,7 +562,7 @@ export default function App() {
   // Adjustments being tried on one layer (and selection); they start over when either changes.
   const [adjustEdit, setAdjustEdit] = useState<{ layer: Layer; selection: Selection | null; settings: Adjustments } | null>(null)
   // A part of the Adjust panel asked for from the menu or search ("Match colors", "Clean grain").
-  const [adjustFocus, setAdjustFocus] = useState<{ part: 'match' | 'denoise'; at: number } | null>(null)
+  const [adjustFocus, setAdjustFocus] = useState<{ part: 'match' | 'denoise' | 'dehaze'; at: number } | null>(null)
   const [shapeDefaults, setShapeDefaults] = useState<ShapeDefaults>(DEFAULT_SHAPES)
   // Which part of a shape the Color panel colors.
   const [colorTarget, setColorTarget] = useState<ColorTarget>('fill')
@@ -597,6 +606,7 @@ export default function App() {
   // Turn a picture into shapes (pro: Image Trace); the new shapes end up picked together.
   const traceShapes = useTurnIntoShapes(editor, { problem, inform }, (ids) => (setTool('move'), pickMany(ids)))
   const straightenPhoto = useStraighten(editor, problem)
+  const cleanScan = useCleanScan(editor, problem)
   // Move the corners of a photo: fit it to a place, or make a slanted page face front.
   const corners = useCorners(editor, problem)
   // Make copies: copies of what is picked in a row, a grid or around a circle, shown before they're kept.
@@ -890,6 +900,39 @@ export default function App() {
       return { ...doc, layers: kept, activeLayerId: shape.id, selection: null }
     })
     pickOne(shape.id)
+  }
+
+  // Cutting, joining and reshaping shapes (cutActions.ts): each one step to undo.
+  function applyCut(label: string, make: (d: EditorDocument) => CutResult, mergeKey?: string) {
+    const d = current()
+    if (!d) return
+    const result = make(d)
+    if ('problem' in result) return problem(result.problem)
+    editor.change(label, () => result.doc, mergeKey ? { mergeKey } : undefined)
+    // Several pieces stay picked together, which only Arrange does, so they can be moved or joined.
+    if (result.picked.length > 1) {
+      setTool('move')
+      pickMany(result.picked)
+    } else pickOne(result.picked[0] ?? '')
+  }
+  const cutShapes = (from: Point, to: Point, click: boolean, reach: number) => applyCut(click ? t('Cut line') : t('Cut shape'), (d) => cutDesign(d, from, to, click, reach))
+  const eraseShapePart = (layerId: string, line: Point[], radius: number) => applyCut(t('Erase'), (d) => eraseOnShape(d, layerId, line, radius))
+  const joinLineEnds = (ids: string[]) => applyCut(ids.length > 1 ? t('Join ends') : t('Close the line'), (d) => joinEnds(d, ids))
+  const lineIntoShape = (layerId: string) => applyCut(t('Line into shape'), (d) => outlineToShape(d, layerId))
+  // Growing starts again from the shape as it was when the slider was first moved.
+  const growFrom = useRef<{ key: string; layer: ShapeLayer } | null>(null)
+  function growOrShrink(layerId: string, amount: number, key: string) {
+    const d = current()
+    const layer = d?.layers.find((l) => l.id === layerId)
+    if (!d || layer?.kind !== 'shape') return
+    if (growFrom.current?.key !== key) growFrom.current = { key, layer }
+    const original = growFrom.current.layer
+    const from = { ...d, layers: d.layers.map((l) => (l.id === layerId ? original : l)) }
+    if (amount === 0) {
+      editor.change(t('Grow or shrink'), () => from, { mergeKey: key })
+      return
+    }
+    applyCut(t('Grow or shrink'), () => growShape(from, layerId, amount), key)
   }
 
   // Turns any shape into a pen shape with the same look, so its points can be changed one by one.
@@ -1865,6 +1908,7 @@ export default function App() {
     if (cropChanged) applyCrop()
     if (adjustChanged) applyAdjust()
     if (straightenPhoto.pending) straightenPhoto.apply()
+    if (cleanScan.pending) cleanScan.apply()
     if (corners.pending) corners.apply()
     if (repeat.pending) applyRepeat()
     if (steps.pending) applySteps()
@@ -1874,6 +1918,7 @@ export default function App() {
   function setTool(next: ToolId) {
     finishText()
     if (straightenPhoto.pending) straightenPhoto.apply()
+    if (cleanScan.pending) cleanScan.apply()
     if (corners.pending) corners.apply()
     if (repeat.pending) applyRepeat()
     if (steps.pending) applySteps()
@@ -2609,6 +2654,43 @@ export default function App() {
     void magicSelect({ box: { x: area.x + inset, y: area.y + inset, width: area.width - inset * 2, height: area.height - inset * 2 } }, 'replace', true)
   }
 
+  // Select the sky: plain math finds the smooth, light part that starts at the top (pro: Select
+  // Sky). With a photo picked it looks only inside that photo; otherwise at the whole design.
+  function selectSky() {
+    const d = current()
+    if (!d) return
+    const layer = activeLayer(d)
+    const page = { x: 0, y: 0, width: d.width, height: d.height }
+    const area = (layer?.kind === 'raster' && intersectRect(layerBounds(layer), page)) || page
+    const scale = Math.min(1, SKY_PICTURE_SIDE / Math.max(area.width, area.height))
+    const width = Math.max(4, Math.round(area.width * scale))
+    const height = Math.max(4, Math.round(area.height * scale))
+    const small = createCanvas(width, height)
+    const ctx = small.getContext('2d', { willReadFrequently: true })!
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(flattenDocument(d), area.x, area.y, area.width, area.height, 0, 0, width, height)
+    const image = ctx.getImageData(0, 0, width, height)
+    const found = findSky(image.data, width, height)
+    if (!found) {
+      problem(t('No sky was found. Select the sky works on photos taken outside, where the sky reaches the top. You can also choose Magic and click the sky.'))
+      return
+    }
+    const rgb = new Uint8ClampedArray(width * height * 3)
+    for (let i = 0; i < width * height; i++) for (let c = 0; c < 3; c++) rgb[i * 3 + c] = image.data[i * 4 + c]
+    const refined = refineEdge(found.sky, rgb, width, height)
+    const mask = new Uint8Array(width * height)
+    for (let i = 0; i < mask.length; i++) mask[i] = refined[i] >= 0.5 ? 1 : 0
+    const ops = maskToOps(mask, width, height, area.width / width, area.height / height).map((op) =>
+      op.kind === 'polygon' ? { ...op, points: op.points.map((pt) => ({ x: pt.x + area.x, y: pt.y + area.y })) } : op,
+    )
+    if (ops.length === 0) {
+      problem(t('No sky was found. Select the sky works on photos taken outside, where the sky reaches the top. You can also choose Magic and click the sky.'))
+      return
+    }
+    setSelection(t('Select the sky'), () => ({ ops }))
+    inform(t('The sky is selected. Choose Adjust to change just the sky, or press Swap to select everything else.'))
+  }
+
   // Magic selection: AI finds the thing that was clicked (or boxed) in everything that shows.
   async function magicSelect(target: { point: Point } | { box: Rect }, mode: SelectionMode, mainThing = false) {
     const d = current()
@@ -3074,6 +3156,7 @@ export default function App() {
       if (cropChanged) return setCropEdit(null)
       if (adjustChanged) return cancelAdjust()
       if (straightenPhoto.pending) return straightenPhoto.cancel()
+      if (cleanScan.pending) return cleanScan.cancel()
       if (corners.pending) return corners.cancel()
       if (repeat.pending) return repeat.cancel()
       if (steps.pending) return steps.cancel()
@@ -3081,7 +3164,7 @@ export default function App() {
     },
     redo: () => {
       if (pen.drawing) return
-      if (strokeActiveRef.current || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || corners.pending || repeat.pending || steps.pending) return
+      if (strokeActiveRef.current || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
       finishText()
       editor.redo()
     },
@@ -3148,6 +3231,10 @@ export default function App() {
     selectMainThing: () => {
       settle()
       selectMainThing()
+    },
+    selectSky: () => {
+      settle()
+      selectSky()
     },
     selectLayerShape: () => {
       settle()
@@ -3258,6 +3345,7 @@ export default function App() {
       if (adjustChanged) return applyAdjust(), true
       if (blurBackground.apply()) return true
       if (straightenPhoto.pending) return straightenPhoto.apply(), true
+      if (cleanScan.pending) return cleanScan.apply(), true
       if (corners.pending) return corners.apply(), true
       if (repeat.pending) return applyRepeat(), true
       if (steps.pending) return applySteps(), true
@@ -3275,6 +3363,7 @@ export default function App() {
       if (adjustChanged) return cancelAdjust(), true
       if (blurBackground.cancel()) return true
       if (straightenPhoto.pending) return straightenPhoto.cancel(), true
+      if (cleanScan.pending) return cleanScan.cancel(), true
       if (corners.pending) return corners.cancel(), true
       if (repeat.pending) return repeat.cancel(), true
       if (edgeShown) return setEdgeEdit(null), true
@@ -3464,6 +3553,11 @@ export default function App() {
       if (!settle()) return
       const layer = current() && activeLayer(current()!)
       if (layer) void straightenPhoto.start(layer.id)
+    },
+    cleanScan: () => {
+      if (!settle()) return
+      const layer = current() && activeLayer(current()!)
+      if (layer) cleanScan.start(layer.id)
     },
     moveCorners: () => {
       if (!settle()) return
@@ -3791,6 +3885,7 @@ export default function App() {
 
   const override: LayerOverride | null =
     straightenPhoto.override ??
+    cleanScan.override ??
     corners.override ??
     (textEdit?.cell
       ? { layerId: textEdit.cell.table.id, layer: { ...textEdit.cell.table, hiddenCell: { row: textEdit.cell.row, column: textEdit.cell.column } } }
@@ -3899,6 +3994,7 @@ export default function App() {
       turnIntoShapes: activeNow.kind === 'raster' ? () => traceShapes.open(activeNow.id) : undefined,
       straighten: activeNow.kind === 'raster' ? commands.straighten : undefined,
       moveCorners: activeNow.kind === 'raster' ? commands.moveCorners : undefined,
+      cleanScan: activeNow.kind === 'raster' ? commands.cleanScan : undefined,
       textWrap: canWrapText(activeNow) ? textWrapControls(doc, activeNow) : undefined,
       upscale: activeNow.kind === 'raster' ? () => setPictureHelper({ kind: 'upscale', layerId: activeNow.id }) : undefined,
       findWords: activeNow.kind === 'raster' ? () => setPictureHelper({ kind: 'words', layerId: activeNow.id }) : undefined,
@@ -4124,6 +4220,7 @@ export default function App() {
           deselect: commands.deselect,
           invert: commands.invert,
           mainThing: commands.selectMainThing,
+          sky: commands.selectSky,
           fill: commands.fill,
           remove: commands.deleteArea,
           toNewLayer: commands.toNewLayer,
@@ -4247,6 +4344,8 @@ export default function App() {
                 onHeal={healArea}
                 onNewDrawing={newDrawingForStroke}
                 onStrokeCancelled={() => editor.cancelDrawing()}
+                onCut={cutShapes}
+                onEraseShape={eraseShapePart}
                 onStrokeActiveChange={(activeStroke) => (strokeActiveRef.current = activeStroke)}
                 onPickColor={handlePickColor}
                 onMove={handleMove}
@@ -4308,6 +4407,7 @@ export default function App() {
               )}
               {gradientHandles && <GradientHandles {...gradientHandles} viewport={viewport} />}
               {straightenPhoto.panel && <StraightenPanel state={straightenPhoto.panel} />}
+              {cleanScan.panel && <CleanScanPanel state={cleanScan.panel} />}
               {repeat.panel && <RepeatPanel state={{ ...repeat.panel, apply: applyRepeat }} />}
               {steps.panel && <StepsPanel state={{ ...steps.panel, apply: applySteps }} />}
               {corners.dots && <CornerHandles state={corners.dots} viewport={viewport} />}
@@ -4324,7 +4424,7 @@ export default function App() {
                 smart.preview ? (
                   <SmartPreviewBar preview={smart.preview} onApply={smart.apply} onCancel={smart.cancel} />
                 ) : (
-                  !straightenPhoto.panel && !corners.panel && (
+                  !straightenPhoto.panel && !cleanScan.panel && !corners.panel && (
                     <ToolHint
                       tool={hintTool}
                       extra={hintExtra}
@@ -4518,6 +4618,10 @@ export default function App() {
                     }}
                     onEditPoints={editingShape && pickedShapes < 2 && !editingShape.geometry.parts && !(tool === 'pen' && editingShape.geometry.type === 'path' && !isWarped(editingShape.geometry)) ? () => editPoints(editingShape.id) : undefined}
                     onChoosePhoto={editingShape && pickedShapes < 2 ? () => pickFile({ into: editingShape.id }) : undefined}
+                    join={doc && joinable(doc, targets()) ? (targets().length > 1 ? 'join' : 'close') : null}
+                    onJoin={() => joinLineEnds(targets())}
+                    onLineIntoShape={editingShape && pickedShapes < 2 && editingShape.outline && editingShape.outline.width > 0 && outlineIsPlain(editingShape.outline) ? () => lineIntoShape(editingShape.id) : undefined}
+                    onGrow={editingShape && pickedShapes < 2 && canFill(editingShape.geometry) ? (amount, key) => growOrShrink(editingShape.id, amount, key) : undefined}
                     photo={photoControls(editingShape)}
                   />
                 )}
