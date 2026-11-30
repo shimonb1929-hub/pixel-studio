@@ -3,6 +3,7 @@ import { arrangeBox } from './arrange.ts'
 import { boxOf, withBox } from './documentOps.ts'
 import { polygonBounds, unionRect, type Rect } from './geometry.ts'
 import { createId } from './document.ts'
+import { scaleEffects } from './effects.ts'
 import { copyPageLayers, insertPages } from './pages.ts'
 import { boxCorners, type TransformBox } from './transform.ts'
 import type { DesignPage, EditorDocument, Layer } from './types.ts'
@@ -72,14 +73,7 @@ function placed(layer: Layer, place: Place, scale: number): Layer {
   const next = withBox(layer, box, scale)
   const effects = layer.effects
   if (!effects || scale === 1) return next
-  return {
-    ...next,
-    effects: {
-      shadow: effects.shadow && { ...effects.shadow, blur: effects.shadow.blur * scale, distance: effects.shadow.distance * scale },
-      glow: effects.glow && { ...effects.glow, size: effects.glow.size * scale },
-      outline: effects.outline && { ...effects.outline, width: effects.outline.width * scale },
-    },
-  }
+  return { ...next, effects: scaleEffects(effects, scale) }
 }
 
 // Grows evenly by `k`, moving the point (fromX, fromY) to (toX, toY).

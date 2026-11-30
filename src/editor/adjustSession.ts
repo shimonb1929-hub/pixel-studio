@@ -3,7 +3,9 @@ import {
   adjustmentReach,
   adjustPixels,
   adjustToneAndColor,
+  blurLooks,
   blurSigma,
+  changesBlurLooks,
   changesAfterDetail,
   isNeutral,
   NO_ADJUSTMENTS,
@@ -114,6 +116,14 @@ export function renderAdjusted(
   } else {
     work = capture(layer.canvas, layerRect(layer), read, scale)
     if (a.blur > 0) process(work, read, { ...NO_ADJUSTMENTS, blur: a.blur }, size, frame)
+  }
+  // Speed blur and the focus strip come with the blur.
+  if (changesBlurLooks(a)) {
+    const ctx = work.getContext('2d', { willReadFrequently: true })!
+    const image = ctx.getImageData(0, 0, work.width, work.height)
+    const workScale = work.width / read.width
+    blurLooks(image.data, work.width, work.height, a, size * workScale, { x: read.x, y: read.y, scale: workScale, frame, size })
+    ctx.putImageData(image, 0, 0)
   }
   // Grain is cleaned after the blur and before sharpening, so the specks never get sharpened.
   if (a.denoise > 0) {
