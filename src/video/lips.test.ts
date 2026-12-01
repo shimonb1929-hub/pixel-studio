@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CHARACTER_PRESETS } from './character.ts'
-import { blinkAt, characterMomentAt, LIP_LETTERS, LIP_RATE, lipShapeAt, lipTrack } from './lips.ts'
+import { blinkAt, characterMomentAt, FACE_LETTERS, FACE_RATE, faceTrack, LIP_LETTERS, LIP_RATE, lipShapeAt, lipTrack } from './lips.ts'
+import { wordsFromLetters } from './voices.ts'
 import { readCharacter, readSound } from './read.ts'
 import type { Sound } from './types.ts'
 
@@ -66,5 +67,51 @@ describe('reading characters and mouths', () => {
     const sound = { id: 's', name: 'Voice', kind: 'voice', duration: 1, start: 0, from: 0, length: null, volume: 1, fadeIn: 0, fadeOut: 0, bytes: 10, type: 'audio/wav' }
     expect(readSound({ ...sound, lips: 'rrsoo' })?.lips).toBe('rrsoo')
     expect(readSound({ ...sound, lips: 'rr<x>' })).toBeNull()
+  })
+})
+
+// A voice humming at `low` notes a second, then going up to `high`.
+function goingUp(low: number, high: number): Float32Array {
+  const samples = new Float32Array(RATE * 4)
+  let phase = 0
+  for (let i = 0; i < samples.length; i++) {
+    const f = i < RATE * 2 ? low : high
+    phase += (2 * Math.PI * f) / RATE
+    samples[i] = Math.sin(phase) * 0.5 + Math.sin(phase * 2) * 0.2
+  }
+  return samples
+}
+
+describe('a face that follows the voice', () => {
+  it('raises the eyebrows when the voice goes up', () => {
+    const face = faceTrack(goingUp(120, 200), RATE)
+    expect(FACE_LETTERS.test(face)).toBe(true)
+    expect(face).toHaveLength(FACE_RATE * 4 * 2)
+    const brows = (seconds: number) => face.charCodeAt(Math.floor(seconds * FACE_RATE) * 2) - 97
+    expect(brows(3.5)).toBeGreaterThan(brows(1))
+  })
+
+  it('moves the face while he speaks, and rests in his mood when he is quiet', () => {
+    const voice = { id: 'v', name: 'v', kind: 'voice', data: new Blob(), duration: 1, start: 0, from: 0, length: null, volume: 1, fadeIn: 0, fadeOut: 0, lips: 'o'.repeat(30), face: 'uu'.repeat(10) } as Sound
+    const look = { ...CHARACTER_PRESETS.teacher, mood: 'serious' as const }
+    const speaking = characterMomentAt({ look, voice: 'v' }, [voice], 0.5, 'a')
+    const quiet = characterMomentAt({ look, voice: 'v' }, [voice], 3, 'a')
+    expect(speaking.brows).toBeGreaterThan(quiet.brows!)
+    expect(quiet.brows).toBeLessThan(0)
+  })
+})
+
+describe('typed voices', () => {
+  it('turns letter times into words', () => {
+    const chars = [...'שלום עולם']
+    const starts = chars.map((_, i) => i * 0.1)
+    const ends = chars.map((_, i) => i * 0.1 + 0.08)
+    const words = wordsFromLetters({ chars, starts, ends })
+    expect(words.map((w) => w.text)).toEqual(['שלום', 'עולם'])
+    expect(words[0].start).toBeCloseTo(0)
+    expect(words[0].end).toBeCloseTo(0.38)
+    expect(words[1].start).toBeCloseTo(0.5)
+    expect(words[1].end).toBeCloseTo(0.88)
+    expect(wordsFromLetters(null)).toEqual([])
   })
 })

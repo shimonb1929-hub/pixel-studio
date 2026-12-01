@@ -111,21 +111,122 @@ export function blinkAt(time: number, seed: number): number {
 }
 
 // What the character is doing `time` seconds into the video.
+// The face moving with the voice: eyebrows up when the voice goes high or loud, down for a deep,
+// strong voice, and a smile when it sings along with ups and downs. Kept 10 times a second as two
+// letters each, a (-1) to u (1): eyebrows, then smile.
+export const FACE_RATE = 10
+export const FACE_LETTERS = /^(?:[a-u]{2})*$/
+
+const level = (v: number) => String.fromCharCode(97 + Math.round((Math.max(-1, Math.min(1, v)) + 1) * 10))
+const unlevel = (c: string | undefined) => (c ? (c.charCodeAt(0) - 97) / 10 - 1 : 0)
+
+// How high a moment of voice is, in notes a second, or 0 when it isn't a voiced sound.
+function pitchOf(samples: Float32Array, from: number, length: number, rate: number): number {
+  const shortest = Math.floor(rate / 400)
+  const longest = Math.floor(rate / 70)
+  if (from + length + longest > samples.length) return 0
+  let energy = 0
+  for (let i = from; i < from + length; i++) energy += samples[i] * samples[i]
+  if (energy < 1e-6) return 0
+  let best = 0
+  let bestLag = 0
+  for (let lag = shortest; lag <= longest; lag += 1) {
+    let sum = 0
+    for (let i = from; i < from + length; i += 2) sum += samples[i] * samples[i + lag]
+    if (sum > best) {
+      best = sum
+      bestLag = lag
+    }
+  }
+  // Only a clear repeat is a voiced sound.
+  return bestLag && best / (energy / 2) > 0.45 ? rate / bestLag : 0
+}
+
+export function faceTrack(samples: Float32Array, rate: number): string {
+  const step = rate / FACE_RATE
+  const count = Math.floor((samples.length * FACE_RATE) / rate + 1e-9)
+  const window = Math.floor(rate * 0.04)
+  const loud: number[] = []
+  const pitch: number[] = []
+  for (let i = 0; i < count; i++) {
+    const from = Math.floor(i * step)
+    let sum = 0
+    const to = Math.min(samples.length, Math.floor((i + 1) * step))
+    for (let j = from; j < to; j++) sum += samples[j] * samples[j]
+    loud.push(Math.sqrt(sum / Math.max(1, to - from)))
+    pitch.push(pitchOf(samples, from + Math.floor((step - window) / 2), window, rate))
+  }
+  const sortedLoud = [...loud].sort((a, b) => a - b)
+  const top = sortedLoud[Math.floor(sortedLoud.length * 0.95)] || 0
+  const voiced = pitch.filter((p) => p > 0).sort((a, b) => a - b)
+  const middle = voiced[Math.floor(voiced.length / 2)] || 0
+  if (top < 1e-4 || !middle) return level(0).repeat(count * 2)
+  let out = ''
+  let brows = 0
+  let smile = 0
+  for (let i = 0; i < count; i++) {
+    const strength = Math.min(1, loud[i] / top)
+    // Pitch around this moment, against the voice's own middle.
+    const near: number[] = []
+    for (let j = Math.max(0, i - 5); j <= Math.min(count - 1, i + 5); j++) if (pitch[j] > 0) near.push(pitch[j] / middle)
+    const height = near.length ? near.reduce((a, b) => a + b, 0) / near.length : 1
+    const spread = near.length > 2 ? Math.sqrt(near.reduce((a, b) => a + (b - height) ** 2, 0) / near.length) : 0
+    const speaking = strength > 0.1
+    const wantBrows = speaking ? (height - 1) * 3 + (strength - 0.6) * 0.8 : 0
+    const wantSmile = speaking ? spread * 5 - 0.15 : 0
+    // The face eases into each look instead of jumping.
+    brows += (wantBrows - brows) * 0.35
+    smile += (wantSmile - smile) * 0.25
+    out += level(brows) + level(smile)
+  }
+  return out
+}
+
+export type Mood = 'calm' | 'happy' | 'serious' | 'surprised'
+export const MOODS: Mood[] = ['calm', 'happy', 'serious', 'surprised']
+const MOOD_FACE: Record<Mood, { brows: number; smile: number }> = {
+  calm: { brows: 0, smile: 0.3 },
+  happy: { brows: 0.25, smile: 0.85 },
+  serious: { brows: -0.55, smile: -0.2 },
+  surprised: { brows: 0.9, smile: 0.1 },
+}
+
+function faceAt(face: string | undefined, seconds: number): { brows: number; smile: number } {
+  if (!face) return { brows: 0, smile: 0 }
+  const frames = face.length / 2
+  const f = seconds * FACE_RATE
+  const i = Math.floor(f)
+  if (i < 0 || i >= frames) return { brows: 0, smile: 0 }
+  const j = Math.min(frames - 1, i + 1)
+  const k = f - i
+  return {
+    brows: unlevel(face[i * 2]) * (1 - k) + unlevel(face[j * 2]) * k,
+    smile: unlevel(face[i * 2 + 1]) * (1 - k) + unlevel(face[j * 2 + 1]) * k,
+  }
+}
+
+const clampFace = (v: number) => Math.max(-1, Math.min(1, v))
+
 export function characterMomentAt(settings: CharacterSettings, sounds: Sound[] | undefined, time: number, id: string): CharacterMoment {
   const seed = seedOf(id)
   const blink = blinkAt(time, seed)
+  const mood = MOOD_FACE[settings.look.mood ?? 'calm']
+  const still: CharacterMoment = { mouth: 'rest', blink, nod: 0, gesture: 0, brows: mood.brows, smile: mood.smile }
   const voice = settings.voice ? sounds?.find((s) => s.id === settings.voice && s.kind === 'voice') : undefined
-  if (!voice?.lips) return { mouth: 'rest', blink, nod: 0, gesture: 0 }
+  if (!voice?.lips) return still
   const into = time - voice.start
   const rest = Math.max(0, voice.duration - voice.from)
   const played = voice.length === null ? rest : Math.min(rest, voice.length)
-  if (into < 0 || into > played) return { mouth: 'rest', blink, nod: 0, gesture: 0 }
+  if (into < 0 || into > played) return still
   const at = into + voice.from
   const talking = talkingAround(voice.lips, at)
+  const face = faceAt(voice.face, at)
   return {
     mouth: lipShapeAt(voice.lips, at),
     blink,
     nod: Math.sin(time * 2.3 + seed * 6) * 0.035 * talking,
     gesture: talking,
+    brows: clampFace(mood.brows + face.brows),
+    smile: clampFace(mood.smile + face.smile),
   }
 }

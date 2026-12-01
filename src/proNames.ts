@@ -27,6 +27,8 @@ export const PRO_NAMES: Record<string, string> = {
   'Travels': 'Motion path',
   'Add a character': 'Animated characters, Avatars',
   'His voice': 'Lip sync',
+  'Men’s voices': 'Text to speech, Voice changer',
+  'His face': 'Facial expressions',
   // Starting designs
   'Ready layouts': 'Templates',
   'Keep as my layout': 'Save as Template',

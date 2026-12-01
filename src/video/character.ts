@@ -4,6 +4,8 @@
 //
 // A character is drawn on a frame 200 units wide and 500 tall, feet at the bottom.
 
+import type { Mood } from './lips.ts'
+
 export const CHARACTER_WIDTH = 200
 export const CHARACTER_HEIGHT = 500
 
@@ -34,6 +36,8 @@ export interface CharacterLook {
   coatColor: string
   hatColor: string
   pose: ArmPose
+  // How his face looks when he isn't speaking; speaking moves it from there.
+  mood?: Mood
 }
 
 export const SKIN_TONES = ['#f3d2b3', '#e8b98f', '#d39a6a', '#a8734a', '#7a4f32']
@@ -64,6 +68,9 @@ export interface CharacterMoment {
   nod: number
   // 0 to 1: how much the arms move along while talking.
   gesture: number
+  // -1 frowning to 1 raised, and -1 a frown of the mouth to 1 a big smile.
+  brows?: number
+  smile?: number
 }
 
 export const RESTING: CharacterMoment = { mouth: 'rest', blink: 0, nod: 0, gesture: 0 }
@@ -279,7 +286,7 @@ function drawBody(ctx: CanvasRenderingContext2D, look: CharacterLook) {
   }
 }
 
-function drawMouth(ctx: CanvasRenderingContext2D, shape: MouthShape, x: number, y: number, look: CharacterLook) {
+function drawMouth(ctx: CanvasRenderingContext2D, shape: MouthShape, x: number, y: number, look: CharacterLook, smile = 0) {
   const lip = shade(look.skin, -0.32)
   const inside = '#5a1f1f'
   ctx.lineCap = 'round'
@@ -289,16 +296,16 @@ function drawMouth(ctx: CanvasRenderingContext2D, shape: MouthShape, x: number, 
       ctx.strokeStyle = lip
       ctx.lineWidth = 3
       ctx.beginPath()
-      ctx.moveTo(x - 9, y)
-      ctx.quadraticCurveTo(x, y + 4, x + 9, y)
+      ctx.moveTo(x - 9 - smile, y - 2.5 * smile)
+      ctx.quadraticCurveTo(x, y + 1 + 5 * smile, x + 9 + smile, y - 2.5 * smile)
       ctx.stroke()
       return
     case 'closed':
       ctx.strokeStyle = lip
       ctx.lineWidth = 3.5
       ctx.beginPath()
-      ctx.moveTo(x - 9, y + 1)
-      ctx.lineTo(x + 9, y + 1)
+      ctx.moveTo(x - 9, y + 1 - 2 * smile)
+      ctx.quadraticCurveTo(x, y + 1 + 2.5 * smile, x + 9, y + 1 - 2 * smile)
       ctx.stroke()
       return
     case 'teeth':
@@ -383,7 +390,7 @@ function drawHead(ctx: CanvasRenderingContext2D, look: CharacterLook, moment: Ch
     ctx.restore()
   }
   // The mouth, then the mustache over its top edge.
-  drawMouth(ctx, moment.mouth, 100, 118, look)
+  drawMouth(ctx, moment.mouth, 100, 118, look, moment.smile ?? 0)
   if (look.age !== 'boy' && look.age !== 'young' && look.beard !== 'none') {
     ctx.beginPath()
     ctx.moveTo(80, 116)
@@ -412,14 +419,21 @@ function drawHead(ctx: CanvasRenderingContext2D, look: CharacterLook, moment: Ch
       ctx.quadraticCurveTo(x, 91, x + 5, 88)
       ctx.stroke()
     } else {
-      ellipse(ctx, x, 87, 4.6, 5.6 * (1 - moment.blink), '#2a211c')
+      // A big smile narrows the eyes a little; raised eyebrows open them wide.
+      const open = (1 - moment.blink) * (1 - Math.max(0, (moment.smile ?? 0) - 0.5) * 0.4 + Math.max(0, (moment.brows ?? 0) - 0.4) * 0.45)
+      ellipse(ctx, x, 87, 4.6, 5.6 * open, '#2a211c')
       ellipse(ctx, x + 1.6, 85, 1.5, 1.5, '#ffffff')
     }
+    // Eyebrows go up together, and come down toward the nose in a frown.
+    // Raised eyebrows lift only a little (a hat brim sits just above) and arch more instead.
+    const up = (moment.brows ?? 0) * ((moment.brows ?? 0) > 0 ? 2.2 : 3)
+    const frown = Math.max(0, -(moment.brows ?? 0)) * 4
+    const inner = x < 100 ? 1 : -1
     ctx.strokeStyle = look.age === 'grandfather' ? '#cfcfca' : shade(hair, 0.05)
     ctx.lineWidth = 3.2
     ctx.beginPath()
-    ctx.moveTo(x - 8, 77)
-    ctx.quadraticCurveTo(x, 72, x + 8, 76)
+    ctx.moveTo(x - 8, 77 - up + (inner < 0 ? frown : 0))
+    ctx.quadraticCurveTo(x, 72 - up - Math.max(0, moment.brows ?? 0) * 3.5, x + 8, 76 - up + (inner > 0 ? frown : 0))
     ctx.stroke()
   }
   if (look.glasses) {

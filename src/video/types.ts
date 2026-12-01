@@ -132,6 +132,8 @@ export interface Sound {
   words?: SpokenWord[]
   // Voices: the mouth shape for every 30th of a second of the file, for talking characters.
   lips?: string
+  // Voices: how the face moves with the voice, 10 times a second (see lips.ts).
+  face?: string
 }
 
 export type CaptionLook = 'clean' | 'box' | 'lights' | 'pop' | 'karaoke'

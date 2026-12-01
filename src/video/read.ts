@@ -1,5 +1,5 @@
 import { AGE_KINDS, ARM_POSES, BEARD_KINDS, COAT_KINDS, HAT_KINDS, type CharacterLook } from './character.ts'
-import { LIP_LETTERS, LIP_RATE, type CharacterSettings } from './lips.ts'
+import { FACE_LETTERS, FACE_RATE, LIP_LETTERS, LIP_RATE, MOODS, type CharacterSettings, type Mood } from './lips.ts'
 import { CHANGE_KINDS, MAX_SCENE_SECONDS, MIN_SCENE_SECONDS, MOVE_KINDS, TRAVEL_KINDS } from './motion.ts'
 import type { CaptionLook, CaptionPlace, CaptionSettings, ChangeKind, LayerMotion, Loop, LoopKind, Move, MoveKind, Scene, SceneChange, Side, Sound, SpokenWord, Travel, TravelKind } from './types.ts'
 
@@ -99,6 +99,7 @@ export function readSound(value: unknown): SavedSound | null {
   const words = v.words === undefined ? undefined : readWords(v.words)
   if (words === null) return null
   if (v.lips !== undefined && (typeof v.lips !== 'string' || v.lips.length > MAX_SOUND_SECONDS * LIP_RATE || !LIP_LETTERS.test(v.lips))) return null
+  if (v.face !== undefined && (typeof v.face !== 'string' || v.face.length > MAX_SOUND_SECONDS * FACE_RATE * 2 || !FACE_LETTERS.test(v.face))) return null
   return {
     id: v.id,
     name: v.name.slice(0, 200),
@@ -113,6 +114,7 @@ export function readSound(value: unknown): SavedSound | null {
     ...(v.quieter === true ? { quieter: true } : {}),
     ...(words ? { words } : {}),
     ...(typeof v.lips === 'string' && v.lips ? { lips: v.lips } : {}),
+    ...(typeof v.face === 'string' && v.face ? { face: v.face } : {}),
     bytes: v.bytes,
     type: v.type,
   }
@@ -138,6 +140,7 @@ export function readCharacter(value: unknown): CharacterSettings | null {
   if (!v || !l) return null
   if (!(v.voice === null || (typeof v.voice === 'string' && v.voice.length <= 100))) return null
   if (!AGE_KINDS.includes(l.age as never) || !HAT_KINDS.includes(l.hat as never) || !BEARD_KINDS.includes(l.beard as never) || !COAT_KINDS.includes(l.coat as never) || !ARM_POSES.includes(l.pose as never)) return null
+  if (l.mood !== undefined && !MOODS.includes(l.mood as Mood)) return null
   if (typeof l.peyos !== 'boolean' || typeof l.glasses !== 'boolean') return null
   for (const key of ['skin', 'hair', 'coatColor', 'hatColor'] as const) if (typeof l[key] !== 'string' || !COLOR.test(l[key] as string)) return null
   const look: CharacterLook = {
@@ -152,6 +155,7 @@ export function readCharacter(value: unknown): CharacterSettings | null {
     coatColor: l.coatColor as string,
     hatColor: l.hatColor as string,
     pose: l.pose as CharacterLook['pose'],
+    ...(l.mood ? { mood: l.mood as Mood } : {}),
   }
   return { look, voice: v.voice as string | null }
 }

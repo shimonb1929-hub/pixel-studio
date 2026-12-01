@@ -218,3 +218,42 @@ test('a talking character: pick him, he takes the voice, change his look, and he
   await expect(character.getByRole('combobox', { name: 'On his head' })).toHaveValue('black-hat')
   await expect(character.getByRole('combobox', { name: 'His voice' }).locator('option:checked')).toHaveText('hello-voice')
 })
+
+test('men’s voices through our own site: he says typed words, the words show, and a voice changes', async ({ page }) => {
+  const wav = await readFile('e2e/files/hello-voice.wav')
+  const asked: string[] = []
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    asked.push(url.pathname)
+    if (url.pathname === '/api/voices') return route.fulfill({ json: { voices: [{ id: 'Voice123456', name: 'Liam', age: 'young', accent: 'american' }] } })
+    if (url.pathname === '/api/speak') {
+      expect(route.request().postDataJSON()).toEqual({ text: 'Shalom friends', voice: 'Voice123456' })
+      const chars = [...'Shalom friends']
+      return route.fulfill({ json: { audio: wav.toString('base64'), letters: { chars, starts: chars.map((_, i) => i * 0.05), ends: chars.map((_, i) => i * 0.05 + 0.04) } } })
+    }
+    if (url.pathname === '/api/change-voice') return route.fulfill({ body: wav, contentType: 'audio/mpeg' })
+    return route.fulfill({ status: 404, json: { error: 'not-found' } })
+  })
+  await newDesign(page, 320, 180)
+  await page.getByRole('button', { name: 'Video', exact: true }).click()
+  await timelineBar(page).getByRole('button', { name: 'Add a character' }).click()
+  await page.getByRole('dialog', { name: 'Add a character' }).getByRole('button', { name: 'Grandfather' }).click()
+
+  const character = page.getByRole('region', { name: 'Character' })
+  await character.getByRole('button', { name: 'Men’s voices' }).click()
+  await expect(character.getByRole('combobox', { name: 'Man’s voice' })).toHaveValue('Voice123456')
+  await character.getByRole('textbox', { name: 'Words he says' }).fill('Shalom friends')
+  await character.getByRole('button', { name: 'Say it' }).click()
+  await expect(character.getByRole('combobox', { name: 'His voice' }).locator('option:checked')).toHaveText('Shalom friends')
+  // The words are shown on the video, each in time.
+  await expect(sounds(page).getByRole('checkbox', { name: 'Show the words' })).toBeChecked()
+
+  // The voice said again in another man's voice.
+  await character.getByRole('button', { name: 'Change to this voice' }).click()
+  await expect(character.getByRole('combobox', { name: 'His voice' }).locator('option:checked')).toHaveText('Shalom friends (Liam)')
+
+  // A face for when he is quiet.
+  await character.getByRole('button', { name: 'Happy' }).click()
+  await expect(character.getByRole('button', { name: 'Happy' })).toHaveAttribute('aria-pressed', 'true')
+  expect(asked).toEqual(['/api/voices', '/api/speak', '/api/change-voice'])
+})

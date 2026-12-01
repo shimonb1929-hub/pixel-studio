@@ -4145,6 +4145,7 @@ export default function App() {
     <CharacterPanel
       doc={doc}
       layer={characterNow}
+      at={videoScene.start}
       onCharacter={(change, label, mergeKey) => {
         const id = characterNow.id
         editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id && l.kind === 'raster' ? withCharacter(l, change) : l)) }), mergeKey ? { mergeKey } : undefined)

@@ -2,7 +2,7 @@ import { createCanvas, getContext2d, layerFromCanvas } from '../editor/document.
 import type { PixelLayer } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
 import { CHARACTER_HEIGHT, CHARACTER_WIDTH, drawCharacter, type AgeKind, type ArmPose, type BeardKind, type CharacterLook, type CharacterPreset, type CoatKind, type HatKind } from './character.ts'
-import type { CharacterSettings } from './lips.ts'
+import type { CharacterSettings, Mood } from './lips.ts'
 
 // Talking characters as things on the page: a picture of him resting, which the video draws again
 // for each moment so his mouth follows his voice.
@@ -97,5 +97,14 @@ export function ageName(kind: AgeKind): string {
     case 'young': return t('Young man')
     case 'man': return t('Man')
     case 'grandfather': return t('Grandfather')
+  }
+}
+
+export function moodName(mood: Mood): string {
+  switch (mood) {
+    case 'calm': return t('Calm')
+    case 'happy': return t('Happy')
+    case 'serious': return t('Serious')
+    case 'surprised': return t('Surprised')
   }
 }

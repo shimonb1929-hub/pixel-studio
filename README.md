@@ -52,7 +52,10 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   can travel along a path across the page, and Ready scenes add a title, points, a big number, a
   quote, a countdown or an ending with their moves set. Add a character puts in a flat, fully
   dressed talking man or boy (Chassidim with a shtreimel or hat, a grandfather, a boy and more)
-  whose mouth follows a voice, worked out on the computer from the sound itself.
+  whose mouth and face follow a voice, worked out on the computer from the sound itself: record
+  your own voice right on him, type words for him to say in a natural man's voice, or change a
+  recording into another man's voice (ElevenLabs, through the site's own small server, `server.mjs`,
+  which keeps the key; set `ELEVENLABS_API_KEY` in Railway).
 - **Everything is an object.** Pictures, photos and shapes are all things you click to pick, drag
   to move, pull a corner to resize and turn with the round handle, all with one tool (Arrange).
   Pictures keep their original pixels, so making something tiny and then big again never blurs
