@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CHARACTER_PRESETS } from './character.ts'
 import { blinkAt, characterMomentAt, FACE_LETTERS, FACE_RATE, faceTrack, LIP_LETTERS, LIP_RATE, lipShapeAt, lipTrack } from './lips.ts'
-import { wordsFromLetters } from './voices.ts'
+import { asksForPeople, wordsFromLetters } from './voices.ts'
 import { readCharacter, readSound } from './read.ts'
 import type { Sound } from './types.ts'
 
@@ -113,5 +113,12 @@ describe('typed voices', () => {
     expect(words[1].start).toBeCloseTo(0.5)
     expect(words[1].end).toBeCloseTo(0.88)
     expect(wordsFromLetters(null)).toEqual([])
+  })
+})
+
+describe('kosher sounds', () => {
+  it('allows men’s voices and never women’s or mixed groups', () => {
+    for (const text of ['a woman laughing', 'girls choir', 'crowd cheering', 'children playing', 'זמרת שרה']) expect(asksForPeople(text)).toBe(true)
+    for (const text of ['rain on a window', 'calm piano', 'a man laughing', 'men’s choir singing a niggun', 'here comes the train', 'sheep in a field']) expect(asksForPeople(text)).toBe(false)
   })
 })

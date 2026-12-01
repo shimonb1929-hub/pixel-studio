@@ -55,7 +55,11 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   whose mouth and face follow a voice, worked out on the computer from the sound itself: record
   your own voice right on him, type words for him to say in a natural man's voice, or change a
   recording into another man's voice (ElevenLabs, through the site's own small server, `server.mjs`,
-  which keeps the key; set `ELEVENLABS_API_KEY` in Railway).
+  which keeps the key; set `ELEVENLABS_API_KEY` in Railway). Voices can also be changed right on the
+  computer (deeper or higher at the same speed, warmth, brightness, echo, robot, and ready looks),
+  and through the site: Make a sound turns words into a sound effect or background music (any
+  voices are men's only), More exact words hears Hebrew and Yiddish better, and Clean up the voice takes
+  noise away.
 - **Everything is an object.** Pictures, photos and shapes are all things you click to pick, drag
   to move, pull a corner to resize and turn with the round handle, all with one tool (Arrange).
   Pictures keep their original pixels, so making something tiny and then big again never blurs

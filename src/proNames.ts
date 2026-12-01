@@ -29,6 +29,10 @@ export const PRO_NAMES: Record<string, string> = {
   'His voice': 'Lip sync',
   'Men’s voices': 'Text to speech, Voice changer',
   'His face': 'Facial expressions',
+  'Make a sound': 'Sound effects, AI music',
+  'More exact words': 'Speech to text, Transcription',
+  'Clean up the voice': 'Voice isolation, Noise reduction',
+  'Change how it sounds': 'Voice changer, Pitch shift, Audio effects',
   // Starting designs
   'Ready layouts': 'Templates',
   'Keep as my layout': 'Save as Template',

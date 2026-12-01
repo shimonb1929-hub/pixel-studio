@@ -1,4 +1,4 @@
-import { Captions, CircleHelp, FileDown, Mic, Music, Square, Trash2, Upload, Wand2 } from 'lucide-react'
+import { AudioLines, Captions, Sparkles, CircleHelp, FileDown, Mic, Music, Square, Trash2, Upload, Wand2 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createId } from '../../editor/document.ts'
 import { downloadBlob } from '../../editor/io.ts'
@@ -13,7 +13,9 @@ import { clamp, formatTime, MAX_SCENE_SECONDS, timeline, withScene } from '../..
 import { addSound, MAX_SOUND_FILE, removeSound, withCaptions, withSound, withWord } from '../../video/sounds.ts'
 import type { CaptionLook, CaptionPlace, Sound } from '../../video/types.ts'
 import { seconds } from '../../video/words.ts'
+import { cleanVoice, exactWords, musicFrom, soundEffect, voiceProblemText } from '../../video/voices.ts'
 import { Tooltip } from '../Tooltip.tsx'
+import { VoiceChanger } from './VoiceChanger.tsx'
 import { Button, inputClass, Slider } from '../ui.tsx'
 
 type Change = (label: string, fn: (doc: EditorDocument) => EditorDocument, mergeKey?: string) => void
@@ -107,6 +109,20 @@ export function ColorPick({ label, help, value, onPick }: { label: string; help:
       </span>
       <span className="text-[12px] text-ink-2">{label}</span>
     </Tooltip>
+  )
+}
+
+// A button that opens the voice changer for a voice.
+export function VoiceChangerToggle({ sound, onChange }: { sound: Sound; onChange: Change }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mt-3">
+      <Button className="h-8 px-2 text-[12px]" aria-expanded={open} onClick={() => setOpen((o) => !o)} tip={{ title: t('Change how it sounds'), description: t('Make the voice deeper or higher, warmer, with an echo or like a robot, so it doesn’t sound like you.') }}>
+        <AudioLines size={14} />
+        {t('Change how it sounds')}
+      </Button>
+      {open && <VoiceChanger sound={sound} onChange={onChange} />}
+    </div>
   )
 }
 
@@ -222,6 +238,64 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
     }
   }
 
+  // Online helpers, through Pixel Studio's own site.
+  const [online, setOnline] = useState<string | null>(null)
+
+  async function findExactWords(sound: Sound) {
+    setProblem(null)
+    setOnline('words')
+    try {
+      const language = speech === 'hebrew' ? 'heb' : speech === 'english' ? 'eng' : null
+      const heard = await exactWords(sound.data, language)
+      const end = sound.from + playedLength(sound)
+      const words = heard.filter((w) => w.end > sound.from && w.start < end)
+      onChange(t('Words from speech'), (d) => withCaptions(withSound(d, sound.id, { words }), d.video?.captions ?? {}))
+      if (!words.length) setProblem(t('No words were heard in this voice.'))
+    } catch (error) {
+      console.warn('Exact words failed', error)
+      setProblem(voiceProblemText(error))
+    } finally {
+      setOnline(null)
+    }
+  }
+
+  async function cleanUp(sound: Sound) {
+    setProblem(null)
+    setOnline('clean')
+    try {
+      const data = await cleanVoice(sound.data)
+      const made = await soundFromFile(data, sound.name, 'voice', sound.id, sound.start)
+      onChange(t('Clean up the voice'), (d) => withSound(d, sound.id, { data: made.data, duration: made.duration, lips: made.lips, face: made.face }))
+    } catch (error) {
+      console.warn('Clean up failed', error)
+      setProblem(voiceProblemText(error))
+    } finally {
+      setOnline(null)
+    }
+  }
+
+  const [maker, setMaker] = useState<{ kind: 'effect' | 'music'; text: string; seconds: number } | null>(null)
+
+  async function makeSound() {
+    if (!maker?.text.trim()) return
+    setProblem(null)
+    setOnline('make')
+    try {
+      const text = maker.text.trim()
+      const data = maker.kind === 'effect' ? await soundEffect(text, maker.seconds) : await musicFrom(text, maker.seconds)
+      const sound = await soundFromFile(data, text.length > 24 ? `${text.slice(0, 24)}…` : text, 'music', createId('sound'), maker.kind === 'effect' ? at : 0)
+      const made: Sound = maker.kind === 'effect' ? { ...sound, volume: 1, fadeIn: 0, fadeOut: 0, quieter: false } : sound
+      onChange(maker.kind === 'effect' ? t('Add a sound effect') : t('Add music'), (d) => addSound(d, made))
+      setOpenId(made.id)
+      setMaker(null)
+    } catch (error) {
+      console.warn('Making a sound failed', error)
+      setProblem(voiceProblemText(error))
+    } finally {
+      setOnline(null)
+    }
+  }
+
   const soundRow = (sound: Sound) => {
     const Icon = sound.kind === 'music' ? Music : Mic
     const on = sound.id === openId
@@ -277,6 +351,7 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
             </label>
           </Tooltip>
         )}
+        {sound.kind === 'voice' && <VoiceChangerToggle key={sound.id} sound={sound} onChange={onChange} />}
         {sound.kind === 'voice' && (
           <div className="mt-3">
             <div className="flex items-center gap-2">
@@ -294,6 +369,16 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
               >
                 <Wand2 size={14} />
                 {sound.words?.length ? t('Listen again') : t('Find the words')}
+              </Button>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <Button className="h-8 px-2 text-[12px]" disabled={!!listening || !!online} onClick={() => void findExactWords(sound)} tip={{ title: t('More exact words'), description: t('Sends the voice through Pixel Studio’s site to ElevenLabs, which hears Hebrew and Yiddish much better. Needs the internet.') }}>
+                <Captions size={14} />
+                {online === 'words' ? t('Listening…') : t('More exact words')}
+              </Button>
+              <Button className="h-8 px-2 text-[12px]" disabled={!!listening || !!online} onClick={() => void cleanUp(sound)} tip={{ title: t('Clean up the voice'), description: t('Takes away noise and echo around the voice, through Pixel Studio’s site. Undo brings the old one back.') }}>
+                <Sparkles size={14} />
+                {online === 'clean' ? t('Cleaning…') : t('Clean up the voice')}
               </Button>
             </div>
             {busy && listening && (
@@ -385,6 +470,43 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
             <Mic size={14} />
             {t('Record')}
           </Button>
+        )}
+      </div>
+      <div className="mt-2">
+        <Button className="h-9 px-2 text-[12px]" aria-expanded={!!maker} onClick={() => setMaker((m) => (m ? null : { kind: 'effect', text: '', seconds: 4 }))} tip={{ title: t('Make a sound'), description: t('Type what you want to hear: a sound effect like rain or a door, or music for the background. Made by ElevenLabs, through Pixel Studio’s site.') }}>
+          <Sparkles size={14} />
+          {t('Make a sound')}
+        </Button>
+        {maker && (
+          <div role="group" aria-label={t('Make a sound')} className="mt-2 rounded-lg border border-line bg-subtle p-2">
+            <div className="flex flex-wrap gap-1.5">
+              <Pick label={t('Sound effect')} help={t('A short sound of a thing, nature, an animal or a machine.')} on={maker.kind === 'effect'} onPick={() => setMaker({ ...maker, kind: 'effect', seconds: Math.min(maker.seconds, 22) })} />
+              <Pick label={t('Music')} help={t('Background music. If it has singing, only men’s voices.')} on={maker.kind === 'music'} onPick={() => setMaker({ ...maker, kind: 'music', seconds: Math.max(maker.seconds, 30) })} />
+            </div>
+            <textarea
+              aria-label={t('What it sounds like')}
+              value={maker.text}
+              maxLength={450}
+              rows={2}
+              dir="auto"
+              placeholder={maker.kind === 'effect' ? t('Like: rain on a window, a door creaking') : t('Like: calm piano, happy and light')}
+              onChange={(e) => setMaker({ ...maker, text: e.target.value })}
+              className={`${inputClass} mt-2 w-full resize-y px-2 py-1.5 text-[13px]`}
+            />
+            <Slider
+              className="mt-2"
+              label={t('How long')}
+              help={t('How many seconds of sound to make.')}
+              pro={false}
+              value={maker.kind === 'effect' ? (maker.seconds - 1) / 21 : (maker.seconds - 10) / 170}
+              display={seconds(maker.seconds)}
+              onChange={(p) => setMaker({ ...maker, seconds: maker.kind === 'effect' ? Math.round(1 + p * 21) : Math.round(10 + p * 170) })}
+            />
+            <Button variant="primary" className="mt-2 h-9 px-2 text-[12px]" disabled={!!online || !maker.text.trim()} onClick={() => void makeSound()} tip={{ title: t('Make it'), description: t('Makes the sound and adds it to the video, starting with this scene.') }}>
+              <Wand2 size={14} />
+              {online === 'make' ? t('Making it…') : t('Make it')}
+            </Button>
+          </div>
         )}
       </div>
       {problem && <p role="alert" className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-300">{problem}</p>}

@@ -6,13 +6,13 @@ import { t } from '../../i18n/i18n.ts'
 import { soundFromFile, voiceMoves } from '../../video/audio.ts'
 import { MOODS, type Mood } from '../../video/lips.ts'
 import { formatTime } from '../../video/motion.ts'
-import { changeVoice, menVoices, speakWords, VoiceError, type ManVoice, type VoiceProblem } from '../../video/voices.ts'
+import { changeVoice, menVoices, speakWords, voiceProblemText, type ManVoice } from '../../video/voices.ts'
 import { AGE_KINDS, ARM_POSES, BEARD_KINDS, CHARACTER_HEIGHT, CHARACTER_PRESET_LIST, CHARACTER_PRESETS, CHARACTER_WIDTH, COAT_KINDS, drawCharacter, HAIR_COLORS, HAT_KINDS, SKIN_TONES, type CharacterLook } from '../../video/character.ts'
 import { ageName, beardName, coatName, hatName, moodName, poseName, presetName, withCharacter } from '../../video/characters.ts'
 import { addSound, withCaptions, withSound } from '../../video/sounds.ts'
 import { Tooltip } from '../Tooltip.tsx'
 import { Button, inputClass } from '../ui.tsx'
-import { ColorPick, Pick, Section } from './SoundPanel.tsx'
+import { ColorPick, Pick, Section, VoiceChangerToggle } from './SoundPanel.tsx'
 
 type Change = (label: string, fn: (doc: EditorDocument) => EditorDocument, mergeKey?: string) => void
 
@@ -67,21 +67,9 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
   }, [recording])
   useEffect(() => () => recordingRef.current?.recorder.stop(), [])
 
-  function say(problem: VoiceProblem) {
-    switch (problem) {
-      case 'no-key': return t('Typed voices need the voice key on the site. Recording your own voice works now.')
-      case 'no-server': return t('Typed voices work on the live site. Recording your own voice works here too.')
-      case 'offline': return t('The site can’t be reached. Check the internet connection, then try again.')
-      case 'busy': return t('Many voices were asked for just now. Wait a minute, then try again.')
-      case 'used-up': return t('Today’s voices for the site are used up. Try again tomorrow, or record your own voice.')
-      case 'too-long': return t('This recording is too long to change. Try one of a few minutes.')
-      case 'failed': return t('The voice couldn’t be made. Try again in a moment.')
-    }
-  }
-
   function failed(error: unknown) {
     console.warn('Voice failed', error)
-    setProblem(error instanceof VoiceError ? say(error.problem) : t('The voice couldn’t be made. Try again in a moment.'))
+    setProblem(voiceProblemText(error))
   }
 
   // A new voice in the video, starting with this scene, and he speaks with it.
@@ -271,6 +259,7 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
           </div>
         )}
         {voices.length === 0 && !typing && <p className="mt-1.5 text-[11px] leading-snug text-ink-3">{t('Record his voice, type his words, or add a voice in Sound and words.')}</p>}
+        {voice && !recording && <VoiceChangerToggle key={voice.id} sound={voice} onChange={onChange} />}
         {(needsLips || busy === 'add') && <p role="status" className="mt-1.5 text-[11px] text-ink-3">{t('Matching his mouth to the voice…')}</p>}
         {problem && <p role="alert" className="mt-2 rounded-lg bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-300">{problem}</p>}
       </Section>

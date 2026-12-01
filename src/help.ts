@@ -50,6 +50,22 @@ export const GOALS: Goal[] = [
     keywords: ['sound', 'music', 'audio', 'voice', 'record', 'narration', 'captions', 'subtitles', 'srt', 'transcribe', 'speech', 'words'],
   },
   {
+    id: 'voice-change',
+    goal: msg('Change how a voice sounds'),
+    how: msg('In the video studio, open a voice under Sound and words and press Change how it sounds. Pick a ready voice like Deeper man or Giant, or move How high, Warmth, Echo and Robot. Press Listen, then Keep this voice.'),
+    action: 'video-studio',
+    pro: 'Voice changer, Pitch shift, Audio effects, Reverb',
+    keywords: ['voice changer', 'pitch', 'deeper', 'higher', 'robot', 'echo', 'reverb', 'disguise', 'voice effect'],
+  },
+  {
+    id: 'sound-maker',
+    goal: msg('Add a sound effect or background music'),
+    how: msg('In the video studio, press Make a sound under Sound and words. Pick Sound effect or Music, type what it sounds like, and press Make it. Any voices are men’s only.'),
+    action: 'video-studio',
+    pro: 'Sound effects, SFX, AI music, Stock music',
+    keywords: ['sound effect', 'sfx', 'music', 'background music', 'soundtrack', 'rain', 'noise', 'ambience'],
+  },
+  {
     id: 'lighter',
     goal: msg('Make a photo lighter or darker'),
     how: msg('Click the photo, choose Adjust, and move the Brightness slider. Contrast makes darks darker and lights lighter.'),

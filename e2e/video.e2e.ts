@@ -257,3 +257,50 @@ test('men’s voices through our own site: he says typed words, the words show, 
   await expect(character.getByRole('button', { name: 'Happy' })).toHaveAttribute('aria-pressed', 'true')
   expect(asked).toEqual(['/api/voices', '/api/speak', '/api/change-voice'])
 })
+
+test('voice settings on this computer: a ready voice, listen, keep it, and undo', async ({ page, context }) => {
+  const outside = await blockOutsideSites(context)
+  await newDesign(page, 320, 180)
+  await page.getByRole('button', { name: 'Video', exact: true }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await sounds(page).getByRole('button', { name: 'Voice', exact: true }).click()
+  await (await chooser).setFiles({ name: 'hello-voice.wav', mimeType: 'audio/wav', buffer: await readFile('e2e/files/hello-voice.wav') })
+  await expect(sounds(page).getByRole('list', { name: 'Sounds' })).toContainText('hello-voice')
+
+  await sounds(page).getByRole('button', { name: 'Change how it sounds' }).click()
+  const changer = sounds(page).getByRole('group', { name: 'Change how it sounds' })
+  await expect(changer.getByRole('button', { name: 'Keep this voice' })).toBeDisabled()
+  await changer.getByRole('button', { name: 'Giant' }).click()
+  await expect(changer.getByRole('slider', { name: 'How high' })).toHaveAttribute('aria-valuetext', '-8')
+  await changer.getByRole('button', { name: 'Listen' }).click()
+  await expect(changer.getByRole('button', { name: 'Stop' })).toBeVisible()
+  await changer.getByRole('button', { name: 'Stop' }).click()
+  await changer.getByRole('button', { name: 'Keep this voice' }).click()
+  // Kept: the sliders go back to the middle, and Undo brings the first voice back.
+  await expect(changer.getByRole('slider', { name: 'How high' })).toHaveAttribute('aria-valuetext', '0')
+  await expect(page.getByRole('button', { name: /^Undo/ }).first()).toBeEnabled()
+  expect(outside).toEqual([])
+})
+
+test('make a sound from words, through our own site, and nothing of people', async ({ page }) => {
+  const wav = await readFile('e2e/files/hello-voice.wav')
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/api/sound-effect') {
+      const asked = route.request().postDataJSON() as { text: string; seconds: number }
+      expect(asked.text).not.toMatch(/woman/)
+      return route.fulfill({ body: wav, contentType: 'audio/wav' })
+    }
+    return route.fulfill({ status: 404, json: { error: 'not-found' } })
+  })
+  await newDesign(page, 320, 180)
+  await page.getByRole('button', { name: 'Video', exact: true }).click()
+  await sounds(page).getByRole('button', { name: 'Make a sound' }).click()
+  const maker = sounds(page).getByRole('group', { name: 'Make a sound' })
+  await maker.getByRole('textbox', { name: 'What it sounds like' }).fill('a woman laughing')
+  await maker.getByRole('button', { name: 'Make it' }).click()
+  await expect(sounds(page).getByRole('alert')).toContainText('Only men’s and boys’ voices')
+  await maker.getByRole('textbox', { name: 'What it sounds like' }).fill('rain on a window')
+  await maker.getByRole('button', { name: 'Make it' }).click()
+  await expect(sounds(page).getByRole('list', { name: 'Sounds' })).toContainText('rain on a window')
+})
