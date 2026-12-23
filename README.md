@@ -91,6 +91,14 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   can be recolored and reshaped (the picture it makes is kept, hidden, below them). Each page of a
   PDF becomes a page of the design, drawn at print detail; pdf.js reads it, again loaded only when
   needed.
+- **Word documents open.** A .docx file (also what Google Docs downloads) opens on pages of its own
+  size with its margins and columns: headings, bold and colored words, lists, notes and page numbers,
+  tables as real tables and pictures as pictures, in the order they're read. The words run from page
+  to page and can be changed anywhere. Hebrew and Yiddish documents keep their right-to-left
+  paragraphs, fonts and sizes. It is read here in the browser, by `src/editor/docx.ts`.
+- **Long text fills pages by itself.** When a text runs off its page, "Go on over new pages" ends it
+  at the margin and adds as many pages as the rest needs. A story runs through boxes on any pages:
+  typing on page 2 moves the words on page 9, and deleting a page gives its words to the others.
 - **Several things at once, without folders.** Drag a box around things (or Shift+click them) to
   pick several; they move, resize, turn, recolor and delete together. "Keep together" makes them
   one thing: a click on any part picks it all, a double-click picks just that part, and the Layers

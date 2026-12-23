@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isProjectFile, packProject, renameProject, PROJECT_VERSION, ProjectError, unpackProject, validateManifest, type ProjectLayer, type ProjectManifest } from './project.ts'
+import { isProjectFile, packProject, renameProject, PROJECT_VERSION, ProjectError, storiesOnce, unpackProject, validateManifest, type ProjectLayer, type ProjectManifest } from './project.ts'
 import { NO_ADJUSTMENTS } from './adjust.ts'
 
 const pixels = (patch: Partial<Extract<ProjectLayer, { kind: 'raster' }>> = {}): ProjectLayer => ({
@@ -293,6 +293,16 @@ describe('project files', () => {
       const layer = words({ flow: wrong as unknown as typeof flow })
       expect(() => validateManifest(manifest({ layers: [layer], activeLayer: 0 })), JSON.stringify(wrong)).toThrow(ProjectError)
     }
+  })
+
+  it('keeps the words of a story once in the file, however many pages it runs over', async () => {
+    const flow = { story: 'story-1', index: 0, full: 'One two three four', start: 0, end: 8, height: 30 }
+    const page = (layer: ProjectLayer) => ({ background: '#ffffff', layers: [layer], activeLayer: 0 })
+    const pages = [page(words({ wrap: true, text: 'One two', flow })), page(words({ wrap: true, text: 'three four', flow: { ...flow, index: 1, start: 8, end: 18 } }))]
+    const file = packProject(manifest({ pages: storiesOnce(pages), page: 0, layers: [], activeLayer: -1 }), [])
+    expect((await file.text()).split('One two three four')).toHaveLength(2)
+    const { manifest: read } = await unpackProject(file)
+    expect(read.pages).toEqual(pages)
   })
 
   it('keeps bent text and text along the edge of a shape, and turns away damaged ones', async () => {

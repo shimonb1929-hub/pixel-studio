@@ -570,6 +570,22 @@ export const GOALS: Goal[] = [
     keywords: ['spread', 'spreads', 'facing pages', 'two pages', 'book', 'booklet', 'magazine', 'side by side'],
   },
   {
+    id: 'word-document',
+    goal: msg('Open a Word document as a design'),
+    how: msg('Press Open and pick the .docx file. Its words, headings, lists, tables and pictures come in on pages of the same size, ready to be moved and changed. From Google Docs, download the document as Microsoft Word first.'),
+    action: 'open',
+    pro: 'Place, Import Word',
+    keywords: ['word', 'docx', 'doc', 'microsoft word', 'google docs', 'document', 'import', 'place', 'letter', 'article', 'book', 'manuscript'],
+  },
+  {
+    id: 'long-text',
+    goal: msg('Let a long text fill many pages'),
+    how: msg('Paste or type the text and pull its box as wide as you want it. When it runs off the bottom of the page, press Go on over new pages in the Text panel. Pages are added until every word fits.'),
+    action: 'fill-pages',
+    pro: 'Autoflow, Smart text reflow, Long documents',
+    keywords: ['book', 'chapter', 'article', 'long text', 'many pages', 'autoflow', 'overflow', 'story', 'run on'],
+  },
+  {
     id: 'flow',
     goal: msg('Let text flow on to another box or page'),
     how: msg('Click the text, press Wrap in a box, then Continue in another box and draw the next box. The words flow on by themselves.'),

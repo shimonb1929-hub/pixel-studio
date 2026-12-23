@@ -53,7 +53,21 @@ function fromLetters(letters: SpanStyle[], base: TextStyle): TextSpan[] | undefi
 // span that now says the same as the main style is dropped).
 export function tidySpans(spans: TextSpan[] | undefined, base: TextStyle, length: number): TextSpan[] | undefined {
   if (!spans?.length) return undefined
-  return fromLetters(perLetter(spans, length), base)
+  // Spans in order, as they nearly always are, are tidied one by one: a story over many pages has
+  // far too many letters to go through each of them.
+  if (spans.some((span, i) => i > 0 && span.start < spans[i - 1].end)) return fromLetters(perLetter(spans, length), base)
+  const tidy: TextSpan[] = []
+  for (const span of spans) {
+    const start = Math.max(0, span.start)
+    const end = Math.min(length, span.end)
+    if (start >= end) continue
+    const style = differences(span.style, base)
+    if (Object.keys(style).length === 0) continue
+    const last = tidy[tidy.length - 1]
+    if (last && last.end === start && sameStyle(last.style, style)) last.end = end
+    else tidy.push({ start, end, style })
+  }
+  return tidy.length ? tidy : undefined
 }
 
 // Gives the letters from `start` to `end` a different look.

@@ -1,9 +1,9 @@
 import { replaceSpans } from '../text/spans.ts'
-import { changeStories, reflowText } from '../text/textFlow.ts'
+import { changeStories } from '../text/textFlow.ts'
 import { changeText, textName } from '../text/textLayer.ts'
-import { allPages, pageIndex } from './pages.ts'
+import { allPages, mapPages } from './pages.ts'
 import { fitTable } from './table.ts'
-import type { DesignPage, EditorDocument, Layer, TextSpan, TextStyle } from './types.ts'
+import type { EditorDocument, Layer, TextSpan, TextStyle } from './types.ts'
 
 // Find and change (pro: Find/Change): finds words in every text, every box a story runs through and
 // every table cell, on every page, and changes them all at once. Hebrew, Yiddish and English words
@@ -47,21 +47,19 @@ export function replaceIn(text: string, spans: TextSpan[] | undefined, style: Te
   return { text: next, ...(moved ? { spans: moved } : {}), count: found.length }
 }
 
-// What can be searched on a page: plain texts, each story once, and every table cell. Page numbers
-// count themselves, so they're left alone.
-function pageTexts(layers: Layer[]): string[] {
-  const texts: string[] = []
-  const stories = new Set<string>()
+// How many times the words are on a page: in plain texts, in the part of a story each box shows, and
+// in every table cell. Page numbers count themselves, so they're left alone.
+function countOn(layers: Layer[], pattern: RegExp): number {
+  let count = 0
   for (const layer of layers) {
     if (layer.kind === 'text' && !layer.pageNumber) {
-      if (!layer.flow) texts.push(layer.text)
-      else if (!stories.has(layer.flow.story)) {
-        stories.add(layer.flow.story)
-        texts.push(layer.flow.full)
-      }
-    } else if (layer.kind === 'table') texts.push(...layer.cells.flat())
+      const { flow } = layer
+      // Words that run on from one box into the next count where they start.
+      if (flow) count += findIn(flow.full, pattern).filter((f) => f.start >= flow.start && f.start < flow.end).length
+      else count += findIn(layer.text, pattern).length
+    } else if (layer.kind === 'table') for (const cell of layer.cells.flat()) count += findIn(cell, pattern).length
   }
-  return texts
+  return count
 }
 
 export interface FindResult {
@@ -77,7 +75,7 @@ export function countFound(doc: EditorDocument, query: string, options: FindOpti
   let count = 0
   const pages: number[] = []
   allPages(doc).forEach((page, i) => {
-    const here = pageTexts(page.layers).reduce((sum, text) => sum + findIn(text, pattern).length, 0)
+    const here = countOn(page.layers, pattern)
     if (here > 0) pages.push(i)
     count += here
   })
@@ -111,13 +109,7 @@ function changeLayers(layers: Layer[], pattern: RegExp, replacement: string): { 
     }
     return layer
   })
-  const flowed = changeStories(changed, (text, spans, style) => {
-    const result = replaceIn(text, spans, style, pattern, replacement)
-    if (!result) return null
-    count += result.count
-    return result
-  })
-  return { layers: flowed, count }
+  return { layers: count ? changed : layers, count }
 }
 
 // Every found word, on every page, changed to `replacement`, and how many were changed. Returns the
@@ -126,22 +118,15 @@ export function replaceEverywhere(doc: EditorDocument, query: string, replacemen
   const pattern = findPattern(query, options)
   if (!pattern) return { doc, count: 0 }
   let count = 0
-  const fix = (layers: Layer[], width: number, height: number): Layer[] => {
+  const next = mapPages(doc, (layers) => {
     const result = changeLayers(layers, pattern, replacement)
-    if (result.count === 0) return layers
     count += result.count
-    // Stories running through several boxes share their words out again.
-    return reflowText({ ...doc, width, height, layers: result.layers }).layers
-  }
-  if (!doc.pages) {
-    const layers = fix(doc.layers, doc.width, doc.height)
-    return count ? { doc: { ...doc, layers }, count } : { doc, count: 0 }
-  }
-  const open = pageIndex(doc)
-  const pages = allPages(doc).map((page): DesignPage => {
-    const layers = fix(page.layers, page.width, page.height)
-    return layers === page.layers ? page : { ...page, layers }
+    return result.layers
   })
-  if (count === 0) return { doc, count: 0 }
-  return { doc: { ...doc, layers: pages[open].layers, pages: pages.map((p, i) => (i === open ? doc.pages![i] : p)) }, count }
+  const flowed = changeStories(next, (text, spans, [box]) => {
+    const result = replaceIn(text, spans, box.style, pattern, replacement)
+    if (result) count += result.count
+    return result
+  })
+  return { doc: flowed, count }
 }

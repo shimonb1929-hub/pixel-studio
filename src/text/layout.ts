@@ -53,6 +53,10 @@ export interface LayoutSettings {
   // How tall every row is for text that flows around things, when some words are bigger than the
   // rest. Missing: one line of the text's own size.
   rowHeight?: number
+  // For part of a longer text: which way its first paragraph reads when it began before this part,
+  // and whether its last paragraph goes on after it.
+  lead?: Direction
+  goesOn?: boolean
 }
 
 // What words with a look of their own do to the lines and paragraphs they're in.
@@ -560,6 +564,7 @@ export function layoutText(
   let offset = 0
   let row = 0
   let count = 0
+  const lastParagraph = settings.goesOn ? text.split('\n').length - 1 : -1
   for (const whole of text.split('\n')) {
     const paragraphIndex = count++
     // The big first letter stands beside the first lines, so the first paragraph starts after it.
@@ -567,7 +572,7 @@ export function layoutText(
     const paragraph = whole.slice(skip)
     offset += skip
     // A paragraph with no letters reads like the text as a whole.
-    const paragraphDirection = settings.direction === 'auto' ? (firstStrongDirection(paragraph) ?? (skip ? cap!.direction : direction)) : settings.direction
+    const paragraphDirection = settings.direction === 'auto' ? ((paragraphIndex === 0 && settings.lead) || (firstStrongDirection(paragraph) ?? (skip ? cap!.direction : direction))) : settings.direction
     const levels = readingLevels(paragraph, paragraphDirection)
     const at = offset
     // Rows beside the big first letter have less room: those whose top is above its bottom, as
@@ -602,7 +607,7 @@ export function layoutText(
       const reach = lineReach(offset + start, offset + start + full.length + (last ? 1 : 0))
       const top = line.row * lineHeight + paragraphIndex * gap + pushed
       pushed += reach.height - lineHeight
-      raw.push({ start: offset + start, full, direction: paragraphDirection, last, runs, row: line.row, slot: line.slot, paragraph: paragraphIndex, hyphen: !!line.hyphen, align, top, ...reach })
+      raw.push({ start: offset + start, full, direction: paragraphDirection, last: last && paragraphIndex !== lastParagraph, runs, row: line.row, slot: line.slot, paragraph: paragraphIndex, hyphen: !!line.hyphen, align, top, ...reach })
       start += full.length
       row = line.row + 1
     })

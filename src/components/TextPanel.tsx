@@ -1,4 +1,4 @@
-import { AlignCenter, AlignJustify, CaseUpper, AlignLeft, AlignRight, ChevronDown, Bold, CircleHelp, Columns2, FlipVertical2, Italic, LayoutGrid, List, ListOrdered, Minus, Plus, Search, Shapes, Spline, Strikethrough, Subscript, Superscript, Underline, WrapText, X, type LucideIcon } from 'lucide-react'
+import { AlignCenter, AlignJustify, CaseUpper, AlignLeft, AlignRight, ChevronDown, Bold, BookCopy, CircleHelp, Columns2, FlipVertical2, Italic, LayoutGrid, List, ListOrdered, Minus, Plus, Search, Shapes, Spline, Strikethrough, Subscript, Superscript, Underline, WrapText, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { shortcut } from '../keys.ts'
 import type { Gradient } from '../editor/gradient.ts'
@@ -614,6 +614,8 @@ export interface TextPanelProps {
   flow?: { box: number; boxes: number } | null
   // Adds a box for the text to continue in. Missing while typing or with several things picked.
   onContinue?: () => void
+  // Lets a text that runs off its page go on over new pages.
+  onFillPages?: () => void
   // Turns the letters into shapes. Missing while typing or with several things picked.
   onIntoShapes?: () => void
   // Changes the letters to capitals or small letters. Missing while typing, or when the words have
@@ -984,6 +986,23 @@ export function TextPanel(props: TextPanelProps) {
               {t('Wrap in a box')}
             </button>
           </Tooltip>
+          )}
+          {props.onFillPages && (
+            <Tooltip
+              title={t('Go on over new pages')}
+              description={t('This text runs off the bottom of its page. This ends it there and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.')}
+              className="flex"
+            >
+              <button
+                type="button"
+                aria-label={t('Go on over new pages')}
+                onClick={props.onFillPages}
+                className="flex h-8 items-center gap-1.5 rounded-lg bg-accent-soft px-2.5 text-[12px] font-medium text-accent transition-colors hover:brightness-95"
+              >
+                <BookCopy size={15} />
+                {t('Go on over new pages')}
+              </button>
+            </Tooltip>
           )}
           {props.onContinue && (
             <Tooltip

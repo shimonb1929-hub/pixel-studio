@@ -1,7 +1,7 @@
 import { arrangeBox } from '../editor/arrange.ts'
 import { rings } from '../editor/combine.ts'
 import { canFill } from '../editor/objects.ts'
-import { pageIndex } from '../editor/pages.ts'
+import { mapPages } from '../editor/pages.ts'
 import { pixelVersion } from '../editor/pixelVersion.ts'
 import { fitTable } from '../editor/table.ts'
 import { applyAffine, boxCorners, boxMatrix, translateAffine, type Affine } from '../editor/transform.ts'
@@ -184,8 +184,6 @@ export function wrapLayers(layers: Layer[]): Layer[] {
   return changed ? next : layers
 }
 
-// The design with text flowing around pictures and shapes on every page, and text running from box
-// to box split again. The same design when nothing changes.
 // Tables fitted to their rows again (a font that arrived can make the words taller).
 function fitTables(layers: Layer[]): Layer[] {
   let changed = false
@@ -198,20 +196,8 @@ function fitTables(layers: Layer[]): Layer[] {
   return changed ? fitted : layers
 }
 
+// The design with text flowing around pictures and shapes on every page, and text running from box
+// to box split again. The same design when nothing changes.
 export function settleText(doc: EditorDocument): EditorDocument {
-  const layers = wrapLayers(fitTables(doc.layers))
-  let next = reflowText(layers === doc.layers ? doc : { ...doc, layers })
-  const index = pageIndex(doc)
-  if (next.pages) {
-    let changed = false
-    const pages = next.pages.map((page, i) => {
-      if (i === index) return page
-      const wrapped = wrapLayers(fitTables(page.layers))
-      if (wrapped === page.layers) return page
-      changed = true
-      return { ...page, layers: reflowText({ ...next, layers: wrapped, pages: undefined, pageIndex: undefined }).layers }
-    })
-    if (changed) next = { ...next, pages }
-  }
-  return next
+  return reflowText(mapPages(doc, (layers) => wrapLayers(fitTables(layers))))
 }

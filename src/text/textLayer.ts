@@ -4,7 +4,7 @@ import { mapPath } from '../editor/path.ts'
 import { boxPoint, type TransformBox } from '../editor/transform.ts'
 import type { EditorDocument, Point, TextLayer, TextStyle } from '../editor/types.ts'
 import { cssFont, fontReady, fontStack, fontsVersion, loadFont } from './fonts.ts'
-import { indexAt, layoutText, type DropCap, type LineLooks, type TabGap, listStartAt, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
+import { firstStrongDirection, indexAt, layoutText, type LayoutSettings, type DropCap, type LineLooks, type TabGap, listStartAt, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
 import { paragraphAlign, raiseShift, styleAt, styledPieces, tidySpans } from './spans.ts'
 import { avoidSlots } from './avoid.ts'
 import { curvedIndexAt, curvedText, isCurved, type CurvedText } from './textCurve.ts'
@@ -57,6 +57,21 @@ function measuredBaseline(style: TextStyle, lineHeight: number): number | undefi
 
 // Measures text exactly as it will be drawn: same font, letter spacing and direction.
 export function textMeasure(style: TextStyle): TextMeasure {
+  // Asked for once for every few letters, so each look is made ready only once.
+  const key = `${style.font}|${style.size}|${style.weight}|${style.italic}|${style.smallCaps}|${style.letterSpacing}|${style.lineHeight}`
+  if (measuresFor !== fontsVersion() || measures.size > 500) {
+    measures.clear()
+    measuresFor = fontsVersion()
+  }
+  let measure = measures.get(key)
+  if (!measure) measures.set(key, (measure = newMeasure(style)))
+  return measure
+}
+
+const measures = new Map<string, TextMeasure>()
+let measuresFor = -1
+
+function newMeasure(style: TextStyle): TextMeasure {
   const ctx = measuringContext()
   const font = cssFont(style)
   const spacing = `${style.letterSpacing * style.size}px`
@@ -148,6 +163,20 @@ function lineLooks(layer: TextLayer): LineLooks | undefined {
   }
 }
 
+// Where a box a story runs through starts or ends inside a paragraph: the paragraph still reads the
+// way it began, and its last line here isn't the paragraph's last.
+export function flowEdges({ flow, text }: TextLayer): Pick<LayoutSettings, 'lead' | 'goesOn'> {
+  if (!flow) return {}
+  const { full, start, end } = flow
+  const edges: Pick<LayoutSettings, 'lead' | 'goesOn'> = {}
+  if (start > 0 && full[start - 1] !== '\n') {
+    const lead = firstStrongDirection(full.slice(full.lastIndexOf('\n', start - 1) + 1, start))
+    if (lead) edges.lead = lead
+  }
+  if (end < full.length && end > start && full[end - 1] !== '\n' && text) edges.goesOn = true
+  return edges
+}
+
 const layouts = new WeakMap<TextLayer, { version: number; layout: TextLayout }>()
 
 // The text laid out in lines, worked out again only when the text or a font changes.
@@ -162,7 +191,7 @@ export function textLayout(layer: TextLayer): TextLayout {
   const rowHeight = textRowHeight(layer)
   const rows = layer.wrap && !isCurved(layer) && layer.avoid?.length ? avoidSlots(layer.avoid, width, rowHeight, layer.style.size) : undefined
   // A big first letter only starts a story, never a box it runs on into.
-  const settings = { ...layer.style, rowHeight, ...(layer.flow && layer.flow.start > 0 ? { dropCap: 0 } : {}) }
+  const settings = { ...layer.style, rowHeight, ...(layer.flow && layer.flow.start > 0 ? { dropCap: 0 } : {}), ...flowEdges(layer) }
   const layout = layoutText(layer.text, settings, layer.wrap && !isCurved(layer) ? width : null, textMeasure(layer.style), textWidth(layer), listStart, rows, lineLooks(layer))
   layouts.set(layer, { version, layout })
   return layout

@@ -222,6 +222,7 @@ export const PRO_NAMES: Record<string, string> = {
   'Even edges': 'Justify',
   'Wrap in a box': 'Area type, Text frame',
   'Continue in another box': 'Threaded text frames',
+  'Go on over new pages': 'Autoflow, Smart text reflow',
   'Reading direction': 'Paragraph direction (RTL, LTR)',
   Bend: 'Warp Text: Arc, Text on a curve',
   'Along the shape': 'Type on a Path',

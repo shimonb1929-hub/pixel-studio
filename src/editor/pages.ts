@@ -45,11 +45,37 @@ export function goToPage(doc: EditorDocument, index: number): EditorDocument {
   return withPages(doc, allPages(doc), index)
 }
 
+// The design with every page's layers changed. The same design when nothing changes.
+export function mapPages(doc: EditorDocument, change: (layers: Layer[]) => Layer[]): EditorDocument {
+  const layers = change(doc.layers)
+  const next = layers === doc.layers ? doc : { ...doc, layers }
+  if (!doc.pages) return next
+  const index = pageIndex(doc)
+  let changed = false
+  const pages = doc.pages.map((page, i) => {
+    if (i === index) return page
+    const layers = change(page.layers)
+    if (layers === page.layers) return page
+    changed = true
+    return { ...page, layers }
+  })
+  return changed ? { ...next, pages } : next
+}
+
 // Copies of a page's layers for another page. Copies keep their names; pixels are copied, since
 // painting changes them in place. Text running on from box to box keeps doing so on the copy, as a
 // story of its own.
 export function copyPageLayers(layers: Layer[]): Layer[] {
   return renameStories(layers.map((layer) => ({ ...duplicateLayer(layer), name: layer.name, locked: layer.locked, ...(layer.kind === 'text' && layer.flow ? { flow: layer.flow } : {}), ...(layer.everyPage ? { everyPage: layer.everyPage } : {}) }) as Layer))
+}
+
+// An empty page like another one: the same size and color, with the things that are on every page.
+export function emptyPageLike(page: DesignPage): DesignPage {
+  const shared = page.layers.filter((l) => l.everyPage).map((l): Layer => {
+    const { group: _, ...rest } = l
+    return { ...rest, id: createId('layer') } as Layer
+  })
+  return { id: createId('page'), width: page.width, height: page.height, background: page.background, pageGradient: page.pageGradient ?? null, layers: shared, activeLayerId: '' }
 }
 
 // Adds a page after the one being worked on and goes to it: empty with the same page color, or a
@@ -58,12 +84,7 @@ export function addPage(doc: EditorDocument, copy = false): EditorDocument {
   const pages = allPages(doc)
   const index = pageIndex(doc)
   const current = pages[index]
-  // Things on every page are on a new page too.
-  const shared = current.layers.filter((l) => l.everyPage).map((l): Layer => {
-    const { group: _, ...rest } = l
-    return { ...rest, id: createId('layer') } as Layer
-  })
-  let page: DesignPage = { id: createId('page'), width: current.width, height: current.height, background: current.background, pageGradient: current.pageGradient ?? null, layers: shared, activeLayerId: '' }
+  let page = emptyPageLike(current)
   if (copy) {
     const layers = copyPageLayers(current.layers)
     const active = current.layers.findIndex((l) => l.id === current.activeLayerId)
@@ -71,6 +92,11 @@ export function addPage(doc: EditorDocument, copy = false): EditorDocument {
   }
   pages.splice(index + 1, 0, page)
   return withPages(doc, pages, index + 1)
+}
+
+// The design with other pages, showing `pages[index]`.
+export function replacePages(doc: EditorDocument, pages: DesignPage[], index: number): EditorDocument {
+  return withPages(doc, pages, index)
 }
 
 // Puts new pages right after the one being worked on and goes to the first of them.

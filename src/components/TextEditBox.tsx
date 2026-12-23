@@ -5,7 +5,7 @@ import type { Point, TextLayer, TextSpan, TextStyle, Viewport } from '../editor/
 import { fontStack } from '../text/fonts.ts'
 import { hasRtlLetters, resolveAlign, type DropCap, type TabGap, type TextLayout } from '../text/layout.ts'
 import { editSpans, paragraphAlign, raiseShift, scaleOf, styledPieces, tidySpans } from '../text/spans.ts'
-import { dropCapShift, dropCapStyle, straightBox, textLayout, textRowHeight } from '../text/textLayer.ts'
+import { dropCapShift, dropCapStyle, flowEdges, straightBox, textLayout, textRowHeight } from '../text/textLayer.ts'
 import { avoidMargins } from '../text/avoid.ts'
 import { isCurved } from '../text/textCurve.ts'
 import { language, t } from '../i18n/i18n.ts'
@@ -47,6 +47,8 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   // What the box shows, so a change from outside (a word made bold) draws it again, and typing
   // (which the browser has already shown) doesn't.
   const shown = useRef<{ text: string; spans: string; gap: number; cap: string; marks: string } | null>(null)
+  const { lead, goesOn } = flowEdges(layer)
+  const alone = !layer.text.includes('\n')
   const latest = useRef(editing)
   latest.current = editing
   const photoUrl = usePhotoAddress(layer.photo?.canvas ?? null)
@@ -64,6 +66,14 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     const focused = document.activeElement === el
     const keep = focused ? selectedRange(el) : null
     paint(el, layer.text, layer.spans, style, !!layer.photo, gap, layout.dropCap && capLook(layer, layout.dropCap), marks, layer.wrap && !!layer.avoid?.length, layer.wrap && !isCurved(layer))
+    // A paragraph that began in the box before, or goes on in the next one, looks like it does there.
+    const paragraphs = el.querySelectorAll<HTMLElement>(`:scope > [${PARAGRAPH}]`)
+    if (lead && paragraphs.length) {
+      paragraphs[0].style.unicodeBidi = 'normal'
+      paragraphs[0].style.direction = lead
+    }
+    const last = paragraphs[paragraphs.length - 1]
+    if (goesOn && last?.style.textAlign === 'justify') last.style.textAlignLast = 'justify'
     shown.current = { text: layer.text, spans, gap, cap, marks: marksKey }
     if (keep) selectRange(el, keep.start, keep.end)
   })
@@ -273,9 +283,10 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
           whiteSpace: wraps ? 'pre-wrap' : 'pre',
           overflowWrap: 'break-word',
           textAlign: style.align === 'auto' ? 'start' : style.align,
-          direction: layout.direction,
+          direction: alone && lead ? lead : layout.direction,
+          textAlignLast: alone && goesOn && style.align === 'justify' ? 'justify' : 'auto',
           // With no direction chosen, each paragraph reads the way its first letter does.
-          unicodeBidi: style.direction === 'auto' ? 'plaintext' : 'normal',
+          unicodeBidi: style.direction === 'auto' && !(alone && lead) ? 'plaintext' : 'normal',
           fontKerning: 'normal',
           // A word broken at the end of a line shows a plain hyphen, as on the design.
           hyphenateCharacter: '"-"',

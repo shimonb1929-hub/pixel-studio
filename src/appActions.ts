@@ -14,6 +14,7 @@ import { canPickLike, type LikeBy } from './editor/similar.ts'
 import type { EditorDocument, ToolId } from './editor/types.ts'
 import { shortcut } from './keys.ts'
 import { TEXT_KINDS, type TextKind } from './text/presets.ts'
+import { runsOffPage } from './text/fillPages.ts'
 import { TOOLS } from './tools.ts'
 import { hasGuides } from './editor/guides.ts'
 import { inSentence, msg, t } from './i18n/i18n.ts'
@@ -93,6 +94,7 @@ export interface AppCommands {
   addPage: () => void
   otherSizes: () => void
   pageLayout: () => void
+  fillPages: () => void
   copyPage: () => void
   everyPage: () => void
   pageNumbers: () => void
@@ -245,8 +247,8 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       id: 'open',
       group: 'Design',
       title: t('Open…'),
-      description: t('Pick a picture or a Pixel Studio project from your computer to edit it. You can also drop a file onto the window.'),
-      keywords: ['open', 'photo', 'picture', 'image', 'upload', 'import', 'load', 'file', 'project', 'continue', 'svg', 'pdf'],
+      description: t('Pick a picture, a PDF, a Word document or a Pixel Studio project from your computer to edit it. You can also drop a file onto the window.'),
+      keywords: ['open', 'photo', 'picture', 'image', 'upload', 'import', 'load', 'file', 'project', 'continue', 'svg', 'pdf', 'word', 'docx', 'document', 'google docs'],
       shortcut: shortcut('mod', 'O'),
       run: c.open,
     },
@@ -1138,6 +1140,16 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       run: c.addPage,
     },
     {
+      id: 'fill-pages',
+      group: 'Pages',
+      title: t('Go on over new pages'),
+      description: t('Ends a long text at the bottom of its page and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.'),
+      keywords: ['autoflow', 'auto flow', 'smart text reflow', 'long text', 'story', 'overflow', 'overset', 'more pages', 'book', 'chapter', 'fill pages', 'thread'],
+      needsDocument: true,
+      disabledReason: noLayerPicked ?? (active?.kind !== 'text' ? t('Pick a text first.') : doc && runsOffPage(doc, active) ? undefined : t('This text fits on its page.')),
+      run: c.fillPages,
+    },
+    {
       id: 'other-sizes',
       group: 'Pages',
       title: t('Make other sizes…'),
@@ -1164,7 +1176,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
         : t('Put the picked thing on every page, like a logo or a heading at the top. Change it on any page and it changes on all of them.'),
       keywords: ['every page', 'all pages', 'master', 'master page', 'parent page', 'repeat', 'header', 'footer', 'logo', 'same on every page', 'template'],
       needsDocument: true,
-      disabledReason: noLayerPicked ?? (active?.kind === 'text' && active.flow ? t('Text that runs on from box to box stays on its own page.') : undefined),
+      disabledReason: noLayerPicked ?? (active?.kind === 'text' && active.flow ? t('Text that runs on from box to box can’t be the same on every page.') : undefined),
       run: c.everyPage,
     },
     {

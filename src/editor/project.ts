@@ -61,14 +61,16 @@ import { MAX_DESIGN_COLORS, MAX_TEXT_STYLES } from './designStyles.ts'
 // photo's own pixels, and arrow heads at the start of a line, in other looks and sizes (arrowStart,
 // arrowLook, arrowSize), and page numbers that count in other ways (numbering).
 // Version 24 added charts, QR codes and barcodes that can be changed again (a group's made).
-// Version 25 added table cells with their own color and joined cells. Older files still open.
+// Version 25 added table cells with their own color and joined cells.
+// Version 26 added stories that run on over several pages; only a story's first box holds all of
+// its words. Older files still open.
 
-export const PROJECT_VERSION = 25
+export const PROJECT_VERSION = 26
 
 const MAGIC = 'PXSTUDIO'
 const HEADER_BYTES = MAGIC.length + 4
 const MAX_LAYERS = 1000
-const MAX_PAGES = 500
+export const MAX_PAGES = 500
 const MAX_DESCRIPTION_BYTES = 64 * 1024 * 1024
 // All layers together. Far beyond what a browser tab could hold anyway.
 const MAX_TOTAL_PIXELS = 1_000_000_000
@@ -935,10 +937,48 @@ function readSelection(value: unknown): Selection | null {
   return ops.length > 0 ? { ops } : null
 }
 
+// A story's words are the same on every box, so a file has them once, on the first of its boxes.
+export function storiesOnce(pages: ProjectPage[]): ProjectPage[] {
+  const seen = new Set<string>()
+  return pages.map((page) => ({
+    ...page,
+    layers: page.layers.map((layer) => {
+      if (layer.kind !== 'text' || !layer.flow) return layer
+      const { looks: _, ...flow } = layer.flow
+      if (!seen.has(flow.story)) {
+        seen.add(flow.story)
+        return { ...layer, flow }
+      }
+      const { full: __, ...rest } = flow
+      return { ...layer, flow: rest as TextFlow }
+    }),
+  }))
+}
+
+// Gives every box the words of its story again. Boxes with no story to be found are left as they
+// are, and turned away as damaged later.
+function withStories(value: Record<string, unknown>): Record<string, unknown> {
+  const words = new Map<string, string>()
+  const fill = (page: unknown): unknown => {
+    if (!isRecord(page) || !Array.isArray(page.layers)) return page
+    const layers = page.layers.map((layer: unknown) => {
+      if (!isRecord(layer) || !isRecord(layer.flow) || typeof layer.flow.story !== 'string') return layer
+      const { story, full } = layer.flow
+      if (typeof full === 'string') words.set(story, full)
+      return full === undefined && words.has(story) ? { ...layer, flow: { ...layer.flow, full: words.get(story) } } : layer
+    })
+    return { ...page, layers }
+  }
+  const main = fill(value) as Record<string, unknown>
+  return Array.isArray(value.pages) ? { ...main, pages: value.pages.map(fill) } : main
+}
+
 // Checks everything in a project's description, so a damaged or made-up file can't break the editor.
 export function validateManifest(value: unknown): ProjectManifest {
   if (!isRecord(value) || !Number.isInteger(value.version) || (value.version as number) < 1) damaged()
   if ((value.version as number) > PROJECT_VERSION) throw new ProjectError(t(TOO_NEW))
+  value = withStories(value)
+  if (!isRecord(value)) damaged()
   const { name, width, height, ppi } = value
   if (ppi !== undefined && !isBetween(ppi, 1, MAX_PPI)) damaged()
   if (typeof name !== 'string' || typeof width !== 'number' || typeof height !== 'number' || validateDocumentSize(width, height)) damaged()
@@ -1120,14 +1160,14 @@ export async function encodeProject(doc: EditorDocument): Promise<Blob> {
   const pages = allPages(doc)
   const pictures = await Promise.all(pages.map((page) => Promise.all(page.layers.map((layer) => Promise.all(layerPictures(layer).map(canvasPng))))))
   const several = pages.length > 1
-  const described = pages.map((page, p): ProjectPage => ({
+  const described = storiesOnce(pages.map((page, p): ProjectPage => ({
     ...(several ? { width: page.width, height: page.height } : {}),
     background: page.background,
     ...(page.background && page.pageGradient ? { pageGradient: page.pageGradient } : {}),
     activeLayer: page.layers.findIndex((layer) => layer.id === page.activeLayerId),
     layers: page.layers.map((layer, i) => describeLayer(layer, pictures[p][i].map((png) => png.size))),
     ...(doc.video?.scenes[page.id] ? { scene: doc.video.scenes[page.id] } : {}),
-  }))
+  })))
   // Fonts of your own go inside, so the design looks the same on any computer.
   const used = new Set(pages.flatMap((page) => page.layers.flatMap((layer) => (layer.kind === 'text' ? [layer.style.font, ...(layer.spans ?? []).flatMap((span) => (span.style.font ? [span.style.font] : []))] : layer.kind === 'table' ? [layer.style.font] : []))))
   const fonts = [...used].flatMap((id) => {

@@ -328,6 +328,9 @@ export interface TextFlow {
   end: number
   // The box's own height; the last box grows to show everything that's left.
   height: number
+  // The looks of single words in the whole story, so words of a box that is taken away keep theirs.
+  // Worked out again after every change; never saved.
+  looks?: TextSpan[]
 }
 
 export interface TableLines {

@@ -85,3 +85,41 @@ export function makeZip(entries: ZipEntry[]): Blob {
   end.setUint32(16, offset, true)
   return new Blob([...parts, ...central, new Uint8Array(end.buffer)] as BlobPart[], { type: 'application/zip' })
 }
+
+// Reading a zip file, like the one inside every Word document: its files by name, each unpacked
+// when it is asked for. Null when it isn't a zip file.
+export type ZipFiles = Map<string, () => Promise<Uint8Array>>
+
+const MAX_UNPACKED = 300 * 1024 * 1024
+
+export async function readZip(file: Blob): Promise<ZipFiles | null> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const view = new DataView(bytes.buffer)
+  // The list of files is at the end, after which there can only be a short note.
+  let end = bytes.length - 22
+  while (end >= 0 && end > bytes.length - 22 - 65536 && view.getUint32(end, true) !== 0x06054b50) end--
+  if (end < 0 || view.getUint32(end, true) !== 0x06054b50) return null
+  const count = view.getUint16(end + 10, true)
+  let at = view.getUint32(end + 16, true)
+  const files: ZipFiles = new Map()
+  for (let i = 0; i < count; i++) {
+    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) return null
+    const method = view.getUint16(at + 10, true)
+    const packed = view.getUint32(at + 20, true)
+    const size = view.getUint32(at + 24, true)
+    const nameLength = view.getUint16(at + 28, true)
+    const local = view.getUint32(at + 42, true)
+    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength))
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true)
+    files.set(name, async () => {
+      if (size > MAX_UNPACKED || local + 30 > bytes.length) throw new Error('This file is too big or damaged.')
+      const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true)
+      const data = bytes.slice(start, start + packed)
+      if (method === 0) return data
+      if (method !== 8) throw new Error('This file is packed in a way that can’t be read.')
+      const unpacked = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
+      return new Uint8Array(await new Response(unpacked).arrayBuffer())
+    })
+  }
+  return files
+}

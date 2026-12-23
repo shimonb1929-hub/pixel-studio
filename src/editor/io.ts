@@ -5,10 +5,11 @@ import { EXPORT_FORMATS, sanitizeFileName, type ExportFormat } from './fileNames
 import { encodeGif, type GifFrame } from './gif.ts'
 import { pageCount, pageDocuments } from './pages.ts'
 import { scaledSize } from './pictureSize.ts'
-import { makeZip } from './zip.ts'
 import { decodeHeic, isHeic } from './heic.ts'
 import { exportPdf } from './pdfExport.ts'
 import { isPdf, pdfToDocument } from './pdfImport.ts'
+import { isWordFile } from './docx.ts'
+import { makeZip, readZip, type ZipFiles } from './zip.ts'
 import { exportSvg } from './svgExport.ts'
 import { exportPsd, isPsd, psdPicture, psdToDocument } from './psdOpen.ts'
 import { svgToShapes } from './svgImport.ts'
@@ -87,6 +88,18 @@ export async function imageFileToCanvas(file: Blob): Promise<HTMLCanvasElement> 
   }
 }
 
+// The files inside a Word document, or null when it's another kind of file.
+async function wordFiles(file: File): Promise<ZipFiles | null> {
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+  // Word's older files, and documents locked with a password, start like this.
+  if (head[0] === 0xd0 && head[1] === 0xcf && /\.docx?$/i.test(file.name)) {
+    throw new Error(t('This is an older kind of Word file, or it is locked with a password. Open it in Word, save it as a Word Document (.docx) without a password, and open that here.'))
+  }
+  if (head[0] !== 0x50 || head[1] !== 0x4b) return null
+  const files = await readZip(file)
+  return files && isWordFile(files) ? files : null
+}
+
 // Opens a picture as a new design, a PDF with each of its pages, or a project file with all its
 // layers. skipped counts the pages of a very long PDF that were left out; note says anything else
 // worth knowing about how it opened.
@@ -105,6 +118,11 @@ export async function openDesignFileWithNote(file: File): Promise<{ doc: EditorD
     } catch {
       throw new Error(t("This PDF couldn't be opened. It may be locked with a password or damaged."))
     }
+  }
+  const files = await wordFiles(file)
+  if (files) {
+    const { wordToDocument } = await import('./wordOpen.ts')
+    return { ...(await wordToDocument(file, files, imageFileToCanvas)), skipped: 0 }
   }
   if (file.type && !file.type.startsWith('image/') && !(await isHeic(file))) {
     throw new Error(`"${file.name}" is not a picture or a Pixel Studio project.`)

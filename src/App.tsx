@@ -209,7 +209,8 @@ import { DEFAULT_PUSH, type PushSettings } from './editor/push.ts'
 import { brushShapeFrom } from './editor/brushPicture.ts'
 import { shapePreset } from './editor/brushShapes.ts'
 import { canBeShapes, placeWordShapes, traceWords, wordPictures, wordShapes } from './editor/wordShapes.ts'
-import { continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
+import { fillPages, runsOffPage } from './text/fillPages.ts'
+import { changeTexts, continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
 import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textName } from './text/textLayer.ts'
 import { straighten, textAlongShape } from './text/textAlong.ts'
 import { KEYS as SPAN_KEYS, sharedStyle, styleAt, styleRange, wholeParagraphs } from './text/spans.ts'
@@ -281,7 +282,7 @@ const HEAL_MAX_MARGIN = 400
 // Phone photos (HEIC) and Photoshop files don't always count as pictures, so they're named too.
 const PICTURE_FILES = 'image/*,.heic,.heif,.psd'
 // Opening a design also takes PDFs (each page becomes a page of the design).
-const OPEN_FILES = `${PICTURE_FILES},.pdf,application/pdf,.psd,.psb`
+const OPEN_FILES = `${PICTURE_FILES},.pdf,application/pdf,.psd,.psb,.docx,.docm,.dotx,.doc`
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
@@ -1819,7 +1820,7 @@ export default function App() {
         const next = editFlowPart(d, layer.id, layer.text, layer.spans)
         // A look chosen for all of the text while typing goes to every box of it.
         if (layer.style === original.style) return next
-        return storyBoxes(next, layer).reduce((doc, box) => replaceLayer(doc, { ...box, style: layer.style }), next)
+        return changeTexts(next, storyBoxes(next, layer).map((l) => l.id), (box) => ({ ...box, style: layer.style }))
       })
       return
     }
@@ -1863,7 +1864,7 @@ export default function App() {
       const chosen = many && d ? d.layers.filter((l): l is TextLayer => many.includes(l.id) && l.kind === 'text') : [layer]
       // Boxes the text runs on through all look the same.
       const texts = [...new Map(chosen.flatMap((l) => (d ? storyBoxes(d, l) : [l])).map((l) => [l.id, l])).values()]
-      editor.change(label, (doc) => texts.reduce((next, t) => replaceLayer(next, changeText(t, { style: patch })), doc), {
+      editor.change(label, (doc) => changeTexts(doc, texts.map((t) => t.id), (t) => changeText(t, { style: patch })), {
         mergeKey: mergeKey && `${mergeKey}:${texts.map((t) => t.id).join()}`,
       })
     } else {
@@ -2101,6 +2102,30 @@ export default function App() {
       return result?.doc ?? doc
     })
     if (added) pickOne(added)
+  }
+
+  // A long text ends at the bottom of its page and goes on over as many new pages as it needs.
+  function goOnOverPages() {
+    settle()
+    const d = current()
+    const layer = d && activeLayer(d)
+    if (layer?.kind !== 'text') return
+    let made: ReturnType<typeof fillPages> = null
+    editor.change(t('Go on over new pages'), (doc) => {
+      made = fillPages(doc, layer.id)
+      return made?.doc ?? doc
+    })
+    made = made as ReturnType<typeof fillPages>
+    if (!made) return
+    inform(
+      made.left
+        ? t('Added {count} pages, the most at once. The rest of the text is at the end of the last page: pick it there and do this again.', { count: made.added })
+        : made.added === 1
+          ? t('Added a page. The text goes on there, and keeps running from page to page when you change it.')
+          : made.added
+            ? t('Added {count} pages. The text runs on through them, and keeps running from page to page when you change it.', { count: made.added })
+            : t('The text goes on in the next column.'),
+    )
   }
 
   // Letters can change size when their font arrives, so text running on from box to box is split again.
@@ -3938,6 +3963,7 @@ export default function App() {
       if (edgeShown) return setEdgeEdit(null), true
       return false
     },
+    fillPages: goOnOverPages,
     pageLayout: () => {
       settle()
       if (current()) setDialog('layout')
@@ -5279,6 +5305,7 @@ export default function App() {
                     }
                     onLetterCase={pickedText && !tableTarget && !pickedText.pageNumber && hasCase(pickedText.flow?.full ?? pickedText.text) ? changeLetterCase : undefined}
                     onContinue={!tableTarget && pickedText && !pickedText.everyPage && !textEdit && pickedTexts <= 1 && !pickedText.along && !pickedText.style.bend ? continueInAnotherBox : undefined}
+                    onFillPages={doc && !tableTarget && pickedText && !textEdit && pickedTexts <= 1 && runsOffPage(doc, pickedText) ? goOnOverPages : undefined}
                     along={textTarget?.along ? { at: textTarget.along.at, flip: textTarget.along.flip } : null}
                     onAlong={changeAlong}
                     onStraighten={textTarget && pickedTexts <= 1 ? straightenText : undefined}

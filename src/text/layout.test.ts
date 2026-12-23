@@ -94,6 +94,15 @@ describe('laying out', () => {
     expect(layout.lines[1].wordSpacing).toBe(0)
   })
 
+  it('part of a longer text reads and lines up as it does inside the whole', () => {
+    // The paragraph goes on after this part, so its last line here reaches both edges too.
+    const layout = layoutText('ff\naa bb cc dd ee', settings({ align: 'justify', goesOn: true }), 85, measure)
+    expect(layout.lines.map((l) => l.wordSpacing > 0)).toEqual([false, true, true])
+    // A Hebrew paragraph that goes on with an English word still reads right to left.
+    const inside = layoutText('iPhone חדש\nHello', settings({ lead: 'rtl' }), 200, measure)
+    expect(inside.lines.map((l) => l.direction)).toEqual(['rtl', 'ltr'])
+  })
+
   it('keeps empty lines', () => {
     const layout = layoutText('a\n\nb', settings(), null, measure)
     expect(layout.lines.map((l) => [l.start, l.end, l.text])).toEqual([
