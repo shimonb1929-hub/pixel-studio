@@ -73,6 +73,10 @@ export interface AppCommands {
   deleteArea: () => void
   toNewLayer: () => void
   copyLook: () => void
+  downloadPicked: () => void
+  sheets: (kind: 'many' | 'booklet') => void
+  copyAsPicture: () => void
+  fullScreen: () => void
   pasteLook: () => void
   // Why the look can't be pasted yet, or null.
   pasteLookBlocked: () => string | null
@@ -299,6 +303,46 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       shortcut: shortcut('mod', 'P'),
       needsDocument: true,
       run: c.print,
+    },
+    {
+      id: 'full-screen',
+      group: 'Design',
+      title: t('Show full screen'),
+      description: t('Look at your design on the whole screen with nothing around it, or show it to a room. Turn the pages with a click or the arrow keys.'),
+      keywords: ['full screen', 'fullscreen', 'present', 'presentation', 'slideshow', 'slides', 'show', 'preview', 'projector', 'view', 'play'],
+      needsDocument: true,
+      run: c.fullScreen,
+    },
+    {
+      id: 'many-on-a-sheet',
+      group: 'Design',
+      extra: true,
+      title: t('Many on one sheet of paper…'),
+      description: t('Fill a sheet of paper with as many of your cards, labels or tickets as fit, with lines that show where to cut.'),
+      keywords: ['business cards', 'cards', 'labels', 'stickers', 'tickets', 'name tags', 'place cards', 'n-up', 'imposition', 'gang', 'sheet', 'avery', 'print many', 'repeat', 'cut'],
+      needsDocument: true,
+      run: () => c.sheets('many'),
+    },
+    {
+      id: 'booklet',
+      group: 'Design',
+      extra: true,
+      title: t('Make a booklet…'),
+      description: t('Print your pages as a little book: two on each side of the paper, in the right order for folding in the middle. It can open from the right for Hebrew and Yiddish.'),
+      keywords: ['booklet', 'book', 'fold', 'bencher', 'program', 'pamphlet', 'zine', 'staple', 'saddle stitch', 'kuntres', 'imposition', 'both sides', 'duplex'],
+      needsDocument: true,
+      run: () => c.sheets('booklet'),
+    },
+    {
+      id: 'download-picked',
+      group: 'Design',
+      extra: true,
+      title: t('Download just this…'),
+      description: t('Save only what is picked, with nothing around it: a logo, a drawing or a cut-out photo.'),
+      keywords: ['export selection', 'export layer', 'save selected', 'only this', 'logo', 'transparent', 'see-through', 'cut out', 'sticker', 'asset'],
+      needsDocument: true,
+      disabledReason: doc && !active ? t('Pick something first: click it with Arrange.') : undefined,
+      run: c.downloadPicked,
     },
     {
       id: 'download-pdf',
@@ -553,6 +597,16 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['paste', 'insert', 'put', 'clipboard', 'from word', 'from excel', 'spreadsheet', 'paste text', 'paste table'],
       shortcut: shortcut('mod', 'V'),
       run: c.paste,
+    },
+    {
+      id: 'copy-picture',
+      group: 'Edit',
+      extra: true,
+      title: t('Copy the page as a picture'),
+      description: t('Copy this page just as it looks, to paste into a message, an email or a document in another program.'),
+      keywords: ['copy merged', 'copy image', 'copy picture', 'screenshot', 'clipboard', 'paste into word', 'whatsapp', 'email', 'send', 'share'],
+      needsDocument: true,
+      run: c.copyAsPicture,
     },
     {
       id: 'copy-look',

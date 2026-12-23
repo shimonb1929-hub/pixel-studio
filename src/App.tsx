@@ -15,6 +15,10 @@ import { CommandPalette } from './components/CommandPalette.tsx'
 import { HelpGuide } from './components/HelpGuide.tsx'
 import { Dialog } from './components/Dialog.tsx'
 import { PagesBar } from './components/PagesBar.tsx'
+import { loadDesignFonts } from './text/textLayer.ts'
+import { FullScreenShow } from './components/FullScreenShow.tsx'
+import { shareFile } from './share.ts'
+import type { SheetKind } from './editor/sheets.ts'
 import { ExportDialog, type ExportOptions } from './components/ExportDialog.tsx'
 import { LayersPanel } from './components/LayersPanel.tsx'
 import { NewDocumentDialog, type NewDocumentOptions } from './components/NewDocumentDialog.tsx'
@@ -83,7 +87,7 @@ import { adjustArea, lookThumbnails, paintAdjusted, pixelsToMeasure, previewPart
 import { DEFAULT_PPI, documentPpi } from './editor/units.ts'
 import { arrangeBox, changeBox, frameOf, layerInFrame, placeInBox, type BoxChange } from './editor/arrange.ts'
 import { BRUSH_PRESETS, COPY_BRUSH, ERASER_PRESETS, stepBrushSize, type BrushSettings, type CopyBrush } from './editor/brushes.ts'
-import { clipboardIsOurs, getClipboard, ownCopyCheck, readSystemClipboard, setClipboard, type Clip, type Incoming } from './editor/clipboard.ts'
+import { clipboardIsOurs, getClipboard, ownCopyCheck, copyPicture, readSystemClipboard, setClipboard, type Clip, type Incoming } from './editor/clipboard.ts'
 import { columnShares, readPastedRows, rowsReadRtl } from './editor/pastedRows.ts'
 import { pasteThings, takeThings, thingsPicture, thingsText } from './editor/things.ts'
 import { photoGrid } from './editor/photoGrid.ts'
@@ -208,7 +212,7 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
@@ -554,7 +558,10 @@ export default function App() {
   const [layoutsStart, setLayoutsStart] = useState<string | undefined>(undefined)
   // Bigger and sharper, or Words from a picture, open for a photo.
   const [pictureHelper, setPictureHelper] = useState<{ kind: PictureHelperKind; layerId: string } | null>(null)
-  const [exportFormat, setExportFormat] = useState<ExportFormat>('png')
+  // What the Download window starts with.
+  const [exportStart, setExportStart] = useState<{ format: ExportFormat; picked?: boolean; sheet?: SheetKind }>({ format: 'png' })
+  // A file made for sharing that took so long the browser wants Share pressed again.
+  const readyToShare = useRef<{ doc: EditorDocument; key: string; blob: Blob } | null>(null)
   // Margins and columns being chosen, shown on the design before they're kept.
   const [layoutPreview, setLayoutPreview] = useState<PageLayout | null>(null)
   const shownDoc = useMemo(() => (doc && layoutPreview ? { ...doc, layout: layoutPreview } : null), [doc, layoutPreview])
@@ -2520,6 +2527,39 @@ export default function App() {
     }
   }
 
+  // The share window of the computer or phone, with the finished file in it.
+  async function share({ format, quality, fileName, pdf, extras }: ExportOptions) {
+    const d = current()
+    if (!d) return
+    const key = JSON.stringify({ format, quality, pdf, extras })
+    try {
+      const ready = readyToShare.current
+      const blob = ready?.doc === d && ready.key === key ? ready.blob : await exportDocument(d, format, quality / 100, pdf, extras)
+      const result = await shareFile(blob, fileName)
+      readyToShare.current = result === 'late' ? { doc: d, key, blob } : null
+      if (result === 'late') inform(t('It’s ready. Press Share once more.'))
+      else if (result === 'shared') setDialog(null)
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  async function copyAsPicture() {
+    settle()
+    const d = current()
+    if (!d) return
+    try {
+      await loadDesignFonts(d)
+      if (await copyPicture(flattenDocument(d))) inform(t('The page is copied as a picture. Paste it into a message or a document.'))
+      else problem(t('This browser didn’t let the picture be copied. Download it instead.'))
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  // What could be saved by itself: the things picked with Arrange, when there's more on the page.
+  const pickedToSave = tool === 'move' && doc && doc.layers.filter((l) => l.visible).length > 1 ? (picked ?? (activeNow?.visible ? [activeNow.id] : [])) : []
+
   // Make one for each: a new design with a page for every line of the list.
   function makeFromList(list: { text: string; csv: boolean }, choices: ListChoices) {
     const d = current()
@@ -3414,32 +3454,49 @@ export default function App() {
     download: () => {
       settle()
       if (!current()) return
-      setExportFormat('png')
+      setExportStart({ format: 'png' })
       setDialog('export')
     },
     downloadProject: () => {
       settle()
       if (!current()) return
-      setExportFormat('project')
+      setExportStart({ format: 'project' })
       setDialog('export')
     },
     downloadPdf: () => {
       settle()
       if (!current()) return
-      setExportFormat('pdf')
+      setExportStart({ format: 'pdf' })
       setDialog('export')
     },
     downloadSvg: () => {
       settle()
       if (!current()) return
-      setExportFormat('svg')
+      setExportStart({ format: 'svg' })
       setDialog('export')
     },
     downloadAs: (format) => {
       settle()
       if (!current()) return
-      setExportFormat(format)
+      setExportStart({ format })
       setDialog('export')
+    },
+    downloadPicked: () => {
+      settle()
+      if (!current()) return
+      setExportStart({ format: 'png', picked: true })
+      setDialog('export')
+    },
+    sheets: (sheet) => {
+      settle()
+      if (!current()) return
+      setExportStart({ format: 'pdf', sheet })
+      setDialog('export')
+    },
+    copyAsPicture: () => void copyAsPicture(),
+    fullScreen: () => {
+      settle()
+      if (current()) setDialog('show')
     },
     makeFromList: () => {
       settle()
@@ -3991,9 +4048,9 @@ export default function App() {
         [...fitting(['keep-together', 'take-apart']), ...actionsById(['layer-join', 'lock'])],
         // A photo has no color to go by, so there it's everything of its kind.
         fitting(canPickLike(activeNow, 'color') ? ['pick-same-color', 'pick-same-font'] : ['pick-same-kind']),
-        [...actionsById(['effects', 'add-link']), ...fitting(['crop-photo', 'swap-photo', 'fill-page', 'remove-background', 'select-shape'])],
+        [...actionsById(['effects', 'add-link']), ...fitting(['crop-photo', 'swap-photo', 'fill-page', 'remove-background', 'select-shape', 'download-picked'])],
       ]
-    : [[...actionsById(['paste', 'select-all']), ...fitting(['unlock-all'])], actionsById(['color-page', 'add-photo', 'add-table']), actionsById(['fit'])]
+    : [[...actionsById(['paste', 'select-all']), ...fitting(['unlock-all'])], actionsById(['color-page', 'add-photo', 'add-table']), actionsById(['copy-picture', 'fit', 'full-screen'])]
 
   // Right-click on the design: picks what's under the pointer (with Arrange), or opens the page's menu.
   function openDesignMenu(event: ReactMouseEvent<HTMLElement>) {
@@ -5263,8 +5320,18 @@ export default function App() {
         />
       )}
       {dialog === 'export' && doc && (
-        <ExportDialog doc={doc} initialFormat={exportFormat} onExport={download} onClose={() => setDialog(null)} />
+        <ExportDialog
+          doc={doc}
+          initialFormat={exportStart.format}
+          initialSheet={exportStart.sheet}
+          picked={pickedToSave}
+          startWithPicked={exportStart.picked}
+          onExport={download}
+          onShare={(options) => void share(options)}
+          onClose={() => setDialog(null)}
+        />
       )}
+      {dialog === 'show' && doc && <FullScreenShow doc={doc} onClose={() => setDialog(null)} />}
       {dialog === 'rename' && doc && (
         <RenameDialog
           name={doc.name}

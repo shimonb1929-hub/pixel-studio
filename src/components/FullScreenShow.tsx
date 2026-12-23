@@ -48,6 +48,8 @@ export function FullScreenShow({ doc, onClose }: { doc: EditorDocument; onClose:
     const root = rootRef.current
     if (!root) return
     if (!root.open) root.showModal()
+    // The keys go to the show itself, not to one of its buttons.
+    root.focus()
     restRef.current = window.setTimeout(() => setResting(true), REST_MS)
     let entered = false
     // Phones without a real full screen still get the whole window.
@@ -96,13 +98,14 @@ export function FullScreenShow({ doc, onClose }: { doc: EditorDocument; onClose:
     else if (event.pointerType === 'mouse' && event.button === 0) turn(1)
   }
 
-  const button = 'flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/30 disabled:opacity-30 disabled:hover:bg-white/15'
+  const button = 'flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/30 aria-disabled:opacity-30 aria-disabled:hover:bg-white/15'
   const several = pages.length > 1
 
   return (
     <dialog
       ref={rootRef}
       aria-label={t('Full screen')}
+      tabIndex={-1}
       dir={rtl ? 'rtl' : 'ltr'}
       onCancel={(event) => {
         event.preventDefault()
@@ -126,7 +129,7 @@ export function FullScreenShow({ doc, onClose }: { doc: EditorDocument; onClose:
         pressRef.current = { x: event.clientX, y: event.clientY }
       }}
       onPointerUp={release}
-      className={`m-0 h-dvh max-h-none w-screen max-w-none touch-none select-none overflow-hidden bg-[#101114] p-0 ${resting ? 'cursor-none' : ''}`}
+      className={`m-0 h-dvh max-h-none w-screen max-w-none touch-none select-none overflow-hidden outline-none bg-[#101114] p-0 ${resting ? 'cursor-none' : ''}`}
     >
       <div className="relative flex h-full w-full items-center justify-center">
         <div className="relative" style={{ width, height }}>
@@ -148,13 +151,13 @@ export function FullScreenShow({ doc, onClose }: { doc: EditorDocument; onClose:
         >
           {several && (
             <>
-              <button type="button" aria-label={t('Previous page')} className={button} disabled={index === 0} onClick={() => turn(-1)}>
+              <button type="button" aria-label={t('Previous page')} className={button} aria-disabled={index === 0} onClick={() => turn(-1)}>
                 {rtl ? <ChevronRight size={20} /> : <ChevronLeft size={20} />}
               </button>
               <span aria-live="polite" className="rounded-full bg-black/45 px-3 py-1.5 text-[13px] tabular-nums text-white">
                 {t('{number} of {count}', { number: index + 1, count: pages.length })}
               </span>
-              <button type="button" aria-label={t('Next page')} className={button} disabled={index === pages.length - 1} onClick={() => turn(1)}>
+              <button type="button" aria-label={t('Next page')} className={button} aria-disabled={index === pages.length - 1} onClick={() => turn(1)}>
                 {rtl ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}
               </button>
             </>

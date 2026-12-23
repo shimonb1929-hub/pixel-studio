@@ -22,12 +22,9 @@ function wave(): [number, number][] {
 
 // How many dark pixels a thin upright strip of the design has: the line's thickness there.
 async function thicknessAt(page: Page, size: Size, x: number): Promise<number> {
-  let dark = 0
-  for (let y = 80; y <= 220; y++) {
-    const [r, g, b] = await designPixel(page, size, x, y)
-    if (r + g + b < 380) dark++
-  }
-  return dark
+  // Every spot at once: asking for them one by one takes most of a minute on a sharp screen.
+  const spots = await Promise.all(Array.from({ length: 141 }, (_, i) => designPixel(page, size, x, 80 + i)))
+  return spots.filter(([r, g, b]) => r + g + b < 380).length
 }
 
 test('Draw turns a hand-drawn line into a sharp line that can be changed afterwards', async ({ page }) => {

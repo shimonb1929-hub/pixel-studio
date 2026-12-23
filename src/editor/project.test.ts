@@ -228,6 +228,18 @@ describe('project files', () => {
     expect(read).toEqual(original)
   })
 
+  it('keeps arrow heads and the way page numbers count, and turns away damaged ones', async () => {
+    const arrow = shape({ geometry: { type: 'line', corners: 0, sides: 5, arrow: true, arrowStart: true, arrowLook: 'dot', arrowSize: 2 } })
+    const number = words({ name: 'Page number', pageNumber: true, numbering: { count: 'letters', start: 3, skipFirst: true, total: true, before: 'דף' } })
+    const original = manifest({ layers: [arrow, number], activeLayer: 0 })
+    const { manifest: read } = await unpackProject(packProject(original, []))
+    expect(read).toEqual(original)
+    for (const wrong of [{ count: 'stars' }, { start: -1 }, { before: 5 }]) {
+      const layer = words({ pageNumber: true, numbering: wrong as never })
+      expect(() => validateManifest(manifest({ layers: [layer], activeLayer: 0 })), JSON.stringify(wrong)).toThrow(ProjectError)
+    }
+  })
+
   it('keeps pattern fills, and turns away a damaged one', async () => {
     const pattern = { kind: 'stars' as const, color: '#ff0000', background: null, size: 24, angle: 30 }
     const original = manifest({ layers: [shape({ fill: { kind: 'pattern', pattern } }), shape({ fill: { kind: 'pattern', pattern: { ...pattern, kind: 'waves', background: '#00ff00' } } })], activeLayer: 0 })
