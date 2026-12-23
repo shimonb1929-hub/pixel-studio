@@ -38,6 +38,8 @@ export function drawChange(ctx: CanvasRenderingContext2D, change: SceneChange, p
     case 'cut':
       ctx.drawImage(to, 0, 0)
       break
+    // Glide is drawn thing by thing (see frame.ts); between scenes of other sizes it melts.
+    case 'glide':
     case 'fade':
       ctx.drawImage(from, 0, 0)
       ctx.globalAlpha = e

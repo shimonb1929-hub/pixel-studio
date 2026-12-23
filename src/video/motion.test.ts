@@ -57,10 +57,15 @@ describe('moves', () => {
 
   it('fades in and out over its seconds', () => {
     const timed = withMotion(layer, { start: 0, end: 4, enter: { kind: 'fade', seconds: 1 }, exit: { kind: 'fade', seconds: 1 } })
-    // Ends with the scene, so it stays; the exit only plays when it leaves early.
     expect(lookAt(timed, 0, 4, bounds, page)!.alpha).toBe(0)
     expect(lookAt(timed, 0.5, 4, bounds, page)!.alpha).toBeCloseTo(0.5)
     expect(lookAt(timed, 2, 4, bounds, page)!.alpha).toBe(1)
+    // Going out plays at the end of the scene when no other time was set.
+    const whole = withMotion(layer, { exit: { kind: 'fade', seconds: 1 } })
+    expect(lookAt(whole, 3.5, 4, bounds, page)!.alpha).toBeCloseTo(0.5)
+    expect(lookAt(whole, 4, 4, bounds, page)!.alpha).toBe(0)
+    // Without a move out it stays to the end.
+    expect(lookAt(withMotion(layer, { enter: { kind: 'fade', seconds: 1 } }), 4, 4, bounds, page)!.alpha).toBe(1)
     const early = withMotion(layer, { start: 0, end: 3, exit: { kind: 'fade', seconds: 1 } })
     expect(lookAt(early, 2.5, 4, bounds, page)!.alpha).toBeCloseTo(0.5)
   })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { encodeGif, pickPalette, type GifFrame } from './gif.ts'
+import { encodeGif, gifMaker, pickPalette, type GifFrame } from './gif.ts'
 
 // A small GIF reader, to check what was written: the palette and each frame's palette numbers.
 function readGif(bytes: Uint8Array) {
@@ -111,6 +111,22 @@ describe('gif', () => {
     const got = gif.palette[gif.frames[1].indices[at]]
     const want = [255 - 40 * 4, 30 * 4, 0]
     expect(Math.abs(got[0] - want[0]) + Math.abs(got[1] - want[1]) + Math.abs(got[2] - want[2])).toBeLessThan(90)
+  })
+
+  it('makes a long moving picture one frame at a time, keeping only what changed', () => {
+    const at = (left: number) => frame(40, 20, (x) => (x >= left && x < left + 10 ? [200, 0, 0, 255] : [255, 255, 255, 255]))
+    const maker = gifMaker([at(0), at(20)], true)
+    maker.add(at(0), 8)
+    maker.add(at(20), 8)
+    const gif = readGif(maker.finish())
+    expect(gif.loops).toBe(true)
+    expect(gif.frames.map((f) => f.delay)).toEqual([8, 8])
+    const [first, second] = gif.frames
+    expect(gif.palette[first.indices[5]]).toEqual([200, 0, 0])
+    // Red moved from the left to the middle; the rest stays as it was.
+    expect(gif.palette[second.indices[5]]).toEqual([255, 255, 255])
+    expect(gif.palette[second.indices[25]]).toEqual([200, 0, 0])
+    expect(second.indices[35]).toBe(second.clear)
   })
 
   it('packs big busy pictures without losing a spot', () => {

@@ -18,6 +18,13 @@ interface Copy {
 const KEEP = 2
 const copies = new WeakMap<HTMLCanvasElement, Copy[]>()
 
+// The frames of a playing video change too fast for sharp copies.
+const plain = new WeakSet<HTMLCanvasElement>()
+
+export function neverSharp(canvas: HTMLCanvasElement): void {
+  plain.add(canvas)
+}
+
 // Goes up each time a copy made in the background is ready, so the screen is drawn again.
 let version = 0
 const listeners = new Set<() => void>()
@@ -190,6 +197,7 @@ async function pump() {
 
 // The sharp copy to draw for `source` shown `scale` times bigger, or null to draw it as it is.
 export function sharpCopy(source: HTMLCanvasElement, scale: number): HTMLCanvasElement | null {
+  if (plain.has(source)) return null
   const step = enlargeStep(source.width, source.height, scale)
   if (!step) return null
   const at = pixelVersion(source)

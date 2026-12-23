@@ -1,6 +1,7 @@
 import { createCanvas, getContext2d } from '../editor/document.ts'
 import type { EditorDocument } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
+import { clipsReady, closeClips } from './clipFrames.ts'
 import { captionLinesOf, drawVideoFrame, videoSize } from './frame.ts'
 import { videoSound } from './audio.ts'
 import { loadCaptionFonts } from './captions.ts'
@@ -86,7 +87,8 @@ export async function exportVideo(doc: EditorDocument, options: VideoExportOptio
       const time = i / frameRate
       // A white page under everything, as videos have no see-through.
       ctx.setTransform(1, 0, 0, 1, 0, 0)
-      drawVideoFrame(ctx, doc, time, scenes)
+      await clipsReady('file', doc, time, scenes)
+      drawVideoFrame(ctx, doc, time, scenes, 'file')
       ctx.globalCompositeOperation = 'destination-over'
       ctx.fillStyle = '#ffffff'
       ctx.fillRect(0, 0, width, height)
@@ -99,6 +101,8 @@ export async function exportVideo(doc: EditorDocument, options: VideoExportOptio
   } catch (error) {
     if (output.state !== 'canceled' && output.state !== 'finalized') await output.cancel().catch(() => {})
     throw error
+  } finally {
+    closeClips('file')
   }
   const buffer = target.buffer
   if (!buffer) throw new VideoExportError(t('The video couldn’t be made. Please try again.'))

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { saveDesign, StorageError } from '../editor/library.ts'
 import { layerVersion } from '../editor/pixelVersion.ts'
-import { designThumbnail, encodeProject } from '../editor/project.ts'
+import { designThumbnail } from '../editor/project.ts'
+import { encodeKept } from '../video/clipStore.ts'
 import type { EditorDocument } from '../editor/types.ts'
 import type { Editor } from './useEditor.ts'
 import { t } from '../i18n/i18n.ts'
@@ -105,7 +106,7 @@ export function useAutosave(editor: Editor, unfinished: unknown, withUnfinished:
     setStatus('saving')
     const job = (async () => {
       try {
-        const [project, thumbnail] = await Promise.all([encodeProject(doc), designThumbnail(doc)])
+        const [project, thumbnail] = await Promise.all([encodeKept(doc), designThumbnail(doc)])
         await saveDesign({ id: doc.id, name: doc.name, width: doc.width, height: doc.height, updatedAt: Date.now(), thumbnail }, project)
         return true
       } catch (error) {

@@ -5,7 +5,9 @@ import { downloadBlob } from '../../editor/io.ts'
 import type { EditorDocument } from '../../editor/types.ts'
 import { t } from '../../i18n/i18n.ts'
 import { exportVideo, VIDEO_SIZES, VideoExportError } from '../../video/exportVideo.ts'
+import { exportGif, exportMoment, exportSound, GIF_SIDES, LONG_GIF } from '../../video/exportMore.ts'
 import { playSound, videoSound } from '../../video/audio.ts'
+import { clipsReady, closeClips } from '../../video/clipFrames.ts'
 import { drawVideoFrame, videoSize } from '../../video/frame.ts'
 import { DEFAULT_FRAME_RATE, formatTime, timeline, videoLength } from '../../video/motion.ts'
 import { Tooltip } from '../Tooltip.tsx'
@@ -38,6 +40,34 @@ function sizeHelp(id: (typeof VIDEO_SIZES)[number]['id']): string {
   }
 }
 
+// What can be made of the video.
+const WHATS = ['video', 'gif', 'sound', 'picture'] as const
+type What = (typeof WHATS)[number]
+
+function whatName(what: What): string {
+  switch (what) {
+    case 'video': return t('Video')
+    case 'gif': return t('Moving picture')
+    case 'sound': return t('Only the sound')
+    case 'picture': return t('This moment')
+  }
+}
+
+function whatHelp(what: What): string {
+  switch (what) {
+    case 'video': return t('An MP4 video with no watermark and no time limit. It is made on this computer, so it works even with no internet.')
+    case 'gif': return t('A GIF that plays by itself in emails, chats and websites. It has no sound. Best for short videos.')
+    case 'sound': return t('All the music and voices of the video, in one sound file.')
+    case 'picture': return t('A picture of one moment of the video. Slide to the moment you want below.')
+  }
+}
+
+const WHAT_PRO: Record<What, string | false> = { video: 'MP4', gif: 'GIF', sound: 'Export audio', picture: 'Export frame, Still, Thumbnail' }
+
+function gifName(side: number): string {
+  return side === GIF_SIDES[0] ? t('Small GIF') : side === GIF_SIDES[1] ? t('Medium GIF') : t('Big GIF')
+}
+
 // Watching the video big, on a dark screen, and making the video file from there.
 export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -48,6 +78,8 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
   const [loop, setLoop] = useState(false)
   const [showDownload, setShowDownload] = useState(!!download)
   const [sizeId, setSizeId] = useState<(typeof VIDEO_SIZES)[number]['id']>('fullhd')
+  const [what, setWhat] = useState<What>('video')
+  const [gifSide, setGifSide] = useState<number>(GIF_SIDES[1])
   const [frameRate, setFrameRate] = useState(DEFAULT_FRAME_RATE)
   const [making, setMaking] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -71,6 +103,8 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
     return () => observer.disconnect()
   }, [size.width, size.height])
 
+  useEffect(() => () => closeClips('player'), [])
+
   // Draws the current moment; while playing, moves on with the clock.
   useEffect(() => {
     const canvas = ref.current
@@ -86,17 +120,19 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
     ctx.imageSmoothingQuality = 'high'
     const scenes = timeline(doc)
     if (!playing) {
-      drawVideoFrame(ctx, doc, timeRef.current, scenes)
+      drawVideoFrame(ctx, doc, timeRef.current, scenes, 'player')
       return
     }
-    let start = performance.now() - timeRef.current * 1000
-    if (timeRef.current >= length - 0.01) start = performance.now()
+    const first = timeRef.current >= length - 0.01 ? 0 : timeRef.current
+    let start = performance.now() - first * 1000
     let frame = 0
     // The sound plays along, from wherever the picture is when it's ready.
     let mix: AudioBuffer | null = null
     let sound: ReturnType<typeof playSound> | null = null
     let stopped = false
+    let going = false
     const startSound = () => {
+      if (!going) return
       sound?.stop()
       sound = mix ? playSound(mix, Math.max(0, (performance.now() - start) / 1000)) : null
     }
@@ -106,24 +142,31 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
       startSound()
     }).catch(() => {})
     const tick = (now: number) => {
-      let at = (now - start) / 1000
+      let at = Math.max(0, (now - start) / 1000)
       if (at >= length) {
         if (loop) {
           start = now
           at = 0
           startSound()
         } else {
-          drawVideoFrame(ctx, doc, length, scenes)
+          drawVideoFrame(ctx, doc, length, scenes, 'player')
           setTime(length)
           setPlaying(false)
           return
         }
       }
-      drawVideoFrame(ctx, doc, at, scenes)
+      drawVideoFrame(ctx, doc, at, scenes, 'player')
       setTime(at)
       frame = requestAnimationFrame(tick)
     }
-    frame = requestAnimationFrame(tick)
+    // Video clips get their first frame ready, then everything starts together.
+    void clipsReady('player', doc, first, scenes).then(() => {
+      if (stopped) return
+      going = true
+      start = performance.now() - first * 1000
+      startSound()
+      frame = requestAnimationFrame(tick)
+    })
     return () => {
       stopped = true
       sound?.stop()
@@ -134,7 +177,17 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
   useEffect(() => {
     if (playing) return
     const canvas = ref.current
-    if (canvas) drawVideoFrame(getContext2d(canvas), doc, time)
+    if (!canvas) return
+    const draw = () => drawVideoFrame(getContext2d(canvas), doc, time, undefined, 'player')
+    draw()
+    // A video clip's frame for this moment can take a little to read.
+    let off = false
+    void clipsReady('player', doc, time).then(() => {
+      if (!off) draw()
+    })
+    return () => {
+      off = true
+    }
   }, [time, playing, doc])
 
   useEffect(() => {
@@ -160,11 +213,17 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
     setMaking(0)
     try {
       const side = VIDEO_SIZES.find((s) => s.id === sizeId)!.side
-      const video = await exportVideo(doc, { maxSide: side, frameRate, signal: stop.signal, onProgress: (done) => setMaking(done) })
-      downloadBlob(video.blob, `${doc.name || t('Video')}.${video.extension}`)
-      setShowDownload(false)
+      const name = doc.name || t('Video')
+      const onProgress = (done: number) => setMaking(done)
+      if (what === 'gif') downloadBlob(await exportGif(doc, { maxSide: gifSide, loop: true, signal: stop.signal, onProgress }), `${name}.gif`)
+      else if (what === 'picture') downloadBlob(await exportMoment(doc, timeRef.current, side), `${name}.png`)
+      else {
+        const made = what === 'sound' ? await exportSound(doc) : await exportVideo(doc, { maxSide: side, frameRate, signal: stop.signal, onProgress })
+        downloadBlob(made.blob, `${name}.${made.extension}`)
+      }
+      if (what !== 'picture') setShowDownload(false)
     } catch (error) {
-      if ((error as Error).name !== 'AbortError') setProblem(error instanceof VideoExportError ? error.message : t('The video couldn’t be made. Please try again.'))
+      if ((error as Error).name !== 'AbortError') setProblem(error instanceof VideoExportError ? error.message : what === 'video' ? t('The video couldn’t be made. Please try again.') : t('It couldn’t be made. Please try again.'))
     } finally {
       setMaking(null)
       stopRef.current = null
@@ -189,10 +248,41 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
       <div ref={boxRef} className="relative mx-4 flex min-h-0 flex-1 items-center justify-center">
         <canvas ref={ref} onClick={() => setPlaying((p) => !p)} className="block cursor-pointer rounded-md shadow-2xl" style={{ width: box.width, height: box.height }} aria-label={t('The video')} />
         {showDownload && (
-          <div className="absolute end-0 top-0 w-80 max-w-full rounded-card border border-white/10 bg-[#1b1e26] p-4 text-[13px] shadow-2xl">
-            <h2 className="mb-1 text-[14px] font-semibold">{t('Download video')}</h2>
-            <p className="mb-3 text-white/60">{t('An MP4 video with no watermark and no time limit. It is made on this computer, so it works even with no internet.')}</p>
-            <div role="radiogroup" aria-label={t('How sharp')} className="grid grid-cols-2 gap-1.5">
+          <div className="absolute end-0 top-0 max-h-full w-80 max-w-full overflow-y-auto rounded-card border border-white/10 bg-[#1b1e26] p-4 text-[13px] shadow-2xl">
+            <h2 className="mb-2 text-[14px] font-semibold">{t('Download video')}</h2>
+            <div role="radiogroup" aria-label={t('What to download')} className="mb-2 grid grid-cols-2 gap-1 rounded-lg bg-white/5 p-1">
+              {WHATS.map((w) => (
+                <Tooltip key={w} title={whatName(w)} description={whatHelp(w)} pro={WHAT_PRO[w]} className="flex">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={what === w}
+                    disabled={making !== null}
+                    onClick={() => {
+                      setWhat(w)
+                      setProblem(null)
+                      if (w === 'picture') setPlaying(false)
+                    }}
+                    className={`w-full rounded-md px-2 py-1.5 text-center font-medium ${what === w ? 'bg-white text-[#0d0f14]' : 'text-white/80 hover:bg-white/10'}`}
+                  >
+                    {whatName(w)}
+                  </button>
+                </Tooltip>
+              ))}
+            </div>
+            <p className="mb-3 text-white/60">{whatHelp(what)}</p>
+            {what === 'gif' && (
+              <div role="radiogroup" aria-label={t('How big')} className="grid grid-cols-3 gap-1.5">
+                {GIF_SIDES.map((side) => (
+                  <button key={side} type="button" role="radio" aria-checked={gifSide === side} onClick={() => setGifSide(side)} className={`rounded-lg px-2 py-1.5 text-start ${gifSide === side ? 'bg-accent text-white' : 'bg-white/5 text-white/80 hover:bg-white/10'}`}>
+                    <span className="block font-medium">{gifName(side)}</span>
+                    <span dir="ltr" className="block text-[11px] opacity-70">{videoSize(doc, side).width} × {videoSize(doc, side).height}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {what === 'gif' && length > LONG_GIF && <p className="mt-2 text-white/60">{t('This video is long, so its GIF will be a very big file. A video file is smaller and has sound.')}</p>}
+            {(what === 'video' || what === 'picture') && <div role="radiogroup" aria-label={t('How sharp')} className="grid grid-cols-2 gap-1.5">
               {VIDEO_SIZES.map((s) => (
                 <Tooltip key={s.id} title={sizeName(s.id)} description={sizeHelp(s.id)} className="flex">
                   <button
@@ -207,8 +297,8 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
                   </button>
                 </Tooltip>
               ))}
-            </div>
-            <div role="radiogroup" aria-label={t('How smooth')} className="mt-3 flex items-center gap-1.5">
+            </div>}
+            {what === 'video' && <div role="radiogroup" aria-label={t('How smooth')} className="mt-3 flex items-center gap-1.5">
               <Tooltip title={t('How smooth')} description={t('Pictures each second. More is smoother and takes longer to make.')} pro="Frame rate">
                 <span className="me-1 text-white/60">{t('How smooth')}</span>
               </Tooltip>
@@ -217,20 +307,20 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
                   {rate}
                 </button>
               ))}
-            </div>
+            </div>}
             {problem && <p role="alert" className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-red-200">{problem}</p>}
             {making === null ? (
               <Button variant="primary" className="mt-4 h-10 w-full" onClick={make}>
                 <Download size={16} />
-                {t('Make the video')}
+                {what === 'video' ? t('Make the video') : t('Make and download it')}
               </Button>
             ) : (
               <div className="mt-4">
-                <div className="h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label={t('Making the video')} aria-valuenow={Math.round(making * 100)} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label={what === 'video' ? t('Making the video') : t('Making it…')} aria-valuenow={Math.round(making * 100)} aria-valuemin={0} aria-valuemax={100}>
                   <div className="h-full bg-accent transition-[width]" style={{ width: `${making * 100}%` }} />
                 </div>
                 <div className="mt-2 flex items-center justify-between text-white/70">
-                  <span>{t('Making the video… {percent}%', { percent: Math.round(making * 100) })}</span>
+                  <span>{what === 'video' ? t('Making the video… {percent}%', { percent: Math.round(making * 100) }) : t('Making it…')}</span>
                   <button type="button" onClick={() => stopRef.current?.abort()} className="rounded-md px-2 py-1 hover:bg-white/10">{t('Stop')}</button>
                 </div>
               </div>

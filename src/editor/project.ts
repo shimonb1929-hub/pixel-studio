@@ -1,7 +1,8 @@
 import { MAX_CHART_COLUMNS, MAX_CHART_ROWS, type ChartType } from './charts.ts'
 import type { Made } from './made.ts'
-import { MAX_SOUNDS, readCaptions, readCharacter, readMotion, readScene, readSound, type SavedSound } from '../video/read.ts'
-import type { CaptionSettings, LayerMotion, Scene, Sound } from '../video/types.ts'
+import { MAX_SOUNDS, readCaptions, readCharacter, readClip, readClipFile, readMotion, readScene, readSound, type SavedClip, type SavedClipFile, type SavedSound } from '../video/read.ts'
+import { clipData, clipFiles } from '../video/clips.ts'
+import type { CaptionSettings, LayerMotion, Scene, Sound, VideoClip } from '../video/types.ts'
 import { WARP_KINDS, type WarpKind } from './warp.ts'
 import { COLOR_RANGES, CURVE_CHANNELS, NO_ADJUSTMENTS, ONE_WAY_KEYS, SLIDER_KEYS, tidyAdjustments, type Adjustments, type CurvePoint } from './adjust.ts'
 import { drawLayer } from './compose.ts'
@@ -123,6 +124,8 @@ export interface ProjectPixelLayer extends ProjectLayerBase {
   round?: number
   // The whole picture a cropped photo was cut from: its picture comes right after the photo's own.
   whole?: { x: number; y: number; width: number; height: number; bytes: number }
+  // A video clip: how it plays. Its file is in the project's `clips`, under the same id.
+  clip?: SavedClip
 }
 
 export type ProjectFill =
@@ -220,6 +223,9 @@ export interface ProjectManifest {
   // heard in voices show.
   sounds?: SavedSound[]
   captions?: CaptionSettings
+  // The files of video clips, which come after the sounds, in this order. Designs kept in the browser
+  // leave them out (`apart`), as each file is kept there once for all of them.
+  clips?: SavedClipFile[]
 }
 
 export interface ProjectFont {
@@ -285,7 +291,7 @@ export async function isProjectFile(file: Blob): Promise<boolean> {
 }
 
 // Reads the description and finds each picture's PNG, without decoding any pixels yet.
-export async function unpackProject(file: Blob): Promise<{ manifest: ProjectManifest; images: Blob[]; fonts: OwnFont[]; sounds: Sound[] }> {
+export async function unpackProject(file: Blob): Promise<{ manifest: ProjectManifest; images: Blob[]; fonts: OwnFont[]; sounds: Sound[]; clips: Map<string, Blob> }> {
   if (file.size < HEADER_BYTES || !(await hasMagic(file))) throw new ProjectError(t(DAMAGED))
   const length = new DataView(await file.slice(MAGIC.length, HEADER_BYTES).arrayBuffer()).getUint32(0, true)
   if (length > MAX_DESCRIPTION_BYTES || HEADER_BYTES + length > file.size) throw new ProjectError(t(DAMAGED))
@@ -307,13 +313,33 @@ export async function unpackProject(file: Blob): Promise<{ manifest: ProjectMani
     offset += bytes
     return { ...font, data }
   })
-  const sounds = (manifest.sounds ?? []).map(({ bytes, type, ...sound }): Sound => {
-    const data = file.slice(offset, offset + bytes, type)
+  const sounds: Sound[] = []
+  for (const { bytes, type, sameAs, ...sound } of manifest.sounds ?? []) {
+    // Pieces cut from one sound share its file.
+    if (sameAs !== undefined) {
+      if (!sounds[sameAs]) throw new ProjectError(t(DAMAGED))
+      sounds.push({ ...sound, data: sounds[sameAs].data })
+      continue
+    }
+    sounds.push({ ...sound, data: file.slice(offset, offset + bytes, type) })
     offset += bytes
-    return { ...sound, data }
-  })
+  }
+  const clips = new Map<string, Blob>()
+  for (const { id, bytes, type, apart } of manifest.clips ?? []) {
+    if (apart) continue
+    clips.set(id, file.slice(offset, offset + bytes, type))
+    offset += bytes
+  }
   if (offset > file.size) throw new ProjectError(t(DAMAGED))
-  return { manifest, images, fonts, sounds }
+  return { manifest, images, fonts, sounds, clips }
+}
+
+// The video files a kept project uses, without reading anything else in it.
+export async function projectClipIds(file: Blob): Promise<string[]> {
+  if (!(await isProjectFile(file))) return []
+  const length = new DataView(await file.slice(MAGIC.length, HEADER_BYTES).arrayBuffer()).getUint32(0, true)
+  const manifest = JSON.parse(await file.slice(HEADER_BYTES, HEADER_BYTES + length).text()) as ProjectManifest
+  return (manifest.clips ?? []).map((clip) => clip.id)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -940,7 +966,8 @@ function readLayer(layer: unknown): ProjectLayer {
   if (layer.round !== undefined && (!box || !isBetween(layer.round, 0, 1))) damaged()
   const round = layer.round as number | undefined
   const whole = layer.whole === undefined ? undefined : readWhole(layer.whole, layer.width, layer.height)
-  return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes, ...(character ? { character } : {}), ...(round ? { round } : {}), ...(whole ? { whole } : {}) }
+  const clip = layer.clip === undefined ? undefined : (readClip(layer.clip) ?? damaged())
+  return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes, ...(character ? { character } : {}), ...(round ? { round } : {}), ...(whole ? { whole } : {}), ...(clip ? { clip } : {}) }
 }
 
 function readNumbering(value: unknown): PageNumbering {
@@ -1073,7 +1100,13 @@ export function validateManifest(value: unknown): ProjectManifest {
     ...(value.fonts === undefined ? {} : { fonts: readFonts(value.fonts) }),
     ...(value.sounds === undefined ? {} : { sounds: readSounds(value.sounds) }),
     ...(value.captions === undefined ? {} : { captions: readCaptions(value.captions) ?? damaged() }),
+    ...(value.clips === undefined ? {} : { clips: readClipFiles(value.clips) }),
   }
+}
+
+function readClipFiles(value: unknown): SavedClipFile[] {
+  if (!Array.isArray(value) || value.length > MAX_LAYERS) damaged()
+  return value.map((clip) => readClipFile(clip) ?? damaged())
 }
 
 function readSounds(value: unknown): SavedSound[] {
@@ -1154,6 +1187,10 @@ function layerPictures(layer: Layer): HTMLCanvasElement[] {
   return layer.hide ? [...own, layer.hide.canvas] : own
 }
 
+function savedClip({ data: _, ...clip }: VideoClip): SavedClip {
+  return clip
+}
+
 function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
   const base: ProjectLayerBase = {
     name: layer.name,
@@ -1185,6 +1222,7 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
       ...(layer.character ? { character: layer.character } : {}),
       ...(layer.round && layer.box ? { round: layer.round } : {}),
       ...(whole ? { whole: { x: whole.x, y: whole.y, width: whole.canvas.width, height: whole.canvas.height, bytes: sizes[1] } } : {}),
+      ...(layer.clip ? { clip: savedClip(layer.clip) } : {}),
     }
   }
   if (layer.kind === 'text') {
@@ -1219,7 +1257,9 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
   return { ...base, kind: 'shape', box: layer.box, geometry: layer.geometry, fill: savedFill, outline: layer.outline, ...(layer.noteLine ? { noteLine: true } : {}) }
 }
 
-export async function encodeProject(doc: EditorDocument): Promise<Blob> {
+// With `apart`, video files are only named, not put inside: for designs kept in this browser, which
+// keeps those files beside them (see clipStore.ts).
+export async function encodeProject(doc: EditorDocument, apart = false): Promise<Blob> {
   // Pages are read now, before waiting, so later changes don't end up half in the file.
   const pages = allPages(doc)
   const pictures = await Promise.all(pages.map((page) => Promise.all(page.layers.map((layer) => Promise.all(layerPictures(layer).map(canvasPng))))))
@@ -1239,6 +1279,8 @@ export async function encodeProject(doc: EditorDocument): Promise<Blob> {
     return font ? [font] : []
   })
   const sounds = (doc.video?.sounds ?? []).filter((sound) => sound.data.size > 0)
+  const firstWith = (data: Blob) => sounds.findIndex((sound) => sound.data === data)
+  const clips = clipFiles(doc)
   const manifest: ProjectManifest = {
     version: PROJECT_VERSION,
     name: doc.name,
@@ -1254,10 +1296,11 @@ export async function encodeProject(doc: EditorDocument): Promise<Blob> {
     ...(doc.colors?.length ? { colors: doc.colors } : {}),
     ...(doc.textStyles?.length ? { textStyles: doc.textStyles } : {}),
     ...(fonts.length ? { fonts: fonts.map(({ data, ...font }) => ({ ...font, bytes: data.size })) } : {}),
-    ...(sounds.length ? { sounds: sounds.map(({ data, ...sound }) => ({ ...sound, bytes: data.size, type: data.type })) } : {}),
+    ...(sounds.length ? { sounds: sounds.map(({ data, ...sound }, i) => ({ ...sound, bytes: data.size, type: data.type, ...(firstWith(data) < i ? { sameAs: firstWith(data) } : {}) })) } : {}),
     ...(doc.video?.captions ? { captions: doc.video.captions } : {}),
+    ...(clips.length ? { clips: clips.map((clip) => ({ id: clip.id, bytes: clipData(clip).size, type: clipData(clip).type, ...(apart ? { apart } : {}) })) } : {}),
   }
-  return packProject(manifest, [...pictures.flat(2), ...fonts.map((font) => font.data), ...sounds.map((sound) => sound.data)])
+  return packProject(manifest, [...pictures.flat(2), ...fonts.map((font) => font.data), ...sounds.filter((sound, i) => firstWith(sound.data) === i).map((sound) => sound.data), ...(apart ? [] : clips.map(clipData))])
 }
 
 async function decodePicture(png: Blob, width: number, height: number): Promise<HTMLCanvasElement> {
@@ -1277,13 +1320,13 @@ async function decodePicture(png: Blob, width: number, height: number): Promise<
   }
 }
 
-async function decodeLayer(info: ProjectLayer, pngs: Blob[]): Promise<Layer> {
-  const layer = await decodeLayerKind(info, pngs)
+async function decodeLayer(info: ProjectLayer, pngs: Blob[], clips: Map<string, Blob>): Promise<Layer> {
+  const layer = await decodeLayerKind(info, pngs, clips)
   const hide = info.hide ? { canvas: await decodePicture(pngs[pngs.length - 1], info.hide.width, info.hide.height), rect: info.hide.rect } : null
   return { ...layer, ...(info.group ? { group: info.group } : {}), ...(hide ? { hide } : {}) }
 }
 
-async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer> {
+async function decodeLayerKind(info: ProjectLayer, pngs: Blob[], clips: Map<string, Blob>): Promise<Layer> {
   const { name, visible, opacity, locked, adjust } = info
   const extras: Pick<Layer, 'effects' | 'blend' | 'everyPage' | 'linked' | 'textWrap' | 'link' | 'motion'> = {}
   if (info.motion) extras.motion = info.motion
@@ -1296,7 +1339,9 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
   if (info.kind === 'raster') {
     const canvas = await decodePicture(pngs[0], info.width, info.height)
     const whole: WholePhoto | null = info.whole ? { canvas: await decodePicture(pngs[1], info.whole.width, info.whole.height), x: info.whole.x, y: info.whole.y, part: canvas, version: pixelVersion(canvas) } : null
-    return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}), ...(info.round ? { round: info.round } : {}), ...(whole ? { whole } : {}) }
+    // Without its file, a clip is a still picture of itself.
+    const file = info.clip && clips.get(info.clip.id)
+    return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}), ...(info.round ? { round: info.round } : {}), ...(whole ? { whole } : {}), ...(info.clip && file ? { clip: { ...info.clip, data: file } } : {}) }
   }
   if (info.kind === 'table') {
     const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined, rowHeight, place } = info
@@ -1338,7 +1383,13 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
 // Turns a project back into a design. `id` keeps a design kept in the browser under its own
 // name; files opened from the computer get a new one, so they never replace a kept design.
 export async function decodeProject(file: Blob, id = createDesignId()): Promise<EditorDocument> {
-  const { manifest, images, fonts, sounds } = await unpackProject(file)
+  const { manifest, images, fonts, sounds, clips } = await unpackProject(file)
+  for (const clip of manifest.clips ?? []) {
+    if (!clip.apart) continue
+    // Only when there are any: this part of the app isn't needed otherwise.
+    const data = await (await import('../video/clipStore.ts')).loadClip(clip.id)
+    if (data) clips.set(clip.id, data)
+  }
   await addFontsFromDesign(fonts)
   let next = 0
   // Groups get new ids, like layers do, and only whole groups are kept.
@@ -1350,7 +1401,7 @@ export async function decodeProject(file: Blob, id = createDesignId()): Promise<
           const count = pictureSizes(layerInfo).length
           const pngs = images.slice(next, next + count)
           next += count
-          return decodeLayer(layerInfo, pngs)
+          return decodeLayer(layerInfo, pngs, clips)
         }),
       )
       const regrouped = layers.map((layer) => {

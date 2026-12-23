@@ -189,6 +189,18 @@ export async function deleteDesign(id: string, name = DB_NAME): Promise<void> {
   await done(tx)
 }
 
+// Every project kept in this browser: designs, their earlier versions and layouts.
+export async function listStoredProjects(): Promise<Blob[]> {
+  const projects: Blob[] = []
+  for (const name of [DB_NAME, LAYOUTS_DB]) {
+    const db = await database(name)
+    const tx = db.transaction([PROJECTS, VERSIONS])
+    const [current, earlier] = await Promise.all([request(tx.objectStore(PROJECTS).getAll() as IDBRequest<Blob[]>), request(tx.objectStore(VERSIONS).getAll() as IDBRequest<StoredVersion[]>)])
+    projects.push(...current, ...earlier.map((version) => version.project))
+  }
+  return projects
+}
+
 // My layouts: kept the same way as designs, in their own place.
 export const listMyLayouts = () => listDesigns(LAYOUTS_DB)
 export const saveMyLayout = (summary: SavedDesign, project: Blob) => saveDesign(summary, project, LAYOUTS_DB)

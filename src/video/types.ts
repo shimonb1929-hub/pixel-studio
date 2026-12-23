@@ -30,6 +30,9 @@ export interface Move {
 
 // A move that keeps going while it shows (pro: Emphasis, Loop animation).
 export type LoopKind = 'float' | 'pulse' | 'wiggle' | 'turn' | 'swing' | 'blink' | 'zoom'
+  | 'zoomout' // slowly moves away
+  | 'panleft' // the view slides slowly to one side, for photos (pro: Pan)
+  | 'panright'
 
 export interface Loop {
   kind: LoopKind
@@ -49,6 +52,31 @@ export interface LayerMotion {
   loop?: Loop | null
   // Travels along a path for all the time it shows (pro: Motion path).
   travel?: Travel | null
+  // Set when the scene was cut in two while it showed: how long it showed in the scenes before this
+  // one and shows in those after, so moves that take all its time go on smoothly over the cut.
+  cut?: { before: number; after: number } | null
+}
+
+// A video clip of your own on the page. The layer's pixels show one moment of it, and in the video
+// its frames play from when the thing comes in.
+export interface VideoClip {
+  // Names the file, so a design (and its earlier versions) keeps it only once.
+  id: string
+  // The video file as it was picked.
+  data: Blob
+  // How long the whole file is, in seconds.
+  duration: number
+  // Whether it has a sound of its own.
+  sound: boolean
+  // Where in the file it starts playing, and how many seconds of the file play (null: to its end).
+  from: number
+  length: number | null
+  // 1 as it was filmed, 2 twice as fast, 0.5 slow motion.
+  speed: number
+  // 0 silent to 1 as it is (up to 2 louder).
+  volume: number
+  // Starts over when it ends, for as long as it shows (pro: Loop).
+  again?: boolean
 }
 
 export type TravelKind =
@@ -72,6 +100,7 @@ export interface Travel {
 export type ChangeKind =
   | 'cut' // no change, the next scene is just there
   | 'fade'
+  | 'glide' // things in both scenes move from where they were to where they are
   | 'dark' // fades through black
   | 'light' // fades through white
   | 'slide' // the new scene slides in over the old one
@@ -121,6 +150,13 @@ export interface Sound {
   // Where in the file it starts playing, and how many seconds of it play (null: to its end).
   from: number
   length: number | null
+  // Plays that part again and again (pro: Loop), until this moment of the video, or its end.
+  again?: boolean
+  until?: number | null
+  // Where in the part it begins, once, when it plays again and again and was cut in two.
+  skip?: number
+  // The sound it was cut from, so a talking character goes on speaking with every piece.
+  piece?: string
   // 0 silent to 1 as it is (up to 2 louder).
   volume: number
   // Seconds it takes to come up at the start and go down at the end.

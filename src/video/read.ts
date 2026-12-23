@@ -1,13 +1,13 @@
 import { AGE_KINDS, ARM_POSES, BEARD_KINDS, COAT_KINDS, HAT_KINDS, type CharacterLook } from './character.ts'
 import { FACE_LETTERS, FACE_RATE, LIP_LETTERS, LIP_RATE, MOODS, type CharacterSettings, type Mood } from './lips.ts'
 import { CHANGE_KINDS, MAX_SCENE_SECONDS, MIN_SCENE_SECONDS, MOVE_KINDS, TRAVEL_KINDS } from './motion.ts'
-import type { CaptionLook, CaptionPlace, CaptionSettings, ChangeKind, LayerMotion, Loop, LoopKind, Move, MoveKind, Scene, SceneChange, Side, Sound, SpokenWord, Travel, TravelKind } from './types.ts'
+import type { CaptionLook, CaptionPlace, CaptionSettings, ChangeKind, LayerMotion, Loop, LoopKind, Move, MoveKind, Scene, SceneChange, Side, Sound, SpokenWord, Travel, TravelKind, VideoClip } from './types.ts'
 
 // Checking the video parts of a saved project, so a damaged file can't break the app. Each returns
 // null when the value is not right.
 
 const SIDES: Side[] = ['left', 'right', 'top', 'bottom']
-const LOOPS: LoopKind[] = ['float', 'pulse', 'wiggle', 'turn', 'swing', 'blink', 'zoom']
+const LOOPS: LoopKind[] = ['float', 'pulse', 'wiggle', 'turn', 'swing', 'blink', 'zoom', 'zoomout', 'panleft', 'panright']
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null
@@ -53,7 +53,9 @@ export function readMotion(value: unknown): LayerMotion | null {
   const loop = readLoop(v.loop)
   const travel = readTravel(v.travel)
   if (enter === undefined || exit === undefined || loop === undefined || travel === undefined) return null
-  return { start: v.start, end: v.end as number | null, enter, exit, loop, ...(travel ? { travel } : {}) }
+  const cut = v.cut === undefined || v.cut === null ? null : record(v.cut)
+  if (cut === null ? v.cut : !seconds(cut.before) || !seconds(cut.after)) return null
+  return { start: v.start, end: v.end as number | null, enter, exit, loop, ...(travel ? { travel } : {}), ...(cut ? { cut: { before: cut.before as number, after: cut.after as number } } : {}) }
 }
 
 export function readScene(value: unknown): Scene | null {
@@ -71,7 +73,7 @@ export function readScene(value: unknown): Scene | null {
 }
 
 // A sound as saved in a project: everything but the file itself, which comes after the pictures.
-export type SavedSound = Omit<Sound, 'data'> & { bytes: number; type: string }
+export type SavedSound = Omit<Sound, 'data'> & { bytes: number; type: string; sameAs?: number }
 
 export const MAX_SOUNDS = 50
 export const MAX_SOUND_BYTES = 500 * 1024 * 1024
@@ -112,12 +114,43 @@ export function readSound(value: unknown): SavedSound | null {
     fadeIn: v.fadeIn,
     fadeOut: v.fadeOut,
     ...(v.quieter === true ? { quieter: true } : {}),
+    ...(v.again === true ? { again: true } : {}),
+    ...(v.again === true && seconds(v.until, MAX_SOUND_SECONDS) ? { until: v.until as number } : {}),
+    ...(v.again === true && seconds(v.skip, MAX_SOUND_SECONDS) ? { skip: v.skip as number } : {}),
+    ...(typeof v.piece === 'string' && v.piece.length <= 100 ? { piece: v.piece } : {}),
     ...(words ? { words } : {}),
     ...(typeof v.lips === 'string' && v.lips ? { lips: v.lips } : {}),
     ...(typeof v.face === 'string' && v.face ? { face: v.face } : {}),
     bytes: v.bytes,
     type: v.type,
+    ...(typeof v.sameAs === 'number' && Number.isInteger(v.sameAs) && v.sameAs >= 0 && v.sameAs < MAX_SOUNDS ? { sameAs: v.sameAs } : {}),
   }
+}
+
+// A video clip as saved in a project: its file comes at the end, once for every clip that shows it.
+export type SavedClip = Omit<VideoClip, 'data'>
+export interface SavedClipFile {
+  id: string
+  bytes: number
+  type: string
+  // The file is kept beside the project instead of inside it.
+  apart?: boolean
+}
+
+export function readClip(value: unknown): SavedClip | null {
+  const v = record(value)
+  if (!v || typeof v.id !== 'string' || !v.id || v.id.length > 100 || typeof v.sound !== 'boolean') return null
+  if (!seconds(v.duration, MAX_SOUND_SECONDS) || !seconds(v.from, MAX_SOUND_SECONDS) || !(v.length === null || seconds(v.length, MAX_SOUND_SECONDS))) return null
+  if (!seconds(v.speed, 10) || v.speed < 0.1 || !seconds(v.volume, 2)) return null
+  return { id: v.id, duration: v.duration, sound: v.sound, from: v.from, length: v.length as number | null, speed: v.speed, volume: v.volume, ...(v.again === true ? { again: true } : {}) }
+}
+
+export function readClipFile(value: unknown): SavedClipFile | null {
+  const v = record(value)
+  if (!v || typeof v.id !== 'string' || !v.id || v.id.length > 100) return null
+  if (typeof v.bytes !== 'number' || !Number.isInteger(v.bytes) || v.bytes < 1 || v.bytes > 4 * 1024 ** 3) return null
+  if (typeof v.type !== 'string' || v.type.length > 100 || (v.type && !/^(audio|video)\/[\w.+-]+(;.*)?$/.test(v.type))) return null
+  return { id: v.id, bytes: v.bytes, type: v.type, ...(v.apart === true ? { apart: true } : {}) }
 }
 
 const CAPTION_LOOK_LIST: CaptionLook[] = ['clean', 'box', 'lights', 'pop', 'karaoke']

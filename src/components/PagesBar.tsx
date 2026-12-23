@@ -1,5 +1,5 @@
 import { Ellipsis, Plus, Proportions } from 'lucide-react'
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { drawLayer } from '../editor/compose.ts'
 import { getContext2d } from '../editor/document.ts'
 import { paintPage } from '../editor/gradient.ts'
@@ -9,6 +9,7 @@ import { Tooltip } from './Tooltip.tsx'
 import { unitShort } from './unitWords.ts'
 import { documentPpi, formatInUnit, useUnit } from '../editor/units.ts'
 import { useEscape } from '../hooks/useEscape.ts'
+import { useRowDrag } from '../hooks/useRowDrag.ts'
 import { t } from '../i18n/i18n.ts'
 
 const THUMB_HEIGHT = 36
@@ -89,85 +90,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
     rowRef.current?.children[current]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [current, pages.length])
 
-  // Dragging a page along the row: which one, and the gap it would land in (0 is before the first).
-  const [drag, setDrag] = useState<{ from: number; gap: number } | null>(null)
-  // Set right after a drag, so letting go isn't also taken as a click.
-  const draggedRef = useRef(false)
-
-  function gapAt(x: number): number {
-    const row = rowRef.current
-    if (!row) return 0
-    const rtl = getComputedStyle(row).direction === 'rtl'
-    const middles = Array.from(row.children, (item) => {
-      const rect = item.getBoundingClientRect()
-      return rect.left + rect.width / 2
-    })
-    const at = middles.findIndex((middle) => (rtl ? x > middle : x < middle))
-    return at < 0 ? middles.length : at
-  }
-
-  // The mouse drags right away; a finger holds for a moment first, so sliding still scrolls the row.
-  function startDrag(event: ReactPointerEvent, from: number) {
-    if (event.button !== 0) return
-    const touch = event.pointerType === 'touch'
-    const start = { x: event.clientX, y: event.clientY }
-    let x = start.x
-    let on = false
-    let gap = from
-    const begin = () => {
-      on = true
-      gap = gapAt(x)
-      setDrag({ from, gap })
-    }
-    const hold = touch ? window.setTimeout(begin, 350) : 0
-    const move = (e: PointerEvent) => {
-      x = e.clientX
-      const far = Math.hypot(e.clientX - start.x, e.clientY - start.y)
-      if (!on) {
-        if (touch) {
-          if (far > 8) stop()
-          return
-        }
-        if (far < 5) return
-        begin()
-      }
-      const row = rowRef.current
-      if (row) {
-        const rect = row.getBoundingClientRect()
-        if (x < rect.left + 24) row.scrollLeft -= 12
-        else if (x > rect.right - 24) row.scrollLeft += 12
-      }
-      gap = gapAt(x)
-      setDrag({ from, gap })
-    }
-    // While a page is held, the finger moves it instead of scrolling.
-    const still = (e: TouchEvent) => {
-      if (on) e.preventDefault()
-    }
-    const stop = () => {
-      window.clearTimeout(hold)
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', drop)
-      window.removeEventListener('pointercancel', stop)
-      window.removeEventListener('touchmove', still)
-      setDrag(null)
-    }
-    const drop = () => {
-      const dragged = on
-      stop()
-      if (!dragged) return
-      draggedRef.current = true
-      window.setTimeout(() => (draggedRef.current = false), 0)
-      const to = gap > from ? gap - 1 : gap
-      if (to !== from) onMoveTo(from, to)
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', drop)
-    window.addEventListener('pointercancel', stop)
-    window.addEventListener('touchmove', still, { passive: false })
-  }
-
-  const landing = drag && drag.gap !== drag.from && drag.gap !== drag.from + 1 ? drag.gap : null
+  const { drag, draggedRef, startDrag, landing } = useRowDrag(rowRef, pages.length, onMoveTo)
   const several = pages.length > 1
   const sizes = new Set(pages.map((page) => `${page.width}x${page.height}`)).size > 1
   const [unit] = useUnit()

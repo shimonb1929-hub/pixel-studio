@@ -1,13 +1,15 @@
-import { Copy, LayoutTemplate, MessageCircleMore, Mic, Music, Play, Plus, Shapes } from 'lucide-react'
+import { Ellipsis, Film, LayoutTemplate, MessageCircleMore, Mic, Music, Play, Plus, Shapes } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { EditorDocument, Layer } from '../../editor/types.ts'
 import { pageIndex } from '../../editor/pages.ts'
 import { t } from '../../i18n/i18n.ts'
 import { clamp, formatTime, motionOf, shownSpan, timeline, videoLength } from '../../video/motion.ts'
-import { playedLength } from '../../video/audio.ts'
+import { playedLength, soundLength } from '../../video/audio.ts'
+import { MIN_SOUND_PART, trimSound } from '../../video/sounds.ts'
 import type { LayerMotion, Sound } from '../../video/types.ts'
 import { READY_COLORS, READY_SCENES, readySceneHelp, readySceneName, type ReadySceneKind } from '../../video/readyScenes.ts'
 import { changeName, moveName, seconds } from '../../video/words.ts'
+import { useRowDrag } from '../../hooks/useRowDrag.ts'
 import { PageThumb } from '../PagesBar.tsx'
 import { Tooltip } from '../Tooltip.tsx'
 import { Button } from '../ui.tsx'
@@ -21,6 +23,10 @@ interface VideoTimelineProps {
   onAddCharacter: () => void
   onReadyScene: (kind: ReadySceneKind) => void
   onCopyScene: () => void
+  // Photos and videos, each as a scene of its own.
+  onAddMedia: () => void
+  onMoveScene: (from: number, to: number) => void
+  onDeleteScene: () => void
   onPick: (layerId: string) => void
   onMotion: (layerId: string, change: Partial<LayerMotion>, label: string, mergeKey: string) => void
   onPlay: (from: number) => void
@@ -34,23 +40,25 @@ let drags = 0
 // The bottom of the video studio: the scenes in a row, each as wide as it is long, and under them a
 // bar for each thing in the scene that shows when it comes and goes (pro: Timeline). Drag a bar to
 // move it in time, or its ends to make it show sooner or longer.
-export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, onAddCharacter, onReadyScene, onCopyScene, onPick, onMotion, onPlay, onSound }: VideoTimelineProps) {
+export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, onAddCharacter, onReadyScene, onCopyScene, onAddMedia, onMoveScene, onDeleteScene, onPick, onMotion, onPlay, onSound }: VideoTimelineProps) {
   const scenes = timeline(doc)
   const current = pageIndex(doc)
   const scene = scenes[current]
   const total = videoLength(doc)
   const trackRef = useRef<HTMLDivElement>(null)
   const soundTrackRef = useRef<HTMLDivElement>(null)
-  const [ready, setReady] = useState(false)
+  const [open, setOpen] = useState<'ready' | 'scene' | null>(null)
   const readyRef = useRef<HTMLDivElement>(null)
-  // The list of ready scenes closes on a click anywhere else, or Escape.
+  const sceneMenuRef = useRef<HTMLDivElement>(null)
+  // The list of ready scenes and the scene's own list close on a click anywhere else, or Escape.
   useEffect(() => {
-    if (!ready) return
+    if (!open) return
     const away = (e: PointerEvent) => {
-      if (!readyRef.current?.contains(e.target as Node)) setReady(false)
+      const list = open === 'ready' ? readyRef : sceneMenuRef
+      if (!list.current?.contains(e.target as Node)) setOpen(null)
     }
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setReady(false)
+      if (e.key === 'Escape') setOpen(null)
     }
     window.addEventListener('pointerdown', away)
     window.addEventListener('keydown', key)
@@ -58,22 +66,51 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
       window.removeEventListener('pointerdown', away)
       window.removeEventListener('keydown', key)
     }
-  }, [ready])
+  }, [open])
+  const rowRef = useRef<HTMLOListElement>(null)
+  const { drag: sceneDrag, draggedRef, startDrag, landing } = useRowDrag(rowRef, scenes.length, onMoveScene)
+  // With more scenes than fit, the one being worked on is always one you can see.
+  useEffect(() => {
+    rowRef.current?.children[current]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [current, scenes.length])
+  const sceneItems = [
+    { label: t('Copy this scene'), run: onCopyScene },
+    { label: t('Move it earlier'), run: () => onMoveScene(current, current - 1), disabled: current === 0 },
+    { label: t('Move it later'), run: () => onMoveScene(current, current + 1), disabled: current >= scenes.length - 1 },
+    { label: t('Delete this scene'), run: onDeleteScene, disabled: scenes.length < 2 },
+  ]
   const sounds = doc.video?.sounds ?? []
   // Sounds go across the whole video, and a little past it when they go on after it.
-  const soundSpan = Math.max(1, total, ...sounds.map((s) => s.start + playedLength(s)))
+  const soundSpan = Math.max(1, total, ...sounds.map((s) => s.start + soundLength(s, total)))
 
-  function dragSound(event: ReactPointerEvent, sound: Sound) {
+  function dragSound(event: ReactPointerEvent, sound: Sound, part: 'start' | 'end' | 'both') {
     event.preventDefault()
+    event.stopPropagation()
     const track = soundTrackRef.current
     if (!track) return
     const width = track.getBoundingClientRect().width
     const startX = event.clientX
     const rtl = getComputedStyle(track).direction === 'rtl'
-    const key = `timeline-sound-${sound.id}-${++drags}`
+    const key = `timeline-sound-${sound.id}-${part}-${++drags}`
     const move = (e: PointerEvent) => {
       const dx = ((e.clientX - startX) / width) * soundSpan * (rtl ? -1 : 1)
-      onSound(sound.id, { start: Math.max(0, Math.round((sound.start + dx) / SNAP) * SNAP) }, t('Starts at'), key)
+      const snap = (v: number) => Math.round(v / SNAP) * SNAP
+      if (part === 'both') {
+        const start = Math.max(0, snap(sound.start + dx))
+        onSound(sound.id, { start, ...(sound.until ? { until: sound.until + start - sound.start } : {}) }, t('Starts at'), key)
+      } else if (sound.again) {
+        // Music that repeats is made to start later or stop sooner; the part it plays stays.
+        const end = sound.start + soundLength(sound, total)
+        if (part === 'start') onSound(sound.id, { start: clamp(snap(sound.start + dx), 0, Math.max(0, end - MIN_SOUND_PART)) }, t('Starts at'), key)
+        else {
+          const until = Math.max(sound.start + MIN_SOUND_PART, snap(end + dx))
+          onSound(sound.id, { until: until >= total - 0.15 ? undefined : until }, t('Skip the end'), key)
+        }
+      } else if (part === 'start') {
+        // Its start is left out, and what's left stays where it was in the video.
+        const change = trimSound(sound, { from: sound.from + clamp(snap(dx), -Math.min(sound.from, sound.start), sound.duration) })
+        onSound(sound.id, { ...change, start: Math.max(0, sound.start + change.from! - sound.from) }, t('Skip the start'), key)
+      } else onSound(sound.id, trimSound(sound, { stop: sound.from + playedLength(sound) + snap(dx) }), t('Skip the end'), key)
     }
     const up = () => {
       window.removeEventListener('pointermove', move)
@@ -132,10 +169,18 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
           <span className="hidden sm:inline">{t('Play')}</span>
         </Button>
         <span dir="ltr" className="shrink-0 text-[12px] tabular-nums text-ink-2">{formatTime(total)}</span>
-        <ol className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto py-0.5">
+        <ol
+          ref={rowRef}
+          onClickCapture={(event) => {
+            if (draggedRef.current) event.stopPropagation()
+          }}
+          className="flex min-w-0 flex-1 select-none items-stretch gap-1 overflow-x-auto py-0.5"
+        >
           {scenes.map((s, i) => (
-            <li key={s.page.id} className="shrink-0" style={{ width: `max(84px, ${(s.scene.seconds / Math.max(1, total)) * 100}%)` }}>
-              <Tooltip side="top" title={t('Scene {number}', { number: i + 1 })} description={`${seconds(s.scene.seconds)}${i > 0 && s.scene.change ? ` · ${changeName(s.scene.change.kind)}` : ''}. ${t('Click to work on this scene.')}`}>
+            <li key={s.page.id} onPointerDown={(event) => startDrag(event, i)} className={`relative shrink-0 ${sceneDrag?.from === i ? 'opacity-50' : ''}`} style={{ width: `max(84px, ${(s.scene.seconds / Math.max(1, total)) * 100}%)` }}>
+              {landing === i && <span aria-hidden className="pointer-events-none absolute inset-y-1 -start-[3px] z-10 w-0.5 rounded-full bg-accent" />}
+              {landing === scenes.length && i === scenes.length - 1 && <span aria-hidden className="pointer-events-none absolute inset-y-1 end-0 z-10 w-0.5 rounded-full bg-accent" />}
+              <Tooltip side="top" title={t('Scene {number}', { number: i + 1 })} description={`${seconds(s.scene.seconds)}${i > 0 && s.scene.change ? ` · ${changeName(s.scene.change.kind)}` : ''}. ${t('Click to work on this scene, or drag it to another place.')}`}>
                 <button
                   type="button"
                   aria-current={i === current ? 'true' : undefined}
@@ -153,10 +198,10 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
           ))}
         </ol>
         <div ref={readyRef} className="relative shrink-0">
-          <Button variant="ghost" className="h-10 w-10" aria-label={t('Ready scenes')} aria-expanded={ready} onClick={() => setReady((r) => !r)} tip={{ title: t('Ready scenes'), description: t('Scenes with words, colors and moves already set: a title, points, a number, a countdown and more. Change the words to your own.') }}>
+          <Button variant="ghost" className="h-10 w-10" aria-label={t('Ready scenes')} aria-expanded={open === 'ready'} onClick={() => setOpen((o) => (o === 'ready' ? null : 'ready'))} tip={{ title: t('Ready scenes'), description: t('Scenes with words, colors and moves already set: a title, points, a number, a countdown and more. Change the words to your own.') }}>
             <LayoutTemplate size={17} />
           </Button>
-          {ready && (
+          {open === 'ready' && (
             <div role="menu" aria-label={t('Ready scenes')} className="absolute bottom-full end-0 z-30 mb-2 w-64 rounded-card border border-line bg-surface p-1.5 shadow-float">
               {READY_SCENES.map((kind) => (
                 <button
@@ -164,7 +209,7 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setReady(false)
+                    setOpen(null)
                     onReadyScene(kind)
                   }}
                   className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-start hover:bg-subtle"
@@ -190,9 +235,33 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
         <Button variant="ghost" className="h-10 w-10 shrink-0" aria-label={t('Add a scene')} onClick={onAddScene} tip={{ title: t('Add a scene'), description: t('A new empty page after this one, as the next scene.') }}>
           <Plus size={17} />
         </Button>
-        <Button variant="ghost" className="h-10 w-10 shrink-0" aria-label={t('Copy this scene')} onClick={onCopyScene} tip={{ title: t('Copy this scene'), description: t('A copy of this scene after it, with all its things and moves. Change it to make the next step of a story.') }}>
-          <Copy size={16} />
+        <Button variant="ghost" className="h-10 w-10 shrink-0" aria-label={t('Photos and clips')} onClick={onAddMedia} tip={{ title: t('Photos and clips'), description: t('Pick photos and videos from your computer. Each one becomes a scene of its own, in order: a slideshow in one step.'), pro: 'Import footage, Slideshow' }}>
+          <Film size={17} />
         </Button>
+        <div ref={sceneMenuRef} className="relative shrink-0">
+          <Button variant="ghost" className="h-10 w-10" aria-label={t('More for this scene')} aria-haspopup="menu" aria-expanded={open === 'scene'} onClick={() => setOpen((o) => (o === 'scene' ? null : 'scene'))} tip={{ title: t('More for this scene'), description: t('Copy it to make the next step of a story, move it earlier or later, or delete it.') }}>
+            <Ellipsis size={17} />
+          </Button>
+          {open === 'scene' && (
+            <div role="menu" aria-label={t('More for this scene')} className="absolute bottom-full end-0 z-30 mb-2 w-52 rounded-card border border-line bg-surface p-1.5 shadow-float">
+              {sceneItems.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  role="menuitem"
+                  disabled={item.disabled}
+                  onClick={() => {
+                    setOpen(null)
+                    item.run()
+                  }}
+                  className="flex w-full items-center rounded-lg px-2 py-2 text-start text-[12px] font-medium text-ink hover:bg-subtle disabled:opacity-40"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {scene && layers.length > 0 && (
@@ -204,9 +273,9 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
             const left = (span.start / length) * 100
             const width = Math.max(1, ((span.end - span.start) / length) * 100)
             const enter = motion.enter ? Math.min(100, (Math.min(motion.enter.seconds, span.end - span.start) / Math.max(0.01, span.end - span.start)) * 100) : 0
-            const exit = motion.exit && motion.end !== null ? Math.min(100 - enter, (Math.min(motion.exit.seconds, span.end - span.start) / Math.max(0.01, span.end - span.start)) * 100) : 0
+            const exit = motion.exit ? Math.min(100 - enter, (Math.min(motion.exit.seconds, span.end - span.start) / Math.max(0.01, span.end - span.start)) * 100) : 0
             const picked = layer.id === doc.activeLayerId
-            const what = [motion.enter && `${t('Comes in')}: ${moveName(motion.enter.kind)}`, motion.exit && motion.end !== null && `${t('Goes out')}: ${moveName(motion.exit.kind)}`].filter(Boolean).join(' · ')
+            const what = [motion.enter && `${t('Comes in')}: ${moveName(motion.enter.kind)}`, motion.exit && `${t('Goes out')}: ${moveName(motion.exit.kind)}`].filter(Boolean).join(' · ')
             return (
               <div key={layer.id} className="flex h-7 items-center gap-2">
                 <button type="button" onClick={() => onPick(layer.id)} className={`w-28 shrink-0 truncate text-start text-[11px] ${picked ? 'font-semibold text-accent' : 'text-ink-2 hover:text-ink'}`}>
@@ -249,7 +318,8 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
         <div aria-label={t('Sounds')} role="group" className="mt-1 border-t border-line pt-1">
           {sounds.map((sound, i) => {
             const Icon = sound.kind === 'music' ? Music : Mic
-            const played = playedLength(sound)
+            const played = soundLength(sound, total)
+            const once = playedLength(sound)
             return (
               <div key={sound.id} className="flex h-7 items-center gap-2">
                 <span className="flex w-28 shrink-0 items-center gap-1 truncate text-[11px] text-ink-2">
@@ -258,7 +328,7 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
                 </span>
                 <div ref={i === 0 ? soundTrackRef : undefined} className="relative h-5 min-w-0 flex-1 rounded-md bg-subtle">
                   {total < soundSpan && <span aria-hidden className="absolute inset-y-0 border-e border-dashed border-ink-3" style={{ insetInlineStart: 0, width: `${(total / soundSpan) * 100}%` }} />}
-                  <Tooltip side="top" title={sound.name} description={`${formatTime(sound.start)} – ${formatTime(sound.start + played)}. ${t('Drag to change when it starts.')}`} className="absolute inset-0">
+                  <Tooltip side="top" title={sound.name} description={`${formatTime(sound.start)} – ${formatTime(sound.start + played)}. ${t('Drag to move it in time. Drag an end to leave out some of its start or end.')}`} className="absolute inset-0">
                     <div
                       role="slider"
                       tabIndex={0}
@@ -267,7 +337,7 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
                       aria-valuemax={Math.round(soundSpan * 10) / 10}
                       aria-valuenow={sound.start}
                       aria-valuetext={formatTime(sound.start)}
-                      onPointerDown={(e) => dragSound(e, sound)}
+                      onPointerDown={(e) => dragSound(e, sound, 'both')}
                       onKeyDown={(e) => {
                         const step = e.shiftKey ? 1 : SNAP
                         const rtl = getComputedStyle(e.currentTarget).direction === 'rtl'
@@ -281,6 +351,13 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
                       style={{ insetInlineStart: `${(sound.start / soundSpan) * 100}%`, width: `${Math.max(1, (played / soundSpan) * 100)}%` }}
                     >
                       {sound.words?.length ? <span className="absolute inset-x-1 top-1/2 h-px -translate-y-1/2 bg-white/60" /> : null}
+                      {/* A line each time it starts over. */}
+                      {sound.again &&
+                        once > 0 &&
+                        played / once < 60 &&
+                        Array.from({ length: Math.ceil((played + (sound.skip ?? 0)) / once) - 1 }, (_, n) => ((n + 1) * once - (sound.skip ?? 0)) / played).map((share) => <span key={share} aria-hidden className="absolute inset-y-1 w-px bg-white/70" style={{ insetInlineStart: `${share * 100}%` }} />)}
+                      <span onPointerDown={(e) => dragSound(e, sound, 'start')} className="absolute inset-y-0 start-0 w-2 cursor-ew-resize rounded-s-md bg-white/30" />
+                      <span onPointerDown={(e) => dragSound(e, sound, 'end')} className="absolute inset-y-0 end-0 w-2 cursor-ew-resize rounded-e-md bg-white/30" />
                     </div>
                   </Tooltip>
                 </div>

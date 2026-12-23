@@ -1,6 +1,6 @@
 import { CircleHelp, Keyboard, Mic, Square, Wand2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { createId } from '../../editor/document.ts'
+import { createDesignId } from '../../editor/document.ts'
 import type { EditorDocument, PixelLayer } from '../../editor/types.ts'
 import { t } from '../../i18n/i18n.ts'
 import { soundFromFile, voiceMoves } from '../../video/audio.ts'
@@ -74,7 +74,7 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
 
   // A new voice in the video, starting with this scene, and he speaks with it.
   async function addVoice(data: Blob, name: string, label: string, spoken?: { text: string; start: number; end: number }[]) {
-    const sound = await soundFromFile(data, name, 'voice', createId('sound'), at)
+    const sound = await soundFromFile(data, name, 'voice', createDesignId(), at)
     const made = spoken?.length ? { ...sound, words: spoken } : sound
     onChange(label, (d) => {
       const added = made.words?.length ? withCaptions(addSound(d, made), d.video?.captions ?? {}) : addSound(d, made)

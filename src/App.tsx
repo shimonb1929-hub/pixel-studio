@@ -66,6 +66,11 @@ import { changeCaseOf, hasCase, type LetterCase } from './text/letterCase.ts'
 import { hasGuides, withGuides } from './editor/guides.ts'
 import { QuickBar } from './components/QuickBar.tsx'
 import { VideoPanel } from './components/video/VideoPanel.tsx'
+import { VideoTabs } from './components/video/VideoTabs.tsx'
+import { ClipPanel } from './components/video/ClipPanel.tsx'
+import { readVideo } from './video/clipFrames.ts'
+import { hasOwnPixels, isClip, isVideoFile, MAX_CLIP_FILE, sceneForClip, VIDEO_FILES, withClip, type ClipLayer } from './video/clips.ts'
+import { changeEverywhere, copyScene, cutScene, mediaLayer, scenesFromMedia, type SceneMedia } from './video/scenes.ts'
 import { SoundPanel } from './components/video/SoundPanel.tsx'
 import { ObjectLibrary } from './components/ObjectLibrary.tsx'
 import { iconShape } from './video/icons.ts'
@@ -75,10 +80,11 @@ import { CharacterPicker } from './components/video/CharacterPicker.tsx'
 import { CHARACTER_PRESETS } from './video/character.ts'
 import { characterLayer, presetName, withCharacter } from './video/characters.ts'
 import { readyScene } from './video/readyScenes.ts'
-import { withSound } from './video/sounds.ts'
+import { addSound, withSound } from './video/sounds.ts'
+import { soundFromFile, soundOfClip } from './video/audio.ts'
 import { VideoTimeline } from './components/video/VideoTimeline.tsx'
 import { VideoPlayer } from './components/video/VideoPlayer.tsx'
-import { timeline as videoTimeline, videoLength, withMotion, withScene } from './video/motion.ts'
+import { motionOf, sceneOf, shownSpan, timeline as videoTimeline, videoLength, withMotion, withScene } from './video/motion.ts'
 import { setPointerSpot } from './hooks/usePointerSpot.ts'
 import { useRememberedChoice } from './hooks/useRememberedChoice.ts'
 import { DesignInfo, SelectionBar, StartHere, ToolHint, ZoomControls } from './components/WorkspaceOverlays.tsx'
@@ -174,7 +180,8 @@ import { PictureHelper, type PictureHelperKind } from './components/PictureHelpe
 import { centerTogether, lineUp, moveTogether, spreadOut, thingCount, tidyUp, type LineUpEdge } from './editor/organize.ts'
 import { sampleColor } from './editor/sample.ts'
 import { clearSelected, copySelected, editArea, fillArea, fillSelected, isBlank, type Piece } from './editor/pixels.ts'
-import { decodeProject, designThumbnail, encodeProject, MAX_PAGES } from './editor/project.ts'
+import { encodeKept, tidyClips } from './video/clipStore.ts'
+import { decodeProject, designThumbnail, MAX_PAGES } from './editor/project.ts'
 import { describeVersion } from './editor/time.ts'
 import type { LayerOverride } from './editor/render.ts'
 import { invertSelection, refineSelection, selectAll, selectionInfo, type Selection, type SelectionMode, type SelectionShape } from './editor/selection.ts'
@@ -302,8 +309,8 @@ const SVG_SIDE = 1600
 
 // Phone photos (HEIC), TIFFs and Photoshop files don't always count as pictures, so they're named too.
 const PICTURE_FILES = 'image/*,.heic,.heif,.tif,.tiff,.psd'
-// Opening a design also takes PDFs (each page becomes a page of the design).
-const OPEN_FILES = `${PICTURE_FILES},.pdf,application/pdf,.psd,.psb,.docx,.docm,.dotx,.doc`
+// Opening a design also takes PDFs (each page becomes a page of the design) and videos.
+const OPEN_FILES = `${PICTURE_FILES},${VIDEO_FILES},.pdf,application/pdf,.psd,.psb,.docx,.docm,.dotx,.doc`
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
@@ -347,7 +354,7 @@ function canCropPhoto(layer: Layer): layer is PixelLayer {
 
 // A photo, or a shape or words with a photo inside, can get another photo instead.
 function canSwapPhoto(layer: Layer): boolean {
-  return layer.kind === 'raster' ? !layer.character && !isBlank(layer.canvas) : layerPhoto(layer) !== null
+  return layer.kind === 'raster' ? hasOwnPixels(layer) && !isBlank(layer.canvas) : layerPhoto(layer) !== null
 }
 
 function cropRatio(shape: CropShape, doc: { width: number; height: number }): number | null {
@@ -689,6 +696,13 @@ export default function App() {
   const [openPanel, setOpenPanel] = useState<OpenPanel | null>(null)
   // The video studio: the same design, with its pages as scenes, a timeline and moves.
   const [videoMode, setVideoMode] = useRememberedChoice('pixel-studio-video-studio')
+  // In the video studio, whether the panel shows how things move, or how they look.
+  const [videoTab, setVideoTab] = useState<'moves' | 'look'>('moves')
+  // Video files no design uses anymore are let go of, once the app is up and quiet.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void tidyClips(), 8000)
+    return () => window.clearTimeout(timer)
+  }, [])
   // The window of objects and icons to add.
   const [objects, setObjects] = useState(false)
   const [characters, setCharacters] = useState(false)
@@ -806,7 +820,7 @@ export default function App() {
   const workspaceRef = useRef<HTMLElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // What the next picked file is for: opening a design, adding a photo, or filling a shape (its id).
-  const fileModeRef = useRef<'open' | 'place' | 'pages' | 'collage' | { into: string } | { swap: string }>('open')
+  const fileModeRef = useRef<'open' | 'place' | 'pages' | 'collage' | 'scenes' | { into: string } | { swap: string }>('open')
   // Whether something is being painted, dragged or drawn on the design right now (the canvas says).
   const busyRef = useRef(() => false)
   const pendingDiscardRef = useRef<(() => void) | null>(null)
@@ -2708,12 +2722,104 @@ export default function App() {
   }
 
   async function placePhotos(files: File[], at?: Point) {
+    const videos = files.filter(isVideoFile)
+    if (videos.length) {
+      if (videos.length < files.length) await placePhotos(files.filter((f) => !isVideoFile(f)), at)
+      for (const video of videos) await placeVideo(video, at)
+      return
+    }
     if (files.length === 1) return placePhoto(files[0], at)
     const pictures = await readPictures(files)
     if (pictures.length > 0) placePictures(pictures)
   }
 
   // Several pictures with no design open become one design with a page for each.
+  // Photos and videos read from files, for the video studio.
+  async function readMedia(files: File[]): Promise<SceneMedia[]> {
+    const media: SceneMedia[] = []
+    if (files.length > 1 || files.some(isVideoFile)) inform(files.length > 1 ? t('Opening {count} files…', { count: files.length }) : t('Opening the video…'))
+    for (const file of files) {
+      try {
+        if (!isVideoFile(file)) media.push({ name: nameFromFile(file), canvas: await imageFileToCanvas(file) })
+        else if (file.size > MAX_CLIP_FILE) problem(t('“{name}” is too big. Try a video under 1 GB.', { name: file.name }))
+        else {
+          const { picture, duration, sound } = await readVideo(file)
+          media.push({ name: nameFromFile(file), canvas: picture, video: { data: file, duration, sound } })
+        }
+      } catch (e) {
+        problem(errorMessage(e))
+      }
+    }
+    return media
+  }
+
+  // A video on the page, as a thing to move and size like a photo, in the video studio.
+  async function placeVideo(file: File, at?: Point) {
+    const [media] = await readMedia([file])
+    if (!media) return
+    settle()
+    const d = current()
+    if (!d) return
+    const alone = d.layers.every((l) => l.kind === 'raster' && !isClip(l) && isBlank(l.canvas))
+    const made = mediaLayer(media, d, false)
+    const layer = { ...made, box: at ? { ...made.box!, cx: at.x, cy: at.y } : made.box } as ClipLayer
+    const page = allPages(d)[pageIndex(d)].id
+    // The scene gets long enough for the clip to play to its end.
+    const seconds = alone ? sceneForClip(layer) : Math.max(sceneForClip(layer), sceneOf(d.video, page).seconds)
+    editor.change(t('Add a video clip'), (doc) => withScene({ ...insertLayerAboveActive(doc, layer), selection: null }, page, { seconds }), { bytes: canvasBytes(media.canvas) })
+    setTool('move')
+    setVideoMode(true)
+    inform(t('The clip plays in this scene. Choose which part plays, how fast and how loud beside the page.'))
+  }
+
+  // A clip's sound becomes a voice under the video, in the same place, and the clip goes silent.
+  async function soundApart(layer: ClipLayer) {
+    try {
+      const data = await soundOfClip(layer.clip)
+      if (!data) return problem(t('There is no sound in this clip.'))
+      const d = current()
+      const scene = d && videoTimeline(d)[pageIndex(d)]
+      if (!d || !scene) return
+      const span = shownSpan(motionOf(layer), scene.scene.seconds)
+      const sound = await soundFromFile(data, layer.name, 'voice', createDesignId(), scene.start + span.start)
+      const room = span.end - span.start
+      const made = sound.duration > room + 0.05 ? { ...sound, length: room } : sound
+      editor.change(t('Take its sound apart'), (doc) => {
+        const quiet = { ...doc, layers: doc.layers.map((l) => (l.id === layer.id && isClip(l) ? withClip(l, { volume: 0 }) : l)) }
+        return addSound(quiet, made)
+      })
+      inform(t('Its sound is under the video now, in Sound and words. Open it there to show its words.'))
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  // Every photo and video picked becomes a scene of its own.
+  async function mediaScenes(files: File[]) {
+    const media = await readMedia(files)
+    settle()
+    const d = current()
+    if (!d || !media.length) return
+    if (pageCount(d) + media.length > MAX_PAGES) return problem(t('A design can have up to {count} pages, and this one is full.', { count: MAX_PAGES }))
+    editor.change(t('Add photos and clips'), (doc) => scenesFromMedia(doc, media), { bytes: media.reduce((sum, m) => sum + canvasBytes(m.canvas), 0) })
+    setTool('move')
+    setVideoMode(true)
+    inform(media.length > 1 ? t('{count} scenes are ready. Press Play to watch them.', { count: media.length }) : t('The scene is ready. Press Play to watch it.'))
+  }
+
+  // Videos opened from the computer (photos too, when some are videos) become a new video.
+  async function openMedia(files: File[]) {
+    const media = await readMedia(files)
+    if (!media.length) return
+    const first = (media.find((m) => m.video) ?? media[0]).canvas
+    const blank = createBlankDocument(media[0].name, first.width, first.height, 'white')
+    await leaveDesign(() => {
+      showDocument(scenesFromMedia(blank, media))
+      setVideoMode(true)
+      inform(t('Each file is a scene of the video. Press Play to watch it.'))
+    })
+  }
+
   async function openPictures(pictures: { canvas: HTMLCanvasElement; name: string }[]) {
     if (pictures.length === 0) return
     const docs = pictures.map((p) => createDocumentFromImage(p.name, p.canvas, p.canvas.width, p.canvas.height))
@@ -2754,6 +2860,7 @@ export default function App() {
 
   // Files picked or dropped to open: one design, or several pictures as one design.
   async function openFiles(files: File[]) {
+    if (files.some(isVideoFile)) return openMedia(files.filter((f) => isVideoFile(f) || f.type.startsWith('image/')))
     const projects = await Promise.all(files.map(isProjectDrop))
     if (files.length === 1 || projects.some(Boolean)) return openFile(files[Math.max(0, projects.indexOf(true))])
     await openPictures(await readPictures(files))
@@ -2866,9 +2973,10 @@ export default function App() {
     const rect = workspaceRef.current?.getBoundingClientRect()
     const projects = await Promise.all(files.map(isProjectDrop))
     if (!d || !rect || projects.some(Boolean)) return openFiles(files)
-    if (files.length > 1) return placePhotos(files)
+    if (files.length > 1) return videoMode ? mediaScenes(files) : placePhotos(files)
     const [file] = files
     const point = screenToDocument(viewport, clientX - rect.left, clientY - rect.top)
+    if (isVideoFile(file)) return placeVideo(file, point)
     const under = layerAt(d, point)
     if ((under?.kind === 'shape' && canFill(under.geometry)) || (under?.kind === 'text' && !under.pageNumber)) void photoInto(file, under.id)
     else void placePhoto(file, point)
@@ -2876,16 +2984,16 @@ export default function App() {
 
   async function isProjectDrop(file: File): Promise<boolean> {
     if (file.name.toLowerCase().endsWith(`.${EXPORT_FORMATS.project.extension}`)) return true
-    return !file.type.startsWith('image/') && !looksLikeTiff(file) && !(await isHeic(file))
+    return !file.type.startsWith('image/') && !isVideoFile(file) && !looksLikeTiff(file) && !(await isHeic(file))
   }
 
   // Opens the computer's file picker for one of the jobs a picked file can have.
-  function pickFile(mode: 'open' | 'place' | 'pages' | 'collage' | { into: string } | { swap: string }) {
+  function pickFile(mode: 'open' | 'place' | 'pages' | 'collage' | 'scenes' | { into: string } | { swap: string }) {
     const input = fileInputRef.current
     if (!input) return
     fileModeRef.current = mode
-    input.accept = mode === 'open' || mode === 'pages' ? `${OPEN_FILES},.${EXPORT_FORMATS.project.extension}` : PICTURE_FILES
-    input.multiple = mode === 'open' || mode === 'place' || mode === 'pages' || mode === 'collage'
+    input.accept = mode === 'open' || mode === 'pages' ? `${OPEN_FILES},.${EXPORT_FORMATS.project.extension}` : mode === 'place' || mode === 'scenes' ? `${PICTURE_FILES},${VIDEO_FILES}` : PICTURE_FILES
+    input.multiple = mode === 'open' || mode === 'scenes' || mode === 'place' || mode === 'pages' || mode === 'collage'
     input.click()
   }
 
@@ -2895,6 +3003,7 @@ export default function App() {
     if (mode === 'open') void openFiles(files)
     else if (mode === 'place') void placePhotos(files)
     else if (mode === 'pages') void addFilePages(files)
+    else if (mode === 'scenes') void mediaScenes(files)
     else if (mode === 'collage') void collageFiles(files)
     else if ('swap' in mode) void swapWith(files[0], mode.swap)
     else void photoInto(files[0], mode.into)
@@ -2923,7 +3032,7 @@ export default function App() {
       const earlier = await loadVersion(version.key)
       if (!earlier) throw new Error(t("That version isn't in this browser anymore."))
       if (!(await autosave.flush())) throw new Error(t("Your latest changes couldn't be kept in this browser."))
-      const [project, thumbnail] = await Promise.all([encodeProject(d), designThumbnail(d)])
+      const [project, thumbnail] = await Promise.all([encodeKept(d), designThumbnail(d)])
       await saveDesign({ id: d.id, name: d.name, width: d.width, height: d.height, updatedAt: Date.now(), thumbnail }, project, undefined, 'keep')
       const next = await decodeProject(earlier, d.id)
       await saveDesign({ id: d.id, name: next.name, width: next.width, height: next.height, updatedAt: Date.now(), thumbnail: version.thumbnail }, earlier, undefined, 'none')
@@ -3027,7 +3136,7 @@ export default function App() {
     const d = current()
     if (!d) return
     try {
-      const [project, thumbnail] = await Promise.all([encodeProject(d), designThumbnail(d)])
+      const [project, thumbnail] = await Promise.all([encodeKept(d), designThumbnail(d)])
       await saveMyLayout({ id: createDesignId(), name: d.name, width: d.width, height: d.height, updatedAt: Date.now(), thumbnail }, project)
       inform(t('“{name}” is saved as your layout. Find it in Ready layouts, under Mine.', { name: d.name }))
     } catch (e) {
@@ -3161,7 +3270,7 @@ export default function App() {
   function healArea(layerId: string, marks: { canvas: HTMLCanvasElement; x: number; y: number }) {
     if (healMode === 'eyes') return fixEye(layerId, marks)
     const layer = current()?.layers.find((l) => l.id === layerId)
-    if (layer?.kind !== 'raster') return
+    if (!hasOwnPixels(layer)) return
     const side = Math.max(marks.canvas.width, marks.canvas.height)
     const margin = Math.min(HEAL_MAX_MARGIN, Math.max(HEAL_MIN_MARGIN, side * 1.5))
     const area = intersectRect(layerBounds(layer), {
@@ -3177,7 +3286,7 @@ export default function App() {
   // Red eyes: the red under the marks turns dark, with a little room around for marks that are too small.
   function fixEye(layerId: string, marks: { canvas: HTMLCanvasElement; x: number; y: number }) {
     const layer = current()?.layers.find((l) => l.id === layerId)
-    if (layer?.kind !== 'raster') return
+    if (!hasOwnPixels(layer)) return
     const target = settleLayer(layer)
     const margin = Math.max(12, Math.max(marks.canvas.width, marks.canvas.height))
     const x = Math.max(0, Math.floor(marks.x - target.x - margin))
@@ -3221,7 +3330,7 @@ export default function App() {
   function drawingTarget(): PixelLayer | null {
     const d = current()
     const layer = d ? activeLayer(d) : undefined
-    return layer?.kind === 'raster' && !layer.locked && layer.visible ? layer : null
+    return hasOwnPixels(layer) && !layer.locked && layer.visible ? layer : null
   }
 
   function handlePickColor(hex: string) {
@@ -3412,6 +3521,10 @@ export default function App() {
           ? t("“{name}” is text, so you can't {doing} part of it. Change it with Arrange and the Text panel, or pick a paint layer.", { name: layer.name, doing })
           : t("“{name}” is a shape, so you can't {doing} part of it. Change it with Arrange and the Shape panel, or pick a paint layer.", { name: layer.name, doing }),
       )
+      return null
+    }
+    if (layer && !hasOwnPixels(layer)) {
+      problem(t('“{name}” moves in the video, so you can’t {doing} part of it. Crop it, or put something over it.', { name: layer.name, doing }))
       return null
     }
     return layer
@@ -3771,7 +3884,7 @@ export default function App() {
       problem(t('“{name}” is locked. Click its lock in the Layers panel to unlock it first.', { name: layer.name }))
       return
     }
-    if (d.selection && layer.kind !== 'raster') {
+    if (d.selection && !hasOwnPixels(layer)) {
       problem(t('Only pictures and paint can be moved part by part. To move the whole thing, clear the selection first.'))
       return
     }
@@ -4034,6 +4147,10 @@ export default function App() {
       const d = current()
       if (!d) return
       printDesign(d).catch((e) => problem(errorMessage(e)))
+    },
+    addScenes: () => {
+      settle()
+      if (current()) pickFile('scenes')
     },
     videoStudio: () => {
       settle()
@@ -4460,7 +4577,7 @@ export default function App() {
       settle()
       const d = current()
       if (!d) return
-      editor.change(t('Copy page'), (doc) => addPage(doc, true), { bytes: documentBytes(d) })
+      editor.change(t('Copy page'), (doc) => copyScene(doc), { bytes: documentBytes(d) })
     },
     everyPage: () => {
       settle()
@@ -4590,7 +4707,7 @@ export default function App() {
     },
     removeBackground: () => {
       const layer = current() && activeLayer(current()!)
-      if (layer?.kind === 'raster') void removeBackground(layer.id)
+      if (hasOwnPixels(layer)) void removeBackground(layer.id)
     },
     matchPhotoColors: smart.matchDesign,
     tidyPage: smart.tidyPage,
@@ -4626,7 +4743,7 @@ export default function App() {
     },
     upscale: () => {
       const layer = current() && activeLayer(current()!)
-      if (layer?.kind === 'raster') setPictureHelper({ kind: 'upscale', layerId: layer.id })
+      if (hasOwnPixels(layer)) setPictureHelper({ kind: 'upscale', layerId: layer.id })
     },
     wordsIntoShapes: () => void wordsIntoShapes(),
     makeBrush: () => makeBrush(),
@@ -4649,7 +4766,7 @@ export default function App() {
     },
     findWords: () => {
       const layer = current() && activeLayer(current()!)
-      if (layer?.kind === 'raster') setPictureHelper({ kind: 'words', layerId: layer.id })
+      if (hasOwnPixels(layer)) setPictureHelper({ kind: 'words', layerId: layer.id })
     },
   }
 
@@ -5074,7 +5191,7 @@ export default function App() {
     }
     if (!activeNow.visible) return { ...base, blocked: t('“{name}” is hidden. Click its light bulb in the Layers panel to show it.', { name: activeNow.name }) }
     const photoTools =
-      activeNow.kind === 'raster'
+      hasOwnPixels(activeNow)
         ? {
             removeBackground: () => void removeBackground(activeNow.id),
             blurBackground: () => void blurBackground.start(activeNow.id),
@@ -5242,12 +5359,52 @@ export default function App() {
         editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id ? withMotion(l, change) : l)) }), mergeKey ? { mergeKey } : undefined)
       }}
       onScene={(change, label, mergeKey) => editor.change(label, (d) => withScene(d, videoScene.page.id, change), mergeKey ? { mergeKey } : undefined)}
+      onCut={(at) => {
+        settle()
+        editor.change(t('Cut the scene in two'), (d) => cutScene(d, at))
+        inform(t('There are two scenes now. The second one is open.'))
+      }}
+      onEverywhere={() => {
+        const change = videoScene.scene.change ?? null
+        editor.change(t('Same change before every scene'), (d) => changeEverywhere(d, change))
+        inform(t('Every scene changes this way now.'))
+      }}
+      onScenePanel={() => editor.select('')}
       onPlay={() => setPlayer({ from: videoScene.start })}
       onDownload={() => setPlayer({ from: 0, download: true })}
     />
   )
+  // How things look is chosen in the video studio too, on the other tab; painting, adjusting and the
+  // other tools always show their own settings.
+  const videoLook = videoTab === 'look' || tool !== 'move' || !!textEdit
+  const videoTabs = videoScene && (
+    <VideoTabs
+      look={videoLook}
+      onPick={(look) => {
+        if (!look) {
+          settle()
+          setTool('move')
+        }
+        setVideoTab(look ? 'look' : 'moves')
+      }}
+    />
+  )
   const soundPanel = doc && videoScene && (
     <SoundPanel doc={doc} length={videoLength(doc)} at={videoScene.start} onChange={(label, fn, mergeKey) => editor.change(label, fn, mergeKey ? { mergeKey } : undefined)} />
+  )
+  const clipNow = isClip(activeNow) ? activeNow : null
+  const clipPanel = doc && videoScene && clipNow && (
+    <ClipPanel
+      key={clipNow.id}
+      layer={clipNow}
+      sceneSeconds={videoScene.scene.seconds}
+      onClip={(change, label, mergeKey) => {
+        const id = clipNow.id
+        editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id && isClip(l) ? withClip(l, change) : l)) }), mergeKey ? { mergeKey } : undefined)
+      }}
+      onFitScene={() => editor.change(t('Scene length'), (d) => withScene(d, videoScene.page.id, { seconds: sceneForClip(clipNow) }))}
+      onSoundApart={() => soundApart(clipNow)}
+    />
   )
   const characterNow = activeNow?.kind === 'raster' && activeNow.character ? activeNow : null
   const characterPanel = doc && videoScene && characterNow && (
@@ -5263,7 +5420,7 @@ export default function App() {
     />
   )
   const [settingsName, settingsIcon]: [string, LucideIcon] =
-    videoMode && doc ? [t('Video'), Clapperboard]
+    videoMode && doc && !videoLook ? [t('Video'), Clapperboard]
     : adjustOn ? [t('Adjust'), SlidersHorizontal]
     : tableTarget ? [t('Table'), Table2]
     : textPanelOn ? [t('Text'), Type]
@@ -5753,14 +5910,17 @@ export default function App() {
             settingsName={settingsName}
             settingsIcon={settingsIcon}
             panels={{
-              settings: videoMode && videoScene ? (
+              settings: videoMode && videoScene && !videoLook ? (
                 <>
+                  {videoTabs}
                   {characterPanel}
+                  {clipPanel}
                   {videoPanel}
                   {soundPanel}
                 </>
               ) : (
                 <>
+                {videoTabs}
                 {tableTarget && !adjustOn && (
                   <TablePanel
                     table={tableTarget}
@@ -6008,6 +6168,8 @@ export default function App() {
             onGoTo={(index) => {
               settle()
               editor.goToPage(index)
+              // Nothing picked, so the scene itself is what the Video panel sets.
+              editor.select('')
             }}
             onAddScene={commands.addPage}
             onAddObject={commands.addObject}
@@ -6020,6 +6182,9 @@ export default function App() {
               editor.change(t('Add a ready scene'), (doc) => withScene(insertPages(doc, [made.page]), made.page.id, made.scene))
             }}
             onCopyScene={commands.copyPage}
+            onAddMedia={commands.addScenes}
+            onMoveScene={commands.movePageTo}
+            onDeleteScene={commands.deletePage}
             onPick={(id) => editor.select(id)}
             onMotion={(id, change, label, mergeKey) => editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id ? withMotion(l, change) : l)) }), { mergeKey })}
             onPlay={(from) => setPlayer({ from })}
