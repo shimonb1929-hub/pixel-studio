@@ -153,7 +153,7 @@ export function reflowText(doc: EditorDocument): EditorDocument {
     const now = boxes.map((layer, i): FlowBox => {
       const last = i === boxes.length - 1
       // The first line that reaches past the box's height starts the next box.
-      const end = last ? full.length : fitInBox({ ...layer, style }, full, looks, start, layer.flow.height).end
+      const end = last ? full.length : fitInBox({ ...layer, style }, full, looks, start, layer.flow.height - (layer.flow.notes ?? 0)).end
       const text = shownPart(full, start, end)
       const flow: TextFlow = { ...layer.flow, index: i, full, start, end }
       if (kept.length) flow.looks = kept

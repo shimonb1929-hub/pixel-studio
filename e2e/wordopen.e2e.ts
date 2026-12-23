@@ -43,8 +43,8 @@ const p = (text: string, about = '', look = '') => `<w:p><w:pPr>${about}</w:pPr>
 // A page of 200 × 160 points with 20 all around.
 const SECTION = '<w:sectPr><w:pgSz w:w="4000" w:h="3200"/><w:pgMar w:top="400" w:right="400" w:bottom="400" w:left="400"/></w:sectPr>'
 
-async function openWord(page: Page, body: string) {
-  const buffer = zip({ 'word/document.xml': `<w:document ${W}><w:body>${body}${SECTION}</w:body></w:document>` })
+async function openWord(page: Page, body: string, more: Record<string, string> = {}) {
+  const buffer = zip({ ...more, 'word/document.xml': `<w:document ${W}><w:body>${body}${SECTION}</w:body></w:document>` })
   await page.locator('input[type=file]').setInputFiles({ name: 'My story.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer })
   // Drawn at print detail: 200 points is 833 pixels.
   await expectDesignSize(page, 833, 667)
@@ -81,6 +81,26 @@ test('a Word document opens with its words running over its pages, and its table
   await pageButtons(page).last().click()
   await expect.poll(() => layerNames(page).then((names) => names.join())).toContain('Table')
   expect((await layerNames(page)).join()).toContain('After the table.')
+})
+
+test('the notes of a Word document go to the bottom of the pages their numbers are on', async ({ page }) => {
+  const sentence = 'The baker opened the window to let the smell of bread out. '
+  const marked = (n: number) => `<w:p><w:r><w:t xml:space="preserve">Part ${n} ${sentence.repeat(3).trim()}</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${n}"/></w:r></w:p>`
+  const notes = Array.from({ length: 6 }, (_, i) => `<w:footnote w:id="${i + 1}">${p(` Source ${i + 1}`, '', '<w:sz w:val="16"/>')}</w:footnote>`).join('')
+  await openWord(page, Array.from({ length: 6 }, (_, i) => marked(i + 1)).join('') + p('The end.'), { 'word/footnotes.xml': `<w:footnotes ${W}>${notes}</w:footnotes>` })
+  const count = await pageButtons(page).count()
+  expect(count).toBeGreaterThan(2)
+  const seen: string[] = []
+  for (let i = 0; i < count; i++) {
+    await pageButtons(page).nth(i).click()
+    await expect(pageButtons(page).nth(i)).toHaveAttribute('aria-current', /.+/)
+    const names = await layerNames(page)
+    seen.push(...names.filter((n) => n.includes('Source')).sort())
+  }
+  expect(seen.map((n) => /Source \d/.exec(n)![0])).toEqual(['Source 1', 'Source 2', 'Source 3', 'Source 4', 'Source 5', 'Source 6'])
+  // They are real notes: one can be opened, with its choices.
+  await page.getByRole('button', { name: /^Layer: Source/ }).first().click()
+  await expect(page.getByRole('region', { name: 'Notes at the bottom' })).toBeVisible()
 })
 
 test('a Hebrew Word document reads from the right, on every page', async ({ page }) => {

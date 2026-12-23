@@ -3,8 +3,11 @@ import { allFonts, fontInfo, nearestWeight } from '../text/fonts.ts'
 import { MOST_NEW_PAGES, boxIn } from '../text/fillPages.ts'
 import { DEFAULT_TEXT_STYLE } from '../text/presets.ts'
 import { sharedStyle, tidySpans } from '../text/spans.ts'
+import { notesHeight, readyNote } from '../text/notes.ts'
 import { fitInBox } from '../text/textFlow.ts'
+import { hebrewNumber } from '../text/layout.ts'
 import { fitText, loadDesignFonts, textName } from '../text/textLayer.ts'
+import { settleText } from '../text/wrapAround.ts'
 import { createDesignId, createId, layerFromCanvas, MAX_DOCUMENT_SIDE } from './document.ts'
 import { mostUsed, readWord, type WordBlock, type WordFile, type WordLook, type WordRun, type WordTable } from './docx.ts'
 import type { Rect } from './geometry.ts'
@@ -82,7 +85,9 @@ export async function wordToDocument(file: File, files: ZipFiles, decode: (pictu
     made.full ? t('Only the first {count} pages were opened. The rest was left out.', { count: MOST_NEW_PAGES }) : '',
     word.leftOut > 0 ? t('Some drawings in the Word document couldn’t come along. Everything else is here.') : '',
   ].filter(Boolean)
-  return { doc: made.design(file.name.replace(/\.(docx|docm|dotx)$/i, '')), ...(notes.length ? { note: notes.join(' ') } : {}) }
+  const design = made.design(file.name.replace(/\.(docx|docm|dotx)$/i, ''))
+  // The words settle around the notes at the bottom of their pages.
+  return { doc: word.notes.length ? settleText(design) : design, ...(notes.length ? { note: notes.join(' ') } : {}) }
 }
 
 class Pages {
@@ -96,6 +101,9 @@ class Pages {
   private readonly pages: Layer[][] = [[]]
   private readonly fonts = new Map<string, string>()
   private at: Place
+  // The notes at the bottom of each page so far, and how much room they take.
+  private readonly notes = new Map<string, TextLayer>()
+  private readonly pageNotes = new Map<number, TextLayer[]>()
   // No more pages can be made.
   full = false
 
@@ -137,6 +145,36 @@ class Pages {
     }
   }
 
+  // The notes, as wide as the page's words, by which note they are.
+  makeNotes() {
+    const { notes, noteLetters } = this.word
+    if (!notes.length) return
+    const usual = mostUsed(notes.flatMap((n) => n.runs)) ?? this.usual!
+    const font = this.font(usual)
+    const size = Math.max(1, usual.size * this.k)
+    const style: TextStyle = { ...this.style, font, size, weight: nearestWeight(font, usual.bold ? 700 : 400), italic: usual.italic, color: usual.color, align: usual.align, direction: this.rtl ? 'rtl' : 'ltr', paragraphSpace: 0 }
+    const left = Math.min(...this.frames.map((f) => f.x))
+    const width = Math.max(...this.frames.map((f) => f.x + f.width)) - left
+    notes.forEach(({ id, runs }, i) => {
+      const plain = runs.map((r) => ({ ...r, look: { ...r.look, stepIn: 0, firstLine: 0, list: null, level: 0, countOn: false } }))
+      const number = noteLetters ? hebrewNumber(i + 1) : String(i + 1)
+      this.notes.set(id, readyNote(this.noteId(id), number, this.words(plain, usual, style), style, width, noteLetters))
+    })
+  }
+
+  private readonly noteIds = new Map<string, string>()
+  private noteId(key: string): string {
+    const id = this.noteIds.get(key) ?? createId('note')
+    this.noteIds.set(key, id)
+    return id
+  }
+
+  // The notes of the numbers in part of a text.
+  private notesIn(spans: TextSpan[], start: number, end: number): TextLayer[] {
+    const ids = new Set(spans.flatMap((s) => (s.style.note && s.start >= start && s.start < end ? [s.style.note] : [])))
+    return ids.size ? [...this.notes.values()].filter((n) => ids.has(n.noteOf!.id)) : []
+  }
+
   private font(look: WordLook | null): string {
     const name = look?.font ?? 'Arial'
     let id = this.fonts.get(name)
@@ -153,12 +191,11 @@ class Pages {
   }
 
   // How words differ from most of the text.
-  private spanStyle(look: WordLook): SpanStyle {
-    const base = this.usual!
+  private spanStyle(look: WordLook, base: WordLook, whole: TextStyle): SpanStyle {
     const font = this.font(look)
     const style: SpanStyle = {}
-    if (font !== this.style.font) style.font = font
-    if (look.bold !== base.bold || font !== this.style.font) style.weight = nearestWeight(font, look.bold ? 700 : 400)
+    if (font !== whole.font) style.font = font
+    if (look.bold !== base.bold || font !== whole.font) style.weight = nearestWeight(font, look.bold ? 700 : 400)
     if (look.italic !== base.italic) style.italic = look.italic
     if (look.color !== base.color) style.color = look.color
     if (look.underline) style.underline = true
@@ -173,19 +210,20 @@ class Pages {
     if (look.list) style.list = look.list
     if (look.level) style.level = look.level
     if (look.countOn) style.countOn = true
+    if (look.note) style.note = this.noteId(look.note)
     return style
   }
 
-  private words(runs: WordRun[]): { text: string; spans: TextSpan[] } {
+  private words(runs: WordRun[], base = this.usual!, whole = this.style): { text: string; spans: TextSpan[] } {
     let text = ''
     const spans: TextSpan[] = []
     for (const run of runs) {
       const start = text.length
       text += run.text
-      const style = this.spanStyle(run.look)
+      const style = this.spanStyle(run.look, base, whole)
       if (Object.keys(style).length) spans.push({ start, end: text.length, style })
     }
-    return { text, spans: tidySpans(spans, this.style, text.length) ?? [] }
+    return { text, spans: tidySpans(spans, whole, text.length) ?? [] }
   }
 
   private textLayer(text: string, spans: TextSpan[]): TextLayer {
@@ -202,7 +240,8 @@ class Pages {
       }
       return b.kind === 'table' ? [this.tableLayer(b)] : []
     })
-    return this.base('', layers)
+    this.makeNotes()
+    return this.base('', [...layers, ...this.notes.values()])
   }
 
   private base(name: string, layers: Layer[]): EditorDocument {
@@ -218,7 +257,12 @@ class Pages {
   }
 
   private get room(): number {
-    return this.frame.y + this.frame.height - this.at.y
+    return this.frame.y + this.frame.height - this.at.y - this.kept()
+  }
+
+  // How much of the bottom of the page its notes take, with these ones too.
+  private kept(more: TextLayer[] = []): number {
+    return notesHeight([...(this.pageNotes.get(this.at.page) ?? []), ...more])
   }
 
   private nextFrame() {
@@ -263,20 +307,29 @@ class Pages {
     const boxes: { layer: TextLayer; page: number }[] = []
     let start = 0
     while (!this.full) {
-      const flow: TextFlow = { story, index: boxes.length, full, start, end: full.length, height: this.room }
+      // The room above the notes the page has; numbers in these words bring more.
+      const whole = this.room + this.kept()
+      let room = this.room
+      const flow: TextFlow = { story, index: boxes.length, full, start, end: full.length, height: whole }
       const layer = this.textLayer('', [])
-      const box = boxIn({ ...layer, spans: undefined }, { x: this.frame.x, y: this.at.y, width: this.frame.width, height: this.room }, flow)
-      const part = fitInBox(box, full, spans, start, this.room)
+      const box = boxIn({ ...layer, spans: undefined }, { x: this.frame.x, y: this.at.y, width: this.frame.width, height: whole }, flow)
+      let part = fitInBox(box, full, spans, start, room)
+      for (let more = this.notesIn(spans, start, part.end); more.length && whole - this.kept(more) < room - 0.5; more = this.notesIn(spans, start, part.end)) {
+        room = whole - this.kept(more)
+        part = fitInBox(box, full, spans, start, room)
+      }
       let { end } = part
-      let height = part.height
+      let { height } = part
+      let cut = false
       if (end < full.length) {
         let next = part.lines.findIndex((l) => start + l.start >= end)
         if (next < 0) next = part.lines.length
-        const whole = next
+        const all = next
         // A heading goes to the next page with the words under it.
         while (next > 1 && this.isHeading(full, spans, start + part.lines[next - 1].start)) next--
-        if (next < whole) end = start + part.lines[next].start
-        height = next < whole ? part.lines[next].top : this.room
+        if (cut) end = start + part.lines[next].start
+        cut = next < all
+        height = cut ? part.lines[next].top : room
       }
       const shown = full.slice(start, end).replace(/\n$/, '')
       const own = tidySpans(spans.flatMap((s) => (s.start < end && s.end > start ? [{ ...s, start: Math.max(s.start, start) - start, end: Math.min(s.end, end) - start }] : [])), this.style, shown.length)
@@ -289,8 +342,13 @@ class Pages {
         box: { ...box.box, height, cy: this.at.y + height / 2 },
         flow: { ...flow, end, height },
       }
+      const notes = this.notesIn(spans, start, end)
+      if (notes.length) this.pageNotes.set(this.at.page, [...(this.pageNotes.get(this.at.page) ?? []), ...notes])
+      // A box that ends for its page's notes goes down to where they end.
+      if (end < full.length) placed.flow = { ...placed.flow!, height: cut ? height + this.kept() : whole }
       boxes.push({ layer: placed, page: this.at.page })
       this.put(placed, height)
+      this.pages[this.at.page].push(...notes)
       start = end
       if (start >= full.length) break
       this.nextFrame()

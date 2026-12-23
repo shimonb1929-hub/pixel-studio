@@ -110,10 +110,30 @@ describe('reading a Word document', () => {
     expect(file.blocks.map((b) => b.kind)).toEqual(['text', 'picture', 'page', 'text'])
     expect(words(file.blocks[0])).toBe('Old mill1')
     expect(file.blocks[1]).toMatchObject({ file: 'word/media/image1.png', width: 100, height: 50, align: 'center' })
-    expect(words(file.blocks[3])).toBe('Next page\nshown\n\n1 Built long ago.')
+    expect(words(file.blocks[3])).toBe('Next page\nshown')
+    const [note] = file.notes
+    expect(note.runs.map((r) => r.text).join('')).toBe('Built long ago.')
+    expect(file.blocks[0].kind === 'text' && file.blocks[0].runs.map((r) => [r.text, r.look.note, r.look.raise])).toEqual([['Old mill', undefined, null], ['1', note.id, 'up']])
     expect(file.leftOut).toBe(1)
     expect(file.pageNumbers).toBe(true)
     expect(file.page).toEqual({ width: 420, height: 595, top: 36, right: 50, bottom: 36, left: 50, columns: 2, gap: 20 })
+  })
+
+  it('puts notes meant for the end after everything, counting their own way next to the others', async () => {
+    const mark = (kind: string, id: number) => `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`
+    const file = await word(
+      `<w:p><w:r><w:t>אחד</w:t></w:r>${mark('footnote', 2)}<w:r><w:t>שנים</w:t></w:r>${mark('endnote', 2)}</w:p><w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r>${mark('footnote', 3)}</w:p></w:tc></w:tr></w:tbl>`,
+      {
+        'settings.xml': `<w:settings ${W}><w:footnotePr><w:numFmt w:val="hebrew1"/></w:footnotePr></w:settings>`,
+        'footnotes.xml': `<w:footnotes ${W}><w:footnote w:id="2">${p('Under')}${p('Two lines')}</w:footnote><w:footnote w:id="3">${p('From a cell')}</w:footnote></w:footnotes>`,
+        'endnotes.xml': `<w:endnotes ${W}><w:endnote w:id="2">${p('Last')}</w:endnote></w:endnotes>`,
+      },
+    )
+    expect(file.noteLetters).toBe(true)
+    expect(words(file.blocks[0])).toBe('אחדאשניםi')
+    expect(file.notes.map((n) => n.runs.map((r) => r.text).join(''))).toEqual(['Under\nTwo lines'])
+    expect(file.blocks[1].kind === 'table' && file.blocks[1].cells).toEqual([['Cellii']])
+    expect(words(file.blocks[2])?.trim()).toBe('i Last\nii From a cell')
   })
 
   it('says when a file is not a zip file at all', async () => {
