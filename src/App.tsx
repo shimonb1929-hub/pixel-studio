@@ -127,6 +127,7 @@ import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
 import { downloadBlob, exportDocument, imageFileToCanvas, openDesignFileWithNote } from './editor/io.ts'
 import { fixRedEye } from './editor/redEye.ts'
 import { isHeic } from './editor/heic.ts'
+import { isSvg, isSvgCode, placeShapes, svgToShapes } from './editor/svgImport.ts'
 import { looksLikeTiff } from './editor/tiff.ts'
 import { lookOf, withLook, type Look } from './editor/copyLook.ts'
 import { printDesign } from './editor/print.ts'
@@ -294,6 +295,9 @@ const HEAL_MIN_MARGIN = 48
 // How long the design must stay the same before the magic selection gets it ready.
 const MAGIC_PREPARE_DELAY_MS = 600
 const HEAL_MAX_MARGIN = 400
+// How much of the page an SVG takes when it is added, and how big it's drawn when it has to be a picture.
+const SVG_FIT = 0.4
+const SVG_SIDE = 1600
 
 // Phone photos (HEIC), TIFFs and Photoshop files don't always count as pictures, so they're named too.
 const PICTURE_FILES = 'image/*,.heic,.heif,.tif,.tiff,.psd'
@@ -2548,9 +2552,25 @@ export default function App() {
   }
 
   // Adds a picture to the open design as a layer of its own, keeping its original pixels.
+  // An SVG (a logo, an icon) goes on the page as shapes that stay sharp and can be recolored. One
+  // with words, pictures or shines in it can't be all shapes, so it goes on as a picture instead.
+  async function placeSvg(code: string, name: string, at?: Point): Promise<boolean> {
+    const read = await svgToShapes(code, { id: createId('group'), name })
+    settle()
+    const d = current()
+    if (!read?.whole || !d) return false
+    const shapes = placeShapes(read, { width: d.width * SVG_FIT, height: d.height * SVG_FIT }, at ?? { x: d.width / 2, y: d.height / 2 })
+    if (shapes.length === 1) shapes[0] = { ...shapes[0], name }
+    setTool('move')
+    editor.change(t('Add shapes'), (doc) => ({ ...shapes.reduce<EditorDocument>((next, shape) => insertLayerAboveActive(next, shape), doc), selection: null }))
+    pickMany(shapes.map((l) => l.id))
+    return true
+  }
+
   async function placePhoto(file: File, at?: Point) {
     try {
-      const canvas = await imageFileToCanvas(file)
+      if (isSvg(file) && (await placeSvg(await file.text(), nameFromFile(file), at))) return
+      const canvas = await imageFileToCanvas(file, SVG_SIDE)
       settle()
       const d = current()
       if (!d) return
@@ -3592,6 +3612,11 @@ export default function App() {
   async function pasteIncoming({ files, text, html }: Incoming) {
     const ownCopy = ownCopyCheck()
     settle()
+    if (current() && isSvgCode(text)) {
+      if (await placeSvg(text, t('Drawing'))) return
+      return placePhoto(new globalThis.File([text], `${t('Drawing')}.svg`, { type: 'image/svg+xml' }))
+    }
+    if (current() && files.length === 1 && isSvg(files[0])) return placePhoto(files[0])
     const pictures: { canvas: HTMLCanvasElement; name: string }[] = []
     let trouble: unknown
     for (const file of files) {

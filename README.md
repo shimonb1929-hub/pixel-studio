@@ -93,6 +93,7 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   can be recolored and reshaped (the picture it makes is kept, hidden, below them). Each page of a
   PDF becomes a page of the design, drawn at print detail; pdf.js reads it, again loaded only when
   needed.
+  Added to a design or pasted as code, an SVG comes in as shapes too.
 - **Word documents open.** A .docx file (also what Google Docs downloads) opens on pages of its own
   size with its margins and columns: headings, bold and colored words, lists, notes and page numbers,
   tables as real tables and pictures as pictures, in the order they're read. The words run from page

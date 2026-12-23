@@ -13,7 +13,7 @@ import { isWordFile } from './docx.ts'
 import { makeZip, readZip, type ZipFiles } from './zip.ts'
 import { exportSvg } from './svgExport.ts'
 import { exportPsd, isPsd, psdPicture, psdToDocument } from './psdOpen.ts'
-import { svgToShapes } from './svgImport.ts'
+import { isSvg, svgToShapes } from './svgImport.ts'
 import type { PdfSettings } from './pdfLayout.ts'
 import { decodeProject, encodeProject, isProjectFile } from './project.ts'
 import type { EditorDocument } from './types.ts'
@@ -85,15 +85,17 @@ async function tiffPages(file: Blob, most: number): Promise<{ pages: HTMLCanvasE
 }
 
 // Decodes a picture file into a canvas, checking that it's a size Pixel Studio can handle.
-export async function imageFileToCanvas(file: Blob): Promise<HTMLCanvasElement> {
+// An SVG is drawn at least `svgSide` big, as it stays sharp at any size.
+export async function imageFileToCanvas(file: Blob, svgSide = 0): Promise<HTMLCanvasElement> {
   if (await isPsd(file)) return psdPicture(file)
   if (await isTiff(file)) return (await tiffPages(file, 1)).pages[0]
   const image = await decodeImage(file)
   try {
     if (image.width < 1 || image.height < 1) throw new Error(t(CANNOT_OPEN))
     if (image.width > MAX_DOCUMENT_SIDE || image.height > MAX_DOCUMENT_SIDE) throw tooBig(image)
-    const canvas = createCanvas(image.width, image.height)
-    getContext2d(canvas).drawImage(image.source, 0, 0, image.width, image.height)
+    const grow = image.source instanceof HTMLImageElement ? Math.max(1, svgSide / Math.max(image.width, image.height)) : 1
+    const canvas = createCanvas(Math.round(image.width * grow), Math.round(image.height * grow))
+    getContext2d(canvas).drawImage(image.source, 0, 0, canvas.width, canvas.height)
     return canvas
   } finally {
     image.release()
@@ -146,7 +148,7 @@ export async function openDesignFileWithNote(file: File): Promise<{ doc: EditorD
     throw new Error(`"${file.name}" is not a picture or a Pixel Studio project.`)
   }
   const canvas = await imageFileToCanvas(file)
-  if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
+  if (isSvg(file)) {
     const opened = await svgDesign(file, canvas)
     if (opened) return { doc: opened, skipped: 0 }
   }
