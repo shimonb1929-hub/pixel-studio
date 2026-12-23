@@ -312,6 +312,8 @@ export interface TextLayer extends LayerBase {
   wrap: boolean
   // Set when the text runs on from box to box: what doesn't fit in one box continues in the next.
   flow?: TextFlow
+  // Words that keep their middle in place as they get longer or shorter, like the words inside a shape.
+  middle?: boolean
   // A page number: its text is always the number of the page it's on.
   pageNumber?: boolean
   // How a page number counts. Missing: 1 on the first page, 2 on the next.

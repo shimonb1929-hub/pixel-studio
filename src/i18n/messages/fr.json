@@ -4467,5 +4467,12 @@
  "Writes yomim tovim, fasts and Rosh Chodesh on their days, and gives days of Yom Tov a soft color.": "Écrit les fêtes, les jeûnes et Roch Hodech à leurs jours, et donne une couleur douce aux jours de Yom Tov.",
  "Year": "Année",
  "Yomim tovim, fasts and Rosh Chodesh, as in Israel.": "Fêtes, jeûnes et Roch Hodech, comme en Israël.",
- "Yomim tovim, fasts and Rosh Chodesh, with the second days of Yom Tov.": "Fêtes, jeûnes et Roch Hodech, avec les seconds jours de Yom Tov."
+ "Yomim tovim, fasts and Rosh Chodesh, with the second days of Yom Tov.": "Fêtes, jeûnes et Roch Hodech, avec les seconds jours de Yom Tov.",
+ "Double-click the shape and type. The words sit in its middle, in a color that reads well, and move with it. For a shape drawn with Curve, press Write inside in the small bar under it.": "Double-cliquez sur la forme et tapez. Les mots se placent au milieu, dans une couleur bien lisible, et bougent avec elle. Pour une forme dessinée avec Courbe, appuyez sur Écrire dedans dans la petite barre dessous.",
+ "Pick a shape first: click it on your design.": "Choisissez d’abord une forme : cliquez dessus dans votre création.",
+ "Puts words in the middle of the picked shape, like on a button or a sign. They stay with the shape when it moves. Double-clicking a shape does the same.": "Met des mots au milieu de la forme choisie, comme sur un bouton ou un panneau. Ils restent avec la forme quand elle bouge. Double-cliquer sur une forme fait la même chose.",
+ "Write inside": "Écrire dedans",
+ "Write inside a shape": "Écrire dans une forme",
+ "Write inside the shape": "Écrire dans la forme",
+ "Write words inside a shape, like on a button": "Écrire des mots dans une forme, comme sur un bouton"
 }

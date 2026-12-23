@@ -149,6 +149,7 @@ export interface ProjectTextLayer extends ProjectLayerBase {
   pageNumber?: boolean
   numbering?: PageNumbering
   contents?: boolean
+  middle?: boolean
   photo?: ProjectPhoto
   styleId?: string
   along?: TextPath
@@ -889,6 +890,10 @@ function readLayer(layer: unknown): ProjectLayer {
     const text: ProjectTextLayer = { ...base, kind: 'text', box: readBox(layer.box), text: layer.text, style, ...(spans ? { spans } : {}), wrap: layer.wrap }
     if (layer.flow !== undefined) text.flow = readFlow(layer.flow)
     if (layer.along !== undefined) text.along = readTextPath(layer.along)
+    if (layer.middle !== undefined) {
+      if (layer.middle !== true) damaged()
+      text.middle = true
+    }
     if (layer.contents !== undefined) {
       if (layer.contents !== true) damaged()
       text.contents = true
@@ -1180,6 +1185,7 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
       ...(layer.flow ? { flow: layer.flow } : {}),
       ...(layer.pageNumber ? { pageNumber: true, ...(layer.numbering ? { numbering: layer.numbering } : {}) } : {}),
       ...(layer.contents ? { contents: true } : {}),
+      ...(layer.middle ? { middle: true } : {}),
       ...(layer.along ? { along: layer.along } : {}),
       ...(layer.styleId ? { styleId: layer.styleId } : {}),
       ...(photo ? { photo: { zoom: photo.zoom, x: photo.x, y: photo.y, width: photo.canvas.width, height: photo.canvas.height, bytes: sizes[0] } } : {}),
@@ -1299,6 +1305,7 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
       ...(info.flow ? { flow: info.flow } : {}),
       ...(info.pageNumber ? { pageNumber: true, ...(info.numbering ? { numbering: info.numbering } : {}) } : {}),
       ...(info.contents ? { contents: true } : {}),
+      ...(info.middle ? { middle: true } : {}),
       ...(info.along ? { along: info.along } : {}),
       ...(info.styleId ? { styleId: info.styleId } : {}),
       ...(photo ? { photo } : {}),

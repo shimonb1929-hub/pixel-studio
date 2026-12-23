@@ -117,6 +117,8 @@ import { matchSize, type MatchSide } from './editor/matchSize.ts'
 import { canPickLike, likeIt, type LikeBy } from './editor/similar.ts'
 import { PageNumberOptions } from './components/PageNumberOptions.tsx'
 import { addPage, allPages, changeEveryPage, emptyPageLike, facingPage, goToPage, insertPages, movePage, movePageTo, pageCount, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
+import { readableOn } from './editor/readable.ts'
+import { roomBox, roomInside, wordsInside } from './editor/roomInside.ts'
 import { calendarArea, loadCalendarFonts, monthLayers, yearLayers } from './editor/calendarLayers.ts'
 import { monthTitle } from './editor/calendarWords.ts'
 import { intersectRect, polygonBounds, type Rect } from './editor/geometry.ts'
@@ -476,6 +478,8 @@ interface TextEditState {
   cell?: { table: TableLayer; row: number; column: number; original: TableLayer }
   // Letters to pick now, after an undo.
   select?: { start: number; end: number }
+  // New words inside this shape, kept together with it.
+  inside?: string
   // Whether something typed or changed can be taken back, or brought back.
   canUndo?: boolean
   canRedo?: boolean
@@ -1690,6 +1694,28 @@ export default function App() {
     setTextEdit({ layer, isNew: false, caret, original: layer })
   }
 
+  // Words inside a shape: starts typing in the middle of it, or goes on with the words that are there.
+  function writeInside(shapeId?: string) {
+    settle()
+    const d = current()
+    const shape = d && (d.layers.find((l) => l.id === (shapeId ?? d.activeLayerId)) ?? null)
+    if (!d || shape?.kind !== 'shape' || !canFill(shape.geometry)) return problem(t('Pick a shape first: click it on your design.'))
+    if (shape.locked) return problem(t('It is locked. Unlock it first.'))
+    const there = wordsInside(d, shape)
+    if (there) return editText(there.id, there.text.length)
+    const room = roomInside(shape)
+    const fill = shape.fill.kind === 'color' ? shape.fill.color : shape.fill.kind === 'gradient' ? (shape.fill.gradient.stops[0]?.color ?? '#ffffff') : null
+    const style: TextStyle = {
+      ...newTextStyle(d, 'body'),
+      size: Math.max(6, Math.round(Math.min(room.height * 0.42, room.width * 0.17))),
+      align: 'center',
+      color: fill ? readableOn(fill) : shape.fill.kind === 'photo' || !isLight(d.background ?? '#ffffff') ? '#ffffff' : '#1b1d23',
+    }
+    if (tool !== 'move') setTool('move')
+    const layer: TextLayer = { ...textObject(style, roomBox(shape, room), '', true), middle: true }
+    setTextEdit({ layer: fitText(layer), isNew: true, caret: 0, original: null, inside: shape.id })
+  }
+
   // Starts typing in the cell of a table under a design point.
   function editTable(layerId: string, point: Point) {
     settle()
@@ -1917,6 +1943,20 @@ export default function App() {
     const named = { ...layer, name: autoNamed ? textName(layer.text) : original.name }
     if (edit.isNew) {
       if (empty) return
+      const shape = edit.inside ? current()?.layers.find((l) => l.id === edit.inside) : undefined
+      if (shape) {
+        // Right above its shape, kept together with it.
+        const group = shape.group ?? { id: createId('group'), name: named.name }
+        editor.change(t('Write inside a shape'), (d) => ({
+          ...d,
+          layers: d.layers.flatMap((l): Layer[] => (l.id === shape.id ? [{ ...l, group }, { ...named, group }] : [l])),
+          activeLayerId: named.id,
+          selection: null,
+        }))
+        setToolState('move')
+        pickOne(shape.id)
+        return
+      }
       editor.change(t('Add text'), (d) => ({ ...insertLayerAboveActive(d, named), selection: null }))
       setToolState('move')
       return
@@ -3820,6 +3860,7 @@ export default function App() {
       if (!textEditRef.current && !pickedText) setTool('text')
       setSignsOpen(true)
     },
+    writeInside: () => writeInside(),
     addTable: () => {
       if (current()) addTable()
     },
@@ -5371,9 +5412,10 @@ export default function App() {
                 columnLines={tableTarget && !tableTarget.locked && !transformEdit ? { table: tableTarget, onWidths: (columnWidths, drag) => changeTable(t('Column widths'), (table) => fitTable({ ...table, columnWidths }), drag) } : null}
                 onEditText={editText}
                 onEditTable={editTable}
+                onWriteInside={writeInside}
               />
               {quickAround && (
-                <QuickBar photos={quickPicked.length > 1 && !!doc && doc.layers.every((l) => !quickPicked.includes(l.id) || isCollagePhoto(l))} around={quickAround} width={workspace.width} height={workspace.height} actions={actions} onMore={(x, y) => setContextMenu({ x, y, thing: true })} />
+                <QuickBar one={quickPicked.length === 1 || (activeNow?.kind === 'shape' && !!doc && !!wordsInside(doc, activeNow))} photos={quickPicked.length > 1 && !!doc && doc.layers.every((l) => !quickPicked.includes(l.id) || isCollagePhoto(l))} around={quickAround} width={workspace.width} height={workspace.height} actions={actions} onMore={(x, y) => setContextMenu({ x, y, thing: true })} />
               )}
               {showRulers && <Rulers doc={doc} viewport={viewport} width={workspace.width} height={workspace.height} />}
               {(showRulers || hasGuides(doc.guides)) && (

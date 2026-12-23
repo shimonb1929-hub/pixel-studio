@@ -1,3 +1,4 @@
+import { canFill } from './editor/objects.ts'
 import { canLink } from './editor/linked.ts'
 import { stepPair } from './editor/blend.ts'
 import { canBeShapes } from './editor/wordShapes.ts'
@@ -28,6 +29,7 @@ export interface AppCommands {
   addPhoto: () => void
   addText: (kind: TextKind) => void
   addTable: () => void
+  writeInside: () => void
   addChart: () => void
   addCalendar: () => void
   addCode: (kind: 'qr' | 'bars') => void
@@ -286,6 +288,16 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       run: () => c.addText(kind),
     })),
+    {
+      id: 'write-inside',
+      group: 'Design',
+      title: t('Write inside the shape'),
+      description: t('Puts words in the middle of the picked shape, like on a button or a sign. They stay with the shape when it moves. Double-clicking a shape does the same.'),
+      keywords: ['text in shape', 'words in a shape', 'button', 'label', 'area type', 'sticker', 'badge', 'speech bubble words', 'type inside'],
+      needsDocument: true,
+      disabledReason: doc && !(active?.kind === 'shape' && canFill(active.geometry) && !active.locked) ? t('Pick a shape first: click it on your design.') : undefined,
+      run: c.writeInside,
+    },
     {
       id: 'add-table',
       group: 'Design',

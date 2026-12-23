@@ -34,6 +34,14 @@ export const GOALS: Goal[] = [
     keywords: ['table', 'cells', 'merge', 'price list', 'menu', 'timetable', 'schedule', 'calendar', 'rows', 'columns', 'grid'],
   },
   {
+    id: 'write-inside',
+    goal: msg('Write words inside a shape, like on a button'),
+    how: msg('Double-click the shape and type. The words sit in its middle, in a color that reads well, and move with it. For a shape drawn with Curve, press Write inside in the small bar under it.'),
+    action: 'write-inside',
+    pro: 'Area Type, Text Frame',
+    keywords: ['button', 'label', 'text in shape', 'sticker', 'badge', 'speech bubble', 'sign'],
+  },
+  {
     id: 'calendar',
     goal: msg('Make a calendar'),
     how: msg('Choose Text, then Calendar. Pick one month, a page for each month, or a year on one page, with Hebrew dates and holidays if you like. Double-click a day to write in it.'),

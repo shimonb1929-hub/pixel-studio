@@ -4467,5 +4467,12 @@
  "Writes yomim tovim, fasts and Rosh Chodesh on their days, and gives days of Yom Tov a soft color.": "כותב ימים טובים, תעניות וראש חודש בימיהם, ונותן לימי יום טוב צבע עדין.",
  "Year": "שנה",
  "Yomim tovim, fasts and Rosh Chodesh, as in Israel.": "ימים טובים, תעניות וראש חודש, כמו בארץ ישראל.",
- "Yomim tovim, fasts and Rosh Chodesh, with the second days of Yom Tov.": "ימים טובים, תעניות וראש חודש, עם יום טוב שני של גלויות."
+ "Yomim tovim, fasts and Rosh Chodesh, with the second days of Yom Tov.": "ימים טובים, תעניות וראש חודש, עם יום טוב שני של גלויות.",
+ "Double-click the shape and type. The words sit in its middle, in a color that reads well, and move with it. For a shape drawn with Curve, press Write inside in the small bar under it.": "לחץ פעמיים על הצורה והקלד. המילים יושבות באמצע שלה, בצבע שקל לקרוא, וזזות יחד איתה. בצורה שציירת בעקומה, לחץ “כתיבה בפנים” בסרגל הקטן שמתחתיה.",
+ "Pick a shape first: click it on your design.": "בחר קודם צורה: לחץ עליה בעיצוב.",
+ "Puts words in the middle of the picked shape, like on a button or a sign. They stay with the shape when it moves. Double-clicking a shape does the same.": "שם מילים באמצע הצורה שבחרת, כמו על כפתור או שלט. הן נשארות עם הצורה כשהיא זזה. לחיצה כפולה על צורה עושה אותו דבר.",
+ "Write inside": "כתיבה בפנים",
+ "Write inside a shape": "כתיבה בתוך צורה",
+ "Write inside the shape": "כתיבה בתוך הצורה",
+ "Write words inside a shape, like on a button": "לכתוב מילים בתוך צורה, כמו על כפתור"
 }

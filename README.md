@@ -202,6 +202,8 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
 - **Calendars.** Text, then Calendar: one month, a page for each month, or a year on one page, by the
   everyday or the Hebrew months, with both dates, and yomim tovim, fasts and Rosh Chodesh if you like.
   It's made of a heading and a table, so a double-click on a day writes in it.
+- **Words inside a shape.** Double-click a shape and type: the words sit in its middle, wrapped to fit
+  and in a color that reads well on it, and move with the shape. A second double-click goes on with them.
 - **Round corners on photos.** A photo's corners can be rounded a little or a lot, or the photo cut to a
   circle around its main thing. It stays the whole photo underneath.
 - **Photo collage.** Pick several photos and press Photo collage: rows, columns, all the same size, or

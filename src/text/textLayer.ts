@@ -622,6 +622,13 @@ export function fitText(layer: TextLayer): TextLayer {
   if (curved) return { ...layer, box: { ...layer.box, width: Math.sign(layer.box.width || 1) * curved.width, height: Math.sign(layer.box.height || 1) * curved.height } }
   const width = layer.wrap ? Math.abs(layer.box.width) : layout.width
   const box = keepSide(layer.box, width, layout.height, anchorSide(layout, layer.style))
+  // Words inside a shape grow up and down from their middle.
+  if (layer.middle) {
+    const middle = boxPoint(box, 0, 0)
+    const was = boxPoint(layer.box, 0, 0)
+    const along = (was.x - middle.x) * -Math.sin(box.rotation) + (was.y - middle.y) * Math.cos(box.rotation)
+    return { ...layer, box: { ...box, cx: box.cx - Math.sin(box.rotation) * along, cy: box.cy + Math.cos(box.rotation) * along } }
+  }
   return { ...layer, box }
 }
 
