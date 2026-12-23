@@ -138,6 +138,8 @@ export const PRO_NAMES: Record<string, string> = {
   Overlap: 'Intersect',
   Apart: 'Exclude',
   'Round corners': 'Corner radius',
+  'Row height': 'Row Height: At Least',
+  'Where the words sit': 'Vertical Justification, Cell Alignment',
   Outline: 'Stroke',
   'Outline color': 'Stroke color',
   'Outline width': 'Stroke weight',

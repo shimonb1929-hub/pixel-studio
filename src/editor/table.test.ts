@@ -11,7 +11,7 @@ vi.mock('../text/textLayer.ts', () => ({
   },
 }))
 
-const { addColumn, addRow, cellAt, colorCell, joinCell, moveColumn, moveColumnLine, moveRow, newTable, removeColumn, removeRow, shareColumns, splitCell, tableParts, tableShape } = await import('./table.ts')
+const { addColumn, addRow, cellAt, colorCell, joinCell, moveColumn, moveColumnLine, moveRow, newTable, removeColumn, removeRow, shareColumns, splitCell, tableInBox, tableParts, tableShape, withRowHeight } = await import('./table.ts')
 
 const style: TextStyle = { font: 'heebo', size: 20, weight: 400, italic: false, color: '#111111', align: 'auto', direction: 'auto', letterSpacing: 0, lineHeight: 1.2 }
 
@@ -103,5 +103,24 @@ describe('column widths', () => {
     // Never narrower than a letter needs.
     expect(moveColumnLine(t, 0, 500).columnWidths[1]).toBeCloseTo(2 * t.padding + 20)
     expect(shareColumns(t, [1, 1, 2]).columnWidths).toEqual([75, 75, 150])
+  })
+})
+
+describe('rows taller than their words', () => {
+  it('makes rows under the heading taller, with words at the top, middle or bottom', () => {
+    const t = withRowHeight(abc(), 100)
+    const shape = tableShape(t)
+    expect(shape.rows.map((r) => r.height)).toEqual([tableShape(abc()).rows[0].height, 100, 100])
+    expect(t.box.height).toBeCloseTo(shape.height)
+    const top = t.box.cy - t.box.height / 2 + shape.rows[1].y
+    const middle = (place?: 'top' | 'bottom') => words({ ...t, place }, 'd').box.cy - top
+    expect(middle()).toBeCloseTo(50)
+    expect(middle('top')).toBeCloseTo(t.padding + 12)
+    expect(middle('bottom')).toBeCloseTo(100 - t.padding - 12)
+    // Making the table bigger keeps its shape, and 0 fits the rows to their words again.
+    const bigger = tableInBox(t, { ...t.box, width: t.box.width * 2, height: t.box.height * 2 })
+    expect(bigger.rowHeight).toBe(200)
+    expect(withRowHeight(t, 0).rowHeight).toBeUndefined()
+    expect(tableShape(withRowHeight(t, 0)).height).toBeCloseTo(tableShape(abc()).height)
   })
 })

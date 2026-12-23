@@ -8,7 +8,7 @@ import type { Layer, Point, ShapeLayer, TableJoin, TableLayer, TextLayer, TextSt
 
 // Tables, for menus, price lists, timetables and schedules. A table is one object: picked, moved,
 // resized and turned like any other. It keeps the words of each cell and how wide each column is;
-// the rows are always as tall as their words need. For drawing and downloading, it's made of plain
+// the rows are as tall as their words need, or taller when asked. For drawing and downloading, it's made of plain
 // parts (colored rows, lines and a text for each cell), so it looks the same everywhere. With
 // columns right to left, the first column is on the right, as Hebrew and Yiddish tables are read.
 
@@ -110,7 +110,10 @@ export function tableShape(table: TableLayer): TableShape {
   }
   const cells = table.cells.map((row, r) => row.map((_, c) => cellText(table, r, c, spanWidth(r, c) - 2 * pad)))
   const tallest = cells.map((row, r) =>
-    Math.max(lineHeightOf(table.style), ...row.map((cell, c) => (table.joined?.length && cellSpan(table, r, c).rows > 1 ? 0 : Math.abs(cell.box.height)))) + 2 * pad,
+    Math.max(
+      r === 0 && table.header !== null ? 0 : (table.rowHeight ?? 0),
+      Math.max(lineHeightOf(table.style), ...row.map((cell, c) => (table.joined?.length && cellSpan(table, r, c).rows > 1 ? 0 : Math.abs(cell.box.height)))) + 2 * pad,
+    ),
   )
   // Words that need more room than all the rows they're joined over make the last of those taller.
   for (const join of [...(table.joined ?? [])].sort((a, b) => a.row + a.rows - b.row - b.rows)) {
@@ -178,13 +181,16 @@ function cellArea(table: TableLayer, row: number, column: number, shape: TableSh
   }
 }
 
-// One cell's words placed in the design: in the middle of its row, inside the space kept around.
+// One cell's words placed in the design: in the middle of its row (or at its top or bottom), inside
+// the space kept around. A heading is always in the middle.
 export function placedCell(table: TableLayer, row: number, column: number, shape = tableShape(table)): TextLayer {
   const cell = shape.cells[row][column]
   const pad = table.padding
   const room = cellArea(table, row, column, shape)
   const height = Math.abs(cell.box.height)
-  const area = { x: room.x + pad, y: room.y + (room.height - height) / 2, width: Math.max(1, room.width - 2 * pad), height }
+  const place = row === 0 && table.header !== null ? undefined : table.place
+  const y = place === 'top' ? room.y + pad : place === 'bottom' ? room.y + room.height - pad - height : room.y + (room.height - height) / 2
+  const area = { x: room.x + pad, y, width: Math.max(1, room.width - 2 * pad), height }
   return { ...cell, box: placeArea(table, area) }
 }
 
@@ -303,7 +309,7 @@ export function tableInBox(table: TableLayer, box: TransformBox): TableLayer {
   const columnWidths = table.columnWidths.map((w) => Math.max(1, w * sx))
   if (resized) {
     const style = { ...table.style, size: Math.max(1, table.style.size * sy) }
-    const next = fitTable({ ...table, style, columnWidths, padding: table.padding * sy, lines: { ...table.lines, width: table.lines.width * sy }, box })
+    const next = fitTable({ ...table, style, columnWidths, padding: table.padding * sy, ...(table.rowHeight ? { rowHeight: table.rowHeight * sy } : {}), lines: { ...table.lines, width: table.lines.width * sy }, box })
     // Centered on the dragged box, so the corner that was pulled meets the pointer.
     return { ...next, box: { ...next.box, cx: box.cx, cy: box.cy } }
   }
@@ -495,6 +501,17 @@ export function moveColumnLine(table: TableLayer, column: number, by: number): T
   const least = Math.min(a, b, 2 * table.padding + table.style.size)
   const moved = Math.min(b - least, Math.max(least - a, by))
   return fitTable({ ...table, columnWidths: table.columnWidths.map((w, c) => (c === column ? w + moved : c === column + 1 ? w - moved : w)) })
+}
+
+// Rows at least this tall; 0 makes them as tall as their words again.
+export function withRowHeight(table: TableLayer, rowHeight: number): TableLayer {
+  const { rowHeight: _, ...rest } = table
+  return fitTable(rowHeight > 0 ? { ...rest, rowHeight } : rest)
+}
+
+// How tall one line of words makes a row.
+export function lowestRow(table: TableLayer): number {
+  return lineHeightOf(table.style) + 2 * table.padding
 }
 
 // Columns sharing the table's width: each as much as its share says.

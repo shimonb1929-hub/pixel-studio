@@ -18,6 +18,7 @@ import { loadDesignFonts } from './text/textLayer.ts'
 import { FullScreenShow } from './components/FullScreenShow.tsx'
 import { shareFile } from './share.ts'
 import type { SheetKind } from './editor/sheets.ts'
+import { CalendarDialog, type CalendarPlan } from './components/CalendarDialog.tsx'
 import { ChartDialog } from './components/ChartDialog.tsx'
 import { CodeDialog } from './components/CodeDialog.tsx'
 import type { CodeKind } from './editor/codes.ts'
@@ -42,7 +43,7 @@ import { ShapePanel, type ColorTarget } from './components/ShapePanel.tsx'
 import type { TextEditing } from './components/TextEditBox.tsx'
 import { TextPanel, type PairControl } from './components/TextPanel.tsx'
 import { TablePanel, type TablePart } from './components/TablePanel.tsx'
-import { addColumn, addRow, cellAt, cellSpan, colorCell, fitTable, joinCell, moveColumn, moveRow, newTable, shareColumns, splitCell, placedCell, removeColumn, removeRow, TABLE_HEADING, TABLE_STRIPES, withCell } from './editor/table.ts'
+import { addColumn, addRow, cellAt, cellSpan, colorCell, fitTable, joinCell, moveColumn, moveRow, newTable, shareColumns, splitCell, placedCell, removeColumn, removeRow, TABLE_HEADING, TABLE_STRIPES, withCell, withRowHeight } from './editor/table.ts'
 import { Toast, type Notice } from './components/Toast.tsx'
 import { ToolDock } from './components/ToolDock.tsx'
 import { ToolOptions, type ArrangeBarControls, type CropShape, type TextWrapControls } from './components/ToolOptions.tsx'
@@ -115,7 +116,9 @@ import { numberingOf } from './editor/pageNumbers.ts'
 import { matchSize, type MatchSide } from './editor/matchSize.ts'
 import { canPickLike, likeIt, type LikeBy } from './editor/similar.ts'
 import { PageNumberOptions } from './components/PageNumberOptions.tsx'
-import { addPage, allPages, changeEveryPage, facingPage, goToPage, insertPages, movePage, movePageTo, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
+import { addPage, allPages, changeEveryPage, emptyPageLike, facingPage, goToPage, insertPages, movePage, movePageTo, pageCount, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
+import { calendarArea, loadCalendarFonts, monthLayers, yearLayers } from './editor/calendarLayers.ts'
+import { monthTitle } from './editor/calendarWords.ts'
 import { intersectRect, polygonBounds, type Rect } from './editor/geometry.ts'
 import { EXPORT_FORMATS, nextNumberedName, uniqueName, type ExportFormat } from './editor/fileNames.ts'
 import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
@@ -225,7 +228,7 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'lessons'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
@@ -1756,6 +1759,45 @@ export default function App() {
     editor.change(label, (doc) => (madePicked && place ? changeMade(doc, madePicked.id, made, from, place) : addMade(doc, made, from, area, name)))
     setTool('move')
     pickMany(made.map((l) => l.id))
+  }
+
+  // Puts a calendar on the design: on this page while it's empty (a single month goes on it anyway),
+  // otherwise on new pages after it. Each month's heading and table are kept together.
+  async function addCalendar({ spread, months, look }: CalendarPlan) {
+    setDialog(null)
+    const before = current()
+    if (!before) return
+    const style = madeStyle(before)
+    await loadCalendarFonts(style)
+    const d = current()
+    if (!d) return
+    const empty = d.layers.every((l) => l.everyPage || (l.kind === 'raster' && isBlank(l.canvas)))
+    const whole = calendarArea(d)
+    // Under what's there already: a photo with its month below it.
+    const area = empty || spread !== 'month' ? whole : { ...whole, y: d.height / 2, height: d.height / 2 - whole.y }
+    const together = (layers: Layer[], month: CalendarPlan['months'][number]): Layer[] => {
+      const group = { id: createId('group'), name: monthTitle(month, look.language) }
+      return layers.map((l) => ({ ...l, group }))
+    }
+    const pages: Layer[][] =
+      spread === 'year' ? [yearLayers(months, look, d, style).flatMap((layers, i) => together(layers, months[i]))] : months.map((month) => together(monthLayers(month, look, area, style), month))
+    const here = empty || spread === 'month' ? pages[0] : null
+    const added = here ? pages.slice(1) : pages
+    if (pageCount(d) + added.length > MAX_PAGES) return problem(t('A design can have up to {count} pages, and this one is full.', { count: MAX_PAGES }))
+    const template = allPages(d)[pageIndex(d)]
+    const made = added.map((layers) => {
+      const page = emptyPageLike(template)
+      return { ...page, layers: [...page.layers, ...layers], activeLayerId: layers[layers.length - 1].id }
+    })
+    editor.change(t('Add a calendar'), (doc) => {
+      const filled = here ? here.reduce(insertLayerAboveActive, { ...doc, selection: null }) : doc
+      const next = insertPages(filled, made)
+      return here && made.length ? goToPage(next, pageIndex(filled)) : next
+    })
+    setTool('move')
+    const first = pages[0][0].group!.id
+    pickMany(pages[0].filter((l) => l.group!.id === first).map((l) => l.id))
+    if (made.length > 1) inform(t('The calendar has {count} pages. Go through them at the bottom of the screen.', { count: pages.length }))
   }
 
   // Puts a sign in the words being typed, at the end of the picked text, or in new text.
@@ -3764,6 +3806,13 @@ export default function App() {
       if (current()) addText(kind)
     },
     addChart: () => openMade('chart'),
+    addCalendar: () => {
+      settle()
+      if (current()) {
+        setMadePicked(null)
+        setDialog('calendar')
+      }
+    },
     addCode: (kind: CodeKind) => openMade(kind),
     changeMade: () => openMade('picked'),
     signs: () => {
@@ -5159,6 +5208,7 @@ export default function App() {
         onAddText={commands.addText}
         onAddTable={commands.addTable}
         onAddChart={commands.addChart}
+        onAddCalendar={commands.addCalendar}
         onAddCode={() => commands.addCode('qr')}
         crop={{
           width: crop ? cropRect(crop.box).width : 0,
@@ -5484,6 +5534,13 @@ export default function App() {
                     onLines={(kind) => changeTable(t('Lines'), (table) => ({ ...table, lines: { ...table.lines, kind } }))}
                     onLineWidth={(width) => changeTable(t('Line thickness'), (table) => ({ ...table, lines: { ...table.lines, width } }), 'table-lines')}
                     onPadding={(padding) => changeTable(t('Space in cells'), (table) => fitTable({ ...table, padding }), 'table-padding')}
+                    onRowHeight={(height) => changeTable(t('Row height'), (table) => withRowHeight(table, height), 'table-row-height')}
+                    onPlace={(place) =>
+                      changeTable(t('Where the words sit'), (table) => {
+                        const { place: _, ...rest } = table
+                        return place ? { ...rest, place } : rest
+                      })
+                    }
                     onRtl={(rtl) => changeTable(t('Right to left'), (table) => fitTable({ ...table, rtl }))}
                     onNoBackground={() => changeTable(t('No background color'), (table) => ({ ...table, background: null }))}
                   />
@@ -5796,6 +5853,7 @@ export default function App() {
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog === 'calendar' && doc && <CalendarDialog doc={doc} style={madeStyle(doc)} onMake={(plan) => void addCalendar(plan)} onClose={() => setDialog(null)} />}
       {dialog === 'code' && doc && (
         <CodeDialog
           doc={doc}

@@ -199,6 +199,11 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   words in English, Hebrew or Yiddish are found and put where they were, about the same size and
   color, kept together above the photo. The word reader comes from Pixel Studio's own site (never
   another one, so it works behind filters like NetFree), the first time it is used.
+- **Calendars.** Text, then Calendar: one month, a page for each month, or a year on one page, by the
+  everyday or the Hebrew months, with both dates, and yomim tovim, fasts and Rosh Chodesh if you like.
+  It's made of a heading and a table, so a double-click on a day writes in it.
+- **Round corners on photos.** A photo's corners can be rounded a little or a lot, or the photo cut to a
+  circle around its main thing. It stays the whole photo underneath.
 - **Photo collage.** Pick several photos and press Photo collage: rows, columns, all the same size, or
   one big photo with the others beside or under it, shown on the page with any space between. Every
   photo is cropped around its main thing and keeps its whole picture, so it can be moved, cropped

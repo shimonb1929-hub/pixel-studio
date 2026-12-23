@@ -29,6 +29,7 @@ export interface AppCommands {
   addText: (kind: TextKind) => void
   addTable: () => void
   addChart: () => void
+  addCalendar: () => void
   addCode: (kind: 'qr' | 'bars') => void
   changeMade: () => void
   signs: () => void
@@ -293,6 +294,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['table', 'grid', 'rows', 'columns', 'cells', 'menu', 'price list', 'timetable', 'schedule', 'spreadsheet'],
       needsDocument: true,
       run: c.addTable,
+    },
+    {
+      id: 'add-calendar',
+      group: 'Design',
+      title: t('Add a calendar'),
+      description: t('A month or a whole year, with everyday or Hebrew dates and the Jewish holidays. Double-click a day to write in it.'),
+      keywords: ['calendar', 'luach', 'month', 'year', 'planner', 'schedule', 'dates', 'hebrew date', 'jewish calendar', 'holidays', 'yom tov', 'wall calendar'],
+      needsDocument: true,
+      run: c.addCalendar,
     },
     {
       id: 'add-chart',

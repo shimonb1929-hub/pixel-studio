@@ -399,6 +399,10 @@ export interface TableLayer extends LayerBase {
   cellColors?: (string | null)[][]
   // Cells joined into one bigger cell, by the first of them. The others have no words.
   joined?: TableJoin[]
+  // Rows under the heading row are at least this tall, in design pixels. Missing: as tall as their words.
+  rowHeight?: number
+  // Where words sit in a cell taller than they are. Missing: in the middle.
+  place?: 'top' | 'bottom'
   // The first column is on the right, the way Hebrew and Yiddish tables read.
   rtl: boolean
   // While a cell is being typed in, its words are shown in the typing box, not on the table.

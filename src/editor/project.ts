@@ -169,6 +169,8 @@ export interface ProjectTableLayer extends ProjectLayerBase {
   rtl: boolean
   cellColors?: (string | null)[][]
   joined?: TableJoin[]
+  rowHeight?: number
+  place?: 'top' | 'bottom'
 }
 
 export type ProjectLayer = ProjectPixelLayer | ProjectShapeLayer | ProjectTextLayer | ProjectTableLayer
@@ -688,6 +690,8 @@ function readTable(layer: Record<string, unknown>, base: ProjectLayerBase): Proj
   if (length > MAX_TEXT_LENGTH) damaged()
   if (!Array.isArray(align) || align.length !== columns || !align.every((a) => TEXT_ALIGNS.includes(a as TextAlign))) damaged()
   if (!isBetween(padding, 0, 1e5) || typeof rtl !== 'boolean') damaged()
+  const rowHeight = layer.rowHeight === undefined ? undefined : isBetween(layer.rowHeight, 0, 1e5) ? layer.rowHeight : damaged()
+  const place = layer.place === undefined ? undefined : layer.place === 'top' || layer.place === 'bottom' ? layer.place : damaged()
   if (!isRecord(lines) || (lines.kind !== 'all' && lines.kind !== 'rows' && lines.kind !== 'none') || !isBetween(lines.width, 0, 1e4)) damaged()
   const color = (value: unknown) => (value === null || value === undefined ? null : readColor(value))
   const style = readTextStyle(layer.style)
@@ -707,6 +711,8 @@ function readTable(layer: Record<string, unknown>, base: ProjectLayerBase): Proj
     lines: { kind: lines.kind, color: readColor(lines.color), width: lines.width },
     rtl,
     ...readCellExtras(layer, cells.length, columns),
+    ...(rowHeight ? { rowHeight } : {}),
+    ...(place ? { place } : {}),
   }
 }
 
@@ -1180,8 +1186,8 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
     }
   }
   if (layer.kind === 'table') {
-    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined } = layer
-    return { ...base, kind: 'table', box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}) }
+    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined, rowHeight, place } = layer
+    return { ...base, kind: 'table', box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}), ...(rowHeight ? { rowHeight } : {}), ...(place ? { place } : {}) }
   }
   const { fill } = layer
   const savedFill: ProjectFill =
@@ -1271,8 +1277,8 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
     return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}), ...(info.round ? { round: info.round } : {}), ...(whole ? { whole } : {}) }
   }
   if (info.kind === 'table') {
-    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined } = info
-    return { id: createId('layer'), kind: 'table', name, visible, opacity, locked, adjust, ...extras, box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}) }
+    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined, rowHeight, place } = info
+    return { id: createId('layer'), kind: 'table', name, visible, opacity, locked, adjust, ...extras, box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}), ...(rowHeight ? { rowHeight } : {}), ...(place ? { place } : {}) }
   }
   if (info.kind === 'text') {
     const photo = info.photo ? { canvas: await decodePicture(pngs[0], info.photo.width, info.photo.height), zoom: info.photo.zoom, x: info.photo.x, y: info.photo.y } : null

@@ -34,6 +34,14 @@ export const GOALS: Goal[] = [
     keywords: ['table', 'cells', 'merge', 'price list', 'menu', 'timetable', 'schedule', 'calendar', 'rows', 'columns', 'grid'],
   },
   {
+    id: 'calendar',
+    goal: msg('Make a calendar'),
+    how: msg('Choose Text, then Calendar. Pick one month, a page for each month, or a year on one page, with Hebrew dates and holidays if you like. Double-click a day to write in it.'),
+    action: 'add-calendar',
+    pro: 'Calendar Wizard',
+    keywords: ['calendar', 'luach', 'month', 'planner', 'hebrew dates', 'holidays', 'yom tov', 'year', 'schedule'],
+  },
+  {
     id: 'chart',
     goal: msg('Make a chart from numbers'),
     how: msg('Choose Text, then Chart. Type a name and a number on each line, or paste rows from a spreadsheet, and choose bars, a line or slices. To change it later, click it and press Change the chart. Double-click one bar to give it its own color.'),
