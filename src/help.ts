@@ -26,6 +26,14 @@ export const GOALS: Goal[] = [
     keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'mp4', 'transition', 'slideshow', 'reel', 'motion', 'animaker'],
   },
   {
+    id: 'table',
+    goal: msg('Make a price list, a menu or a timetable'),
+    how: msg('Choose Text, then Table, and type; Tab goes to the next cell. While typing in a cell, the Table panel can color it, join it with its neighbor or move its row and column. Pull the line between two columns to make one wider.'),
+    action: 'add-table',
+    pro: 'Table, Merge cells, Cell fill, Column width',
+    keywords: ['table', 'cells', 'merge', 'price list', 'menu', 'timetable', 'schedule', 'calendar', 'rows', 'columns', 'grid'],
+  },
+  {
     id: 'chart',
     goal: msg('Make a chart from numbers'),
     how: msg('Choose Text, then Chart. Type a name and a number on each line, or paste rows from a spreadsheet, and choose bars, a line or slices. To change it later, click it and press Change the chart. Double-click one bar to give it its own color.'),
@@ -468,10 +476,10 @@ export const GOALS: Goal[] = [
   {
     id: 'text-size',
     goal: msg('Make words bigger, smaller or move them'),
-    how: msg('Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them.'),
+    how: msg('Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them. To make just one word bigger, pick it while typing and slide Size.'),
     tool: 'text',
     pro: 'Type tool, Free Transform',
-    keywords: ['text size', 'font size', 'bigger text', 'smaller text', 'move text', 'resize text', 'stretch', 'handles', 'text box'],
+    keywords: ['text size', 'font size', 'bigger text', 'smaller text', 'move text', 'resize text', 'one word bigger', 'stretch', 'handles', 'text box'],
   },
   {
     id: 'rtl',

@@ -87,6 +87,7 @@ function recolorLayer(layer: Layer, from: string, to: string): Layer {
       background: maybe(layer.background),
       header: maybe(layer.header),
       stripes: maybe(layer.stripes),
+      ...(layer.cellColors ? { cellColors: layer.cellColors.map((row) => row.map(maybe)) } : {}),
       lines: { ...layer.lines, color: swap(layer.lines.color, from, to) },
     }
   }
@@ -148,6 +149,7 @@ export function colorUses(doc: EditorDocument, hex: string): number {
         check(layer.background)
         check(layer.header)
         check(layer.stripes)
+        layer.cellColors?.flat().forEach(check)
         if (layer.lines.kind !== 'none') check(layer.lines.color)
       }
     }

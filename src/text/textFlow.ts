@@ -73,10 +73,9 @@ export function reflowText(doc: EditorDocument): EditorDocument {
       const rest = full.slice(start)
       const shaped: TextLayer = { ...layer, style, wrap: true, text: rest, spans: spansFor(start, full.length, rest.length) }
       const layout = textLayout(shaped)
-      const fits = Math.max(1, Math.floor((layer.flow.height + 0.5) / layout.lineHeight))
-      // The first line in a row past the box's height starts the next box (rows can be skipped
-      // where the text flows around something).
-      const over = layout.lines.findIndex((line) => line.row >= fits)
+      // The first line that reaches past the box's height starts the next box. A box always holds
+      // at least one line, however low it is.
+      const over = layout.lines.findIndex((line, n) => n > 0 && line.top + line.height > layer.flow.height + 0.5)
       const end = last || over < 0 ? full.length : start + layout.lines[over].start
       const text = shownPart(full, start, end)
       const flow = { ...layer.flow, index: i, start, end }

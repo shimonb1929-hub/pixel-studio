@@ -227,7 +227,9 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   its words back. Faint numbered outlines show the boxes, even empty ones.
 - **Tables.** Text › Table adds rows and columns of words for a menu, price list or timetable,
   right to left when the app is in Hebrew or Yiddish. Click a cell and type; Tab goes to the next
-  cell and Tab in the last one adds a row. Rows grow to fit their words. The Table panel adds and
+  cell and Tab in the last one adds a row. Rows grow to fit their words. One
+  cell can have its own color, cells can be joined into one, rows and columns move, and the line
+  between two columns is pulled to make one wider. The Table panel adds and
   removes rows and columns, turns on a heading row and stripes, chooses the lines and the space in
   cells, and colors each part; the Text panel sets how the words look. Pull the sides to make the
   columns wider, or a corner to make it all bigger. Downloads keep the words as real words.
@@ -436,6 +438,7 @@ pulling in see-through pixels, so blurred photos keep solid edges.
 6. **Text** (done) — type on the design in English, Hebrew and Yiddish, with right-to-left text
    that never scrambles; quick headings, subheadings and paragraphs; 382 free fonts with live
    previews, found by what they're for, with Hebrew and Yiddish filters; size, boldness, italic, lining up, reading direction,
+   words of different sizes and looks in one text (Ctrl+B, I and U on picked words), headings lined up on their own,
    letter and line spacing; boxes that wrap their lines; text resizes, turns and saves like any
    object.
 7. **Shapes and the pen** (Illustrator) — a pen for curves with editable points (done); gradient

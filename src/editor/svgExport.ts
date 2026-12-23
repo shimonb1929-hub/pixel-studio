@@ -281,13 +281,13 @@ function textSvg(layer: TextLayer, ids: Ids, defs: string[]): string {
       for (const look of run.rtl ? looks.reverse() : looks) {
         const piece = layer.text.slice(look.start, look.end)
         measure.font = cssFont(look.style)
-        measure.letterSpacing = `${look.style.letterSpacing * style.size}px`
+        measure.letterSpacing = `${look.style.letterSpacing * look.style.size}px`
         const width = measure.measureText(piece).width
         if (piece.trim()) {
           const color = look.style.color !== style.color ? look.style.color : fill
           // Right to left, the start of the piece is its right edge.
           const at = run.rtl ? x + width : x
-          const baseline = line.baseline + raiseShift(look.style, style.size)
+          const baseline = line.baseline + raiseShift(look.style)
           const attributes = [
             `x="${n(at)}"`,
             `y="${n(baseline)}"`,
@@ -298,7 +298,7 @@ function textSvg(layer: TextLayer, ids: Ids, defs: string[]): string {
             look.style.italic ? 'font-style="italic"' : '',
             look.style.smallCaps ? 'font-variant="small-caps"' : '',
             run.rtl ? 'direction="rtl" unicode-bidi="embed"' : '',
-            look.style.letterSpacing ? `letter-spacing="${n(look.style.letterSpacing * style.size)}"` : '',
+            look.style.letterSpacing ? `letter-spacing="${n(look.style.letterSpacing * look.style.size)}"` : '',
             line.wordSpacing ? `word-spacing="${n(line.wordSpacing)}"` : '',
           ]
           pieces.push(`<text ${attributes.filter(Boolean).join(' ')} xml:space="preserve">${escape(piece)}</text>`)
@@ -319,7 +319,7 @@ function textSvg(layer: TextLayer, ids: Ids, defs: string[]): string {
       const look = styleAt(layer.spans, style, line.end - 1)
       const attributes = [
         `x="${n(x)}"`,
-        `y="${n(line.baseline + raiseShift(look, style.size))}"`,
+        `y="${n(line.baseline + raiseShift(look))}"`,
         `fill="${look.color !== style.color ? look.color : fill}"`,
         `font-family="${escape(fontStack(look.font))}"`,
         `font-size="${n(look.size)}"`,

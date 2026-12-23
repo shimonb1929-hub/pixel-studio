@@ -42,13 +42,14 @@ import {
   type Handle,
   type TransformBox,
 } from '../editor/transform.ts'
-import type { EditorDocument, Layer, LayerHide, PhotoFill, PixelLayer, Point, ShapeLayer, ToolId, Viewport } from '../editor/types.ts'
+import type { EditorDocument, Layer, LayerHide, PhotoFill, PixelLayer, Point, ShapeLayer, ToolId, Viewport, TableLayer } from '../editor/types.ts'
 import { nextZoomLevel, panBy, screenToDocument, zoomAtPoint } from '../editor/viewport.ts'
 import { useFontsVersion } from '../hooks/useFontsVersion.ts'
 import { useSharpVersion } from '../hooks/useSharpVersion.ts'
 import { hasRtlLetters } from '../text/layout.ts'
 import { straightBox, textIndexAt } from '../text/textLayer.ts'
 import { isCurved } from '../text/textCurve.ts'
+import { ColumnLines } from './ColumnLines.tsx'
 import { TextEditBox, type TextEditing } from './TextEditBox.tsx'
 import { unitShort } from './unitWords.ts'
 import type { PenControls } from '../hooks/usePen.ts'
@@ -185,6 +186,8 @@ export interface CanvasViewProps {
   textTool: TextTool | null
   // Text being typed right now.
   textEditing: TextEditing | null
+  // The picked table (or the one being typed in), whose column lines can be pulled.
+  columnLines: { table: TableLayer; onWidths: (widths: number[], drag: string) => void } | null
   // Double-clicking text with Arrange starts typing in it.
   onEditText: (layerId: string, caret: number) => void
   onEditTable: (layerId: string, point: Point) => void
@@ -841,6 +844,7 @@ export function CanvasView(props: CanvasViewProps) {
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const propsRef = useRef(props)
   const strokeRef = useRef<{ session: StrokeSession | PushSession; pointerId: number; label: string; grown?: PixelLayer; heal?: string; copyOffset?: Point } | null>(null)
+  const keepTypingRef = useRef(false)
   const panRef = useRef<PanDrag | null>(null)
   // Fingers on the design: two together zoom and move the view (pinch), like on any phone.
   const touchesRef = useRef(new Map<number, Point>())
@@ -1858,8 +1862,12 @@ export function CanvasView(props: CanvasViewProps) {
       return
     }
     if (event.button !== 0) return
-    // A press on the design while typing finishes the text.
+    // A press on the design while typing finishes the text, or goes on in another cell of its table.
     if (props.textEditing) {
+      if (props.textEditing.onPress?.(documentPoint(event.clientX, event.clientY))) {
+        keepTypingRef.current = true
+        return
+      }
       props.textEditing.onDone()
       return
     }
@@ -2356,10 +2364,15 @@ export function CanvasView(props: CanvasViewProps) {
           requestOverlay()
         }}
         // Stop middle-click from starting the browser's auto-scroll or pasting on Linux.
-        onMouseDown={(event) => event.button === 1 && event.preventDefault()}
+        // A press that goes on typing in another cell leaves the keyboard with the typing.
+        onMouseDown={(event) => {
+          if (event.button === 1 || keepTypingRef.current) event.preventDefault()
+          keepTypingRef.current = false
+        }}
         onAuxClick={(event) => event.preventDefault()}
       />
       {props.textEditing && <TextEditBox key={props.textEditing.layer.id} editing={props.textEditing} viewport={viewport} />}
+      {props.columnLines && <ColumnLines {...props.columnLines} viewport={viewport} />}
     </>
   )
 }

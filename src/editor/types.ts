@@ -262,7 +262,12 @@ export type TabLeader = 'dots' | 'line'
 export type TextRaise = 'up' | 'down'
 
 // How some letters look different from the rest of their text: only what differs is kept.
-export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | 'color' | 'underline' | 'strike' | 'raise' | 'letterSpacing' | 'smallCaps'>>
+export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | 'color' | 'underline' | 'strike' | 'raise' | 'letterSpacing' | 'smallCaps'>> & {
+  // Bigger or smaller than the rest of the text: 2 is twice its size.
+  scale?: number
+  // How the paragraph these letters are in lines up. Its first letter decides.
+  align?: TextAlign
+}
 
 // Letters from `start` up to `end` that look different. Spans never overlap and are in order.
 export interface TextSpan {
@@ -334,6 +339,13 @@ export interface TableLines {
 }
 
 // A table: rows and columns of cells with words, for menus, price lists and timetables.
+export interface TableJoin {
+  row: number
+  column: number
+  rows: number
+  columns: number
+}
+
 export interface TableLayer extends LayerBase {
   kind: 'table'
   // Where it sits. Its size always fits its columns and rows.
@@ -355,6 +367,10 @@ export interface TableLayer extends LayerBase {
   // Every other row gets this color, so long lists are easy to read across. Null: none.
   stripes: string | null
   lines: TableLines
+  // Cells with a color of their own, laid out like `cells`. Null: what the row has.
+  cellColors?: (string | null)[][]
+  // Cells joined into one bigger cell, by the first of them. The others have no words.
+  joined?: TableJoin[]
   // The first column is on the right, the way Hebrew and Yiddish tables read.
   rtl: boolean
   // While a cell is being typed in, its words are shown in the typing box, not on the table.

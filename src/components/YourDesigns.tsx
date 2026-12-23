@@ -1,10 +1,15 @@
-import { Trash2 } from 'lucide-react'
+import { EllipsisVertical, Search, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { deleteDesign, type SavedDesign } from '../editor/library.ts'
+import type { Action } from '../actions.ts'
+import { exportFileName, uniqueName } from '../editor/fileNames.ts'
+import { downloadBlob } from '../editor/io.ts'
+import { copyDesign, deleteDesign, loadDesign, renameDesign, type SavedDesign } from '../editor/library.ts'
 import { describeEdited } from '../editor/time.ts'
+import { ContextMenu } from './ContextMenu.tsx'
 import { Dialog } from './Dialog.tsx'
+import { RenameDialog } from './RenameDialog.tsx'
 import { Tooltip } from './Tooltip.tsx'
-import { Button } from './ui.tsx'
+import { Button, inputClass } from './ui.tsx'
 import { t } from '../i18n/i18n.ts'
 
 // Gray and white squares behind the preview, so see-through parts look see-through.
@@ -34,6 +39,8 @@ function Preview({ design }: { design: SavedDesign }) {
 
 // One row shows at first, so the ways to start something new stay in sight.
 const FIRST_ROW = 4
+// With this many designs, looking through them takes a while, so they can be searched.
+const WORTH_SEARCHING = 6
 
 interface YourDesignsProps {
   designs: SavedDesign[]
@@ -47,7 +54,52 @@ export function YourDesigns({ designs, now, onOpen, onChanged }: YourDesignsProp
   const [opening, setOpening] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<SavedDesign | null>(null)
   const [showAll, setShowAll] = useState(false)
-  const shown = showAll ? designs : designs.slice(0, FIRST_ROW)
+  const [menu, setMenu] = useState<{ design: SavedDesign; x: number; y: number } | null>(null)
+  const [renaming, setRenaming] = useState<SavedDesign | null>(null)
+  const [wanted, setWanted] = useState('')
+  const [wrong, setWrong] = useState<string | null>(null)
+  const searching = wanted.trim().toLowerCase()
+  const found = searching ? designs.filter((d) => searching.split(/\s+/).every((word) => d.name.toLowerCase().includes(word))) : designs
+  const shown = showAll || searching ? found : found.slice(0, FIRST_ROW)
+
+  // Runs something with the browser's storage, then shows the list again.
+  const change = (work: Promise<unknown>) => {
+    setWrong(null)
+    work.then(onChanged, (error: unknown) => {
+      setWrong(error instanceof Error ? error.message : String(error))
+      onChanged()
+    })
+  }
+
+  const choices = (design: SavedDesign): Action[][] => [
+    [
+      {
+        id: 'rename-kept',
+        group: 'Design',
+        title: t('Rename…'),
+        description: t("Give your design a name you'll recognize later."),
+        keywords: [],
+        run: () => setRenaming(design),
+      },
+      {
+        id: 'copy-kept',
+        group: 'Design',
+        title: t('Make a copy'),
+        description: t('A second design just like it, so you can try something new and keep this one as it is.'),
+        keywords: [],
+        run: () => change(copyDesign(design, uniqueName(t('{name} copy', { name: design.name }), designs.map((d) => d.name)))),
+      },
+      {
+        id: 'download-kept',
+        group: 'Design',
+        title: t('Save to your computer'),
+        description: t('Downloads the whole design as a Project file, to keep it safe or to open it on another computer.'),
+        keywords: [],
+        run: () => change(loadDesign(design.id).then((project) => project && downloadBlob(project, exportFileName(design.name, 'project')))),
+      },
+    ],
+    [{ id: 'delete-kept', group: 'Design', title: t('Delete…'), description: t("Remove this design from this browser. You'll be asked first."), keywords: [], run: () => setDeleting(design) }],
+  ]
 
   async function open(design: SavedDesign) {
     if (opening) return
@@ -73,9 +125,28 @@ export function YourDesigns({ designs, now, onOpen, onChanged }: YourDesignsProp
           <span className="cursor-help text-xs text-ink-3">{t('Kept in this browser')}</span>
         </Tooltip>
       </div>
+      {designs.length >= WORTH_SEARCHING && (
+        <label className="relative mt-3 block">
+          <Search size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink-3" aria-hidden />
+          <input type="search" dir="auto" aria-label={t('Find a design')} placeholder={t('Find a design by its name')} value={wanted} onChange={(e) => setWanted(e.target.value)} className={`${inputClass} ps-9`} />
+        </label>
+      )}
+      {wrong && (
+        <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
+          {wrong}
+        </p>
+      )}
+      {searching && found.length === 0 && <p className="mt-4 text-[13px] text-ink-2">{t('No design has that name. Try just one word of it.')}</p>}
       <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {shown.map((design) => (
-          <li key={design.id} className="relative">
+          <li
+            key={design.id}
+            className="relative"
+            onContextMenu={(event) => {
+              event.preventDefault()
+              setMenu({ design, x: event.clientX, y: event.clientY })
+            }}
+          >
             <Tooltip
               title={design.name}
               description={t('Open it to keep working. {width} × {height} pixels, with all its layers.', { width: design.width, height: design.height })}
@@ -97,6 +168,20 @@ export function YourDesigns({ designs, now, onOpen, onChanged }: YourDesignsProp
                 </span>
               </button>
             </Tooltip>
+            <Tooltip side="top" title={t('More')} description={t('Rename it, make a copy, or save it to your computer.')} className="absolute end-11 top-2">
+              <button
+                type="button"
+                aria-label={t('More for {name}', { name: design.name })}
+                aria-haspopup="menu"
+                onClick={(event) => {
+                  const at = event.currentTarget.getBoundingClientRect()
+                  setMenu({ design, x: at.left, y: at.bottom + 4 })
+                }}
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-surface/95 text-ink-3 shadow-sm transition-colors hover:text-ink"
+              >
+                <EllipsisVertical size={14} />
+              </button>
+            </Tooltip>
             <Tooltip side="top" title={t("Delete")} description={t("Remove this design from this browser. You'll be asked first.")} className="absolute end-2 top-2">
               <button
                 type="button"
@@ -110,7 +195,7 @@ export function YourDesigns({ designs, now, onOpen, onChanged }: YourDesignsProp
           </li>
         ))}
       </ul>
-      {designs.length > FIRST_ROW && (
+      {designs.length > FIRST_ROW && !searching && (
         <div className="mt-3 flex justify-center">
           <Button variant="ghost" className="h-8 px-3 text-[13px]" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}>
             {showAll ? t('Show fewer') : t('Show all {count} designs', { count: designs.length })}
@@ -118,6 +203,17 @@ export function YourDesigns({ designs, now, onOpen, onChanged }: YourDesignsProp
         </div>
       )}
 
+      {menu && <ContextMenu x={menu.x} y={menu.y} sections={choices(menu.design)} hasDocument onClose={() => setMenu(null)} />}
+      {renaming && (
+        <RenameDialog
+          name={renaming.name}
+          onRename={(name) => {
+            setRenaming(null)
+            if (name !== renaming.name) change(renameDesign(renaming, name))
+          }}
+          onClose={() => setRenaming(null)}
+        />
+      )}
       {deleting && (
         <Dialog
           title={t('Delete “{name}”?', { name: deleting.name })}
@@ -128,7 +224,7 @@ export function YourDesigns({ designs, now, onOpen, onChanged }: YourDesignsProp
           onSubmit={() => {
             setDeleting(null)
             // The card goes once the browser has really removed the design, not before.
-            deleteDesign(deleting.id).then(onChanged, onChanged)
+            change(deleteDesign(deleting.id))
           }}
           onClose={() => setDeleting(null)}
         />
