@@ -1,7 +1,7 @@
 import { drawLayer } from './compose.ts'
 import { createCanvas, getContext2d } from './document.ts'
 import { paintPage } from './gradient.ts'
-import { photoPlacement } from './objects.ts'
+import { photoPlacement, withPixels } from './objects.ts'
 import { cachedContentBounds } from './pixels.ts'
 import { bestWindow, SALIENCY_SIDE, saliencyMap, slideFor, type SaliencyMap } from './saliency.ts'
 import { pixelVersion } from './pixelVersion.ts'
@@ -50,7 +50,7 @@ export function boxedLayer(layer: PixelLayer): (PixelLayer & { box: TransformBox
   if (content.x === layer.x && content.y === layer.y && content.width === layer.canvas.width && content.height === layer.canvas.height) return { ...layer, box }
   const canvas = createCanvas(content.width, content.height)
   getContext2d(canvas).drawImage(layer.canvas, layer.x - content.x, layer.y - content.y)
-  return { ...layer, canvas, x: content.x, y: content.y, box }
+  return { ...withPixels(layer, canvas, content.x, content.y), box }
 }
 
 let worker: Worker | null = null

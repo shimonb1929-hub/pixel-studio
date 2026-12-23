@@ -443,8 +443,15 @@ function toPixels(layer: Layer, all = false): { canvas: HTMLCanvasElement; x: nu
 // Hidden parts stay hidden in the same places.
 export function settleLayer(layer: PixelLayer): PixelLayer {
   if (!layer.box) return layer
-  const settled: PixelLayer = { ...layer, ...toPixels(layer, true), box: null }
-  return layer.hide ? { ...settled, hide: refitHide(layer.hide, layerFrame(layer), layerFrame(settled)) } : settled
+  const { canvas, x, y } = toPixels(layer, true)
+  return withPixels(layer, canvas, x, y)
+}
+
+// A picture with its pixels put on another canvas (a bigger one, or one trimmed to what's drawn), at
+// x, y. Hidden parts stay hidden in the same places on the design.
+export function withPixels(layer: PixelLayer, canvas: HTMLCanvasElement, x: number, y: number): PixelLayer {
+  const next: PixelLayer = { ...layer, canvas, x, y, box: null }
+  return layer.hide ? { ...next, hide: refitHide(layer.hide, layerFrame(layer), layerFrame(next)) } : next
 }
 
 // Hidden parts kept in one frame, moved into another without moving in the design: a pixel layer
@@ -460,6 +467,8 @@ export function refitHide(hide: LayerHide, from: Affine, to: Affine): LayerHide 
     { x: rect.x + rect.width, y: rect.y + rect.height },
   ].map((p) => applyAffine(map, p))
   const next = polygonBounds(corners)!
+  // Only slid or stretched: the same picture of hidden parts fits, just placed differently.
+  if (Math.abs(map.b) < 1e-9 && Math.abs(map.c) < 1e-9 && map.a > 0 && map.d > 0) return { canvas, rect: next }
   // Same detail as before, about.
   const detail = Math.sqrt((canvas.width * canvas.height) / Math.max(1e-12, rect.width * rect.height * Math.abs(map.a * map.d - map.b * map.c)))
   const width = Math.max(1, Math.min(MAX_HIDE_SIDE, Math.round(next.width * detail)))

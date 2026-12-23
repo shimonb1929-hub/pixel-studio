@@ -3,7 +3,7 @@ import { createCanvas, getContext2d, layerRect } from './document.ts'
 import { cutGap, gapFor, type GapFill } from './gapFill.ts'
 import { snapRect, unionRect } from './geometry.ts'
 import { activeLayer, replaceLayer } from './layers.ts'
-import { settleLayer } from './objects.ts'
+import { settleLayer, withPixels } from './objects.ts'
 import type { LayerOverride } from './render.ts'
 import { selectionInfo, translateSelection } from './selection.ts'
 import type { EditorDocument } from './types.ts'
@@ -87,7 +87,7 @@ export function startMove(doc: EditorDocument, fillGap = false): MoveSession | n
       ctx.drawImage(base, layer.x - target.x, layer.y - target.y)
       for (const part of patch()) ctx.drawImage(part.canvas, part.x - target.x, part.y - target.y)
       ctx.drawImage(floating, moved.x - target.x, moved.y - target.y)
-      return { ...replaceLayer(d, { ...layer, canvas, x: target.x, y: target.y }), selection: translateSelection(selection, dx, dy) }
+      return { ...replaceLayer(d, withPixels(layer, canvas, target.x, target.y)), selection: translateSelection(selection, dx, dy) }
     },
   }
 }
