@@ -108,6 +108,9 @@ export interface PixelLayer extends LayerBase {
   // A talking character: the pixels show him resting, and in the video he is drawn again for each
   // moment, his mouth following his voice.
   character?: CharacterSettings
+  // How round its corners are, from just over 0 to 1 (as round as they can be: a circle when it's
+  // square), like a rectangle's. Only with a box. Missing means square corners.
+  round?: number
   // Set on a photo that was cropped: the whole picture, so it can be cropped again another way.
   whole?: WholePhoto
 }

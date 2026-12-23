@@ -1,4 +1,5 @@
 import { changeText } from '../text/textLayer.ts'
+import { withRound } from './cropPhoto.ts'
 import type { Layer, ShapeFill, ShapeOutline, TextStyle } from './types.ts'
 
 // "Copy the look" and "Paste the look": how one thing looks (its colors, outline, shadow and other
@@ -13,6 +14,8 @@ export interface Look {
   effects: Layer['effects']
   // Only photos and drawings pass on their adjustments, and only to other photos and drawings.
   adjust: Layer['adjust']
+  // How round a photo's corners are.
+  round?: number
   // A shape's fill (never a photo inside it) and outline.
   fill?: Exclude<ShapeFill, { kind: 'photo' }>
   outline?: ShapeOutline | null
@@ -40,6 +43,7 @@ export function lookOf(layer: Layer): Look {
     if (layer.fill.kind !== 'photo') look.fill = copy(layer.fill)
     look.outline = copy(layer.outline)
   }
+  if (layer.kind === 'raster' && layer.round) look.round = layer.round
   if (layer.kind === 'text') {
     const text: Partial<TextStyle> = {}
     for (const key of TEXT_LOOK) if (layer.style[key] !== undefined) (text as Record<string, unknown>)[key] = copy(layer.style[key])
@@ -52,7 +56,10 @@ export function lookOf(layer: Layer): Look {
 // The layer with the look on it. Its place, size, words and pictures stay as they are.
 export function withLook(layer: Layer, look: Look): Layer {
   const common = { opacity: look.opacity, blend: look.blend, effects: copy(look.effects) }
-  if (layer.kind === 'raster') return { ...layer, ...common, adjust: look.kind === 'raster' ? copy(look.adjust) : layer.adjust }
+  if (layer.kind === 'raster') {
+    if (look.kind !== 'raster') return { ...layer, ...common }
+    return withRound({ ...layer, ...common, adjust: copy(look.adjust) }, look.round ?? 0)
+  }
   if (layer.kind === 'shape') {
     const color = solidColor(look)
     // A photo inside the shape stays; otherwise it takes the copied fill, or the words' color.

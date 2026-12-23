@@ -134,6 +134,24 @@ export function smartPhotoFrame(photo: Boxed, ratio: number, within: TransformBo
   return { cx: middle.x, cy: middle.y, width: width * sx, height: height * sy, rotation: full.rotation }
 }
 
+// The photo with round corners: 0 is square ones, 1 as round as they can be.
+export function withRound(layer: PixelLayer, round: number): PixelLayer {
+  const { round: _, ...square } = layer
+  if (!(round > 0)) return layer.round ? square : layer
+  const boxed = boxedLayer(square)
+  return boxed ? { ...boxed, round: Math.min(1, round) } : layer
+}
+
+// The photo as a circle: cropped to a square around its main thing, as big as fits, with the
+// roundest corners. It can be cropped again to show another part.
+export function asCircle(layer: PixelLayer): PixelLayer {
+  const place = photoFrame(layer)
+  const photo = uncropped(layer)
+  if (!place || !photo) return layer
+  const square = Math.abs(place.width - place.height) < 1 ? place : smartPhotoFrame(photo, 1, place)
+  return withRound(cropPhoto(layer, square), 1)
+}
+
 // Another picture in the photo's place: the same spot, size, turn, light and effects. It's cropped
 // around its main thing where its shape is different, and can be cropped again to show another part.
 export function swapPhoto(layer: PixelLayer, canvas: HTMLCanvasElement, name: string): PixelLayer {

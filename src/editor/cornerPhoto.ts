@@ -1,7 +1,7 @@
 import { combinePerspective, facing, frontSize, invertPerspective, scaleMove, squareToQuad, warpPixels, type Perspective, type Quad } from './corners.ts'
 import { createCanvas, getContext2d } from './document.ts'
 import { polygonBounds } from './geometry.ts'
-import { layerFrame } from './objects.ts'
+import { layerFrame, roundPath } from './objects.ts'
 import { pixelVersion } from './pixelVersion.ts'
 import { applyAffine, invertAffine, type TransformBox } from './transform.ts'
 import type { LayerHide, PixelLayer, Point } from './types.ts'
@@ -75,15 +75,30 @@ function warpCanvas(source: HTMLCanvasElement, toOldUnit: Perspective, inside: P
   return canvas
 }
 
+// The photo's pixels with its round corners cut off, so they are slanted along with it.
+function roundedCopy(source: HTMLCanvasElement, box: TransformBox, round: number): HTMLCanvasElement {
+  const canvas = createCanvas(source.width, source.height)
+  const ctx = getContext2d(canvas)
+  ctx.save()
+  ctx.scale(source.width / Math.abs(box.width), source.height / Math.abs(box.height))
+  ctx.translate(Math.abs(box.width) / 2, Math.abs(box.height) / 2)
+  ctx.clip(roundPath(box, round))
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.drawImage(source, 0, 0)
+  ctx.restore()
+  return canvas
+}
+
 // The photo made again from its own pixels: `toOldUnit` takes the new frame (0..1) to the old one.
 // Faded parts are moved the same way, so they stay where they were on the photo.
 function remade(layer: PixelLayer & { box: TransformBox }, source: HTMLCanvasElement, toOldUnit: Perspective, inside: Point, width: number, height: number, box: TransformBox): PixelLayer {
-  const canvas = warpCanvas(source, toOldUnit, inside, width, height)
+  const canvas = warpCanvas(layer.round ? roundedCopy(source, layer.box, layer.round) : source, toOldUnit, inside, width, height)
   const hide = layer.hide
     ? { canvas: warpCanvas(layer.hide.canvas, toOldUnit, inside, layer.hide.canvas.width, layer.hide.canvas.height, layer.hide.rect), rect: { x: 0, y: 0, width: 1, height: 1 } }
     : layer.hide
+  const { round: _, ...rest } = layer
   return {
-    ...layer,
+    ...rest,
     canvas,
     hide,
     x: Math.round(box.cx - box.width / 2),

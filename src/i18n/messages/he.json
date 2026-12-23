@@ -4408,5 +4408,18 @@
  "Pick two or more photos first: hold Shift and click each one.": "בחר קודם שתי תמונות או יותר: החזק Shift ולחץ על כל אחת.",
  "Put several photos together in a collage": "שילוב כמה תמונות בקולאז'",
  "Rows of photos that keep nearly their own shape.": "שורות של תמונות ששומרות כמעט על הצורה שלהן.",
- "{count} photos. Nothing changes until you press Apply.": "{count} תמונות. שום דבר לא משתנה עד שלוחצים החלה."
+ "{count} photos. Nothing changes until you press Apply.": "{count} תמונות. שום דבר לא משתנה עד שלוחצים החלה.",
+ "Click the photo with Arrange, press Round corners in the bar at the top, and choose. Slide to make the corners more or less round.": "לחץ על התמונה עם סידור, לחץ על פינות מעוגלות בסרגל שלמעלה, ובחר. הזז את המחוון כדי לעגל את הפינות יותר או פחות.",
+ "Cut to a circle around its main thing. Crop it to show another part.": "חתוכה לעיגול סביב הדבר העיקרי שבה. חתוך אותה כדי להראות חלק אחר.",
+ "Cuts the picked photos to circles around their main thing. Crop one again to show another part.": "חותך את התמונות שנבחרו לעיגולים סביב הדבר העיקרי שבהן. חתוך אחת שוב כדי להראות חלק אחר.",
+ "How round": "כמה עגול",
+ "Make the photo a circle": "הפיכת התמונה לעיגול",
+ "Round the corners of a photo a little or a lot, or make it a circle. Change it or take it off any time.": "עגל את פינות התמונה קצת או הרבה, או הפוך אותה לעיגול. אפשר לשנות או להסיר בכל עת.",
+ "Round the corners of a photo, or make it a circle": "עיגול הפינות של תמונה, או הפיכתה לעיגול",
+ "Round the corners of the photo": "עיגול הפינות של התמונה",
+ "Rounded": "מעוגלות",
+ "Softly rounded corners.": "פינות מעוגלות בעדינות.",
+ "Softly rounds the corners of the picked photos. Choose how round with Round corners in the bar at the top.": "מעגל בעדינות את פינות התמונות שנבחרו. בחר כמה עגול עם פינות מעוגלות בסרגל שלמעלה.",
+ "Square corners": "פינות ישרות",
+ "The corners as they were.": "הפינות כפי שהיו."
 }

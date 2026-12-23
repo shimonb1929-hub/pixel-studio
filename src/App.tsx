@@ -194,7 +194,7 @@ import { useSteps } from './hooks/useSteps.ts'
 import { stepPair } from './editor/blend.ts'
 import { useCorners } from './hooks/useCorners.ts'
 import { CornerHandles, CornersPanel } from './components/CornersPanel.tsx'
-import { cropPhoto, fillPageBox, frameInside, photoFrame, smartPhotoFrame, swapPhoto, uncropped } from './editor/cropPhoto.ts'
+import { asCircle, cropPhoto, fillPageBox, frameInside, photoFrame, smartPhotoFrame, swapPhoto, uncropped, withRound } from './editor/cropPhoto.ts'
 import { photoOnMainThing, smartCropFrame } from './editor/smartPhoto.ts'
 import { usePen } from './hooks/usePen.ts'
 import { useInstallApp } from './hooks/useInstallApp.ts'
@@ -793,7 +793,8 @@ export default function App() {
   const freshCrop = useMemo((): CropState | null => {
     if (tool !== 'crop' || !doc) return null
     const start = cropPhotoOnly && cropTarget ? photoFrame(cropTarget) : null
-    const layer = start && cropTarget ? uncropped(cropTarget) : null
+    // Its corners show square meanwhile, so the whole picture can be seen.
+    const layer = start && cropTarget ? uncropped(withRound(cropTarget, 0)) : null
     return { layers: doc.layers, width: doc.width, height: doc.height, box: start ?? fullFrame(doc), shape: 'free', photo: start && layer ? { layer, start } : null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool, doc?.layers, doc?.width, doc?.height, cropPhotoOnly, cropTarget])
@@ -1223,6 +1224,21 @@ export default function App() {
       return next
     }
     changeShape(label, (s) => ({ geometry: changed(s.geometry) }), (d) => ({ ...d, geometry: changed(d.geometry) }), `shape-${Object.keys(patch)[0]}`)
+  }
+
+  // Round corners on the picked photos, or 'circle' to cut them to circles.
+  function roundPhotos(ids: string[], round: number | 'circle') {
+    const change = (l: Layer) => (ids.includes(l.id) && canCropPhoto(l) ? (round === 'circle' ? asCircle(l) : withRound(l, round)) : l)
+    editor.change(round === 'circle' ? t('Circle') : t('Round corners'), (d) => ({ ...d, layers: d.layers.map(change) }), { mergeKey: round === 'circle' ? undefined : `round:${ids.join()}` })
+  }
+
+  // For the Arrange bar and for the action: nothing when something else than photos is picked.
+  function roundControls(photos: Layer[]): ArrangeBarControls['round'] {
+    if (!photos.length || !photos.every(canCropPhoto)) return undefined
+    const ids = photos.map((l) => l.id)
+    const value = photos[0].round ?? 0
+    const circle = photos.every(({ box, round }) => round === 1 && !!box && Math.abs(Math.abs(box.width) - Math.abs(box.height)) < 1.5)
+    return { value, circle, onChange: (round) => roundPhotos(ids, round), onCircle: () => roundPhotos(ids, 'circle') }
   }
 
   // Bends the picked shapes, or makes them straight again. New shapes always start straight.
@@ -4009,6 +4025,14 @@ export default function App() {
       setTool('crop')
       setCropPhotoOnly(true)
     },
+    roundPhotos: (round: number | 'circle') => {
+      const d = current()
+      const photos = d?.layers.filter((l) => targets().includes(l.id) && canCropPhoto(l)).map((l) => l.id) ?? []
+      if (!photos.length) return problem(t('Pick a photo first: click it on your design.'))
+      settle()
+      if (tool !== 'move') setTool('move')
+      roundPhotos(photos, round)
+    },
     swapPhoto: () => {
       settle()
       const d = current()
@@ -4778,6 +4802,7 @@ export default function App() {
         combine: (mode) => combineShapes(picked, mode),
         combineBlocked: combineProblem(doc, picked),
         alongShape: alongPair(doc) ? wordsAlongShape : undefined,
+        round: roundControls(doc.layers.filter((l) => picked.includes(l.id) && l.visible)),
       }
     }
     if (!activeNow.visible) return { ...base, blocked: t('“{name}” is hidden. Click its light bulb in the Layers panel to show it.', { name: activeNow.name }) }
@@ -4797,6 +4822,7 @@ export default function App() {
       rotate90: (direction) => placeLayer(activeNow.id, rotateBox90(objectBox, direction), direction > 0 ? t('Turn right') : t('Turn left')),
       cropPhoto: canCropPhoto(activeNow) ? commands.cropPhoto : undefined,
       swapPhoto: canSwapPhoto(activeNow) ? commands.swapPhoto : undefined,
+      round: roundControls([activeNow]),
       fillPage: activeNow.kind === 'raster' && !activeNow.character ? commands.fillPage : undefined,
       removeBackground: activeNow.kind === 'raster' ? () => void removeBackground(activeNow.id) : undefined,
       putInside: activeNow.kind === 'raster' && insideTarget(doc, activeNow) ? { name: insideTarget(doc, activeNow)!.name, put: () => putInside(activeNow.id) } : undefined,

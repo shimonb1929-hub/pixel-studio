@@ -4408,5 +4408,18 @@
  "Pick two or more photos first: hold Shift and click each one.": "Choisissez d'abord deux photos ou plus : maintenez Maj et cliquez sur chacune.",
  "Put several photos together in a collage": "Réunir plusieurs photos dans un collage",
  "Rows of photos that keep nearly their own shape.": "Des rangées de photos qui gardent presque leur propre forme.",
- "{count} photos. Nothing changes until you press Apply.": "{count} photos. Rien ne change tant que vous n'appuyez pas sur Appliquer."
+ "{count} photos. Nothing changes until you press Apply.": "{count} photos. Rien ne change tant que vous n'appuyez pas sur Appliquer.",
+ "Click the photo with Arrange, press Round corners in the bar at the top, and choose. Slide to make the corners more or less round.": "Cliquez sur la photo avec Disposer, appuyez sur Arrondir les coins dans la barre du haut et choisissez. Faites glisser pour arrondir plus ou moins les coins.",
+ "Cut to a circle around its main thing. Crop it to show another part.": "Découpée en cercle autour de l'essentiel. Recadrez-la pour montrer une autre partie.",
+ "Cuts the picked photos to circles around their main thing. Crop one again to show another part.": "Découpe les photos choisies en cercles autour de l'essentiel. Recadrez-en une pour montrer une autre partie.",
+ "How round": "Arrondi",
+ "Make the photo a circle": "Mettre la photo en cercle",
+ "Round the corners of a photo a little or a lot, or make it a circle. Change it or take it off any time.": "Arrondissez un peu ou beaucoup les coins d'une photo, ou mettez-la en cercle. Changez-le ou retirez-le à tout moment.",
+ "Round the corners of a photo, or make it a circle": "Arrondir les coins d'une photo, ou la mettre en cercle",
+ "Round the corners of the photo": "Arrondir les coins de la photo",
+ "Rounded": "Arrondis",
+ "Softly rounded corners.": "Des coins doucement arrondis.",
+ "Softly rounds the corners of the picked photos. Choose how round with Round corners in the bar at the top.": "Arrondit doucement les coins des photos choisies. Réglez l'arrondi avec Arrondir les coins dans la barre du haut.",
+ "Square corners": "Coins droits",
+ "The corners as they were.": "Les coins comme avant."
 }

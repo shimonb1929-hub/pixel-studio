@@ -91,12 +91,18 @@ function boxTransform(box: { cx: number; cy: number; width: number; height: numb
   return `translate(${n(box.cx)} ${n(box.cy)}) rotate(${n((box.rotation * 180) / Math.PI)})${flip}`
 }
 
-function pixelLayerSvg(layer: PixelLayer): string {
+function pixelLayerSvg(layer: PixelLayer, ids: Ids, defs: string[]): string {
   const href = pictureHref(layer.canvas)
   if (!layer.box) return `<image x="${n(layer.x)}" y="${n(layer.y)}" width="${layer.canvas.width}" height="${layer.canvas.height}" href="${href}"/>`
   const w = Math.abs(layer.box.width)
   const h = Math.abs(layer.box.height)
-  return `<g transform="${boxTransform(layer.box)}"><image x="${n(-w / 2)}" y="${n(-h / 2)}" width="${n(w)}" height="${n(h)}" preserveAspectRatio="none" href="${href}"/></g>`
+  let clip = ''
+  if (layer.round) {
+    const id = ids.next('round')
+    defs.push(`<clipPath id="${id}"><rect x="${n(-w / 2)}" y="${n(-h / 2)}" width="${n(w)}" height="${n(h)}" rx="${n((layer.round * Math.min(w, h)) / 2)}"/></clipPath>`)
+    clip = ` clip-path="url(#${id})"`
+  }
+  return `<g transform="${boxTransform(layer.box)}"${clip}><image x="${n(-w / 2)}" y="${n(-h / 2)}" width="${n(w)}" height="${n(h)}" preserveAspectRatio="none" href="${href}"/></g>`
 }
 
 function shapeSvg(layer: ShapeLayer, ids: Ids, defs: string[]): string {
@@ -354,7 +360,7 @@ function layerSvg(doc: EditorDocument, layer: Layer, ids: Ids, defs: string[]): 
   // Softly hidden parts, and photos inside letters, come along as a picture too.
   const picture = layer.hide || (layer.kind === 'text' && layer.photo)
   if (picture || (layer.effects && Object.values(layer.effects).some(Boolean)) || (layer.adjust && !isNeutral(layer.adjust))) return pictureOfLayer(doc, layer)
-  if (layer.kind === 'raster') return pixelLayerSvg(layer)
+  if (layer.kind === 'raster') return pixelLayerSvg(layer, ids, defs)
   if (layer.kind === 'shape') return shapeSvg(layer, ids, defs)
   if (layer.kind === 'table') return tableParts(layer).map((part) => layerSvg(doc, part, ids, defs)).join('')
   return textSvg(layer, ids, defs)

@@ -1,6 +1,6 @@
 import { brushShapes, removeBrushShape, shapePreset, subscribeBrushShapes } from '../editor/brushShapes.ts'
 import type { PushMode, PushSettings } from '../editor/push.ts'
-import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText, Crop, File, Image, Maximize, Replace, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
+import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareRoundCorner, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText, Crop, File, Image, Maximize, Replace, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -712,6 +712,8 @@ export interface ArrangeBarControls {
   cleanScan?: () => void
   // Set when one picture or shape is picked: whether text flows around it, and how.
   textWrap?: TextWrapControls
+  // Set when only photos are picked: how round their corners are, 0 (square) to 1.
+  round?: { value: number; circle: boolean; onChange: (round: number) => void; onCircle: () => void }
   // Set with one photo or drawing picked: open Bigger and sharper, or Words from a picture.
   upscale?: () => void
   findWords?: () => void
@@ -1187,6 +1189,89 @@ const WRAPS: { mode: TextWrapMode | null; label: string; description: string; ic
   { mode: 'jump', label: msg('Above and below'), description: msg('Text stops above it and goes on below it, with nothing beside it.'), icon: BetweenHorizontalStart },
 ])
 
+const SOME_ROUND = 0.2
+
+// Round corners on photos: three ready choices, and a slider for anything in between.
+function RoundMenu({ controls: { value, circle, onChange, onCircle } }: { controls: NonNullable<ArrangeBarControls['round']> }) {
+  const { open, setOpen, position, setPosition, buttonRef, menuRef } = useFloatingMenu('[role="menuitemradio"][aria-checked="true"]', '[role="menuitemradio"]')
+  const choices = [
+    { id: 'square', label: t('Square corners'), description: t('The corners as they were.'), radius: 0, on: value === 0, run: () => onChange(0) },
+    { id: 'round', label: t('Rounded'), description: t('Softly rounded corners.'), radius: 5, on: value > 0 && !circle, run: () => onChange(SOME_ROUND) },
+    { id: 'circle', label: t('Circle'), description: t('Cut to a circle around its main thing. Crop it to show another part.'), radius: 9, on: circle, run: onCircle },
+  ]
+  return (
+    <>
+      <Tooltip title={t('Round corners')} description={t('Round the corners of a photo a little or a lot, or make it a circle. Change it or take it off any time.')}>
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-label={t('Round corners')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => {
+            setPosition(null)
+            setOpen(!open)
+          }}
+          className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-colors ${open || value > 0 ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}
+        >
+          <SquareRoundCorner size={15} />
+          <span className="hidden 2xl:inline">{t('Round corners')}</span>
+          <ChevronDown size={13} />
+        </button>
+      </Tooltip>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={t('Round corners')}
+            onKeyDown={(event) => {
+              const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])
+              const index = items.indexOf(document.activeElement as HTMLElement)
+              if (index < 0) return
+              const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+              if (step === 0) return
+              event.preventDefault()
+              event.stopPropagation()
+              items[(index + step + items.length) % items.length]?.focus()
+            }}
+            className="fixed z-40 w-72 rounded-xl border border-line bg-surface p-2 shadow-float"
+            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+          >
+            <div className="grid grid-cols-3 gap-1">
+              {choices.map(({ id, label, description, radius, on, run }) => (
+                <Tooltip key={id} title={label} description={description} className="flex">
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={on}
+                    onClick={run}
+                    className={`flex flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-center text-[11px] font-medium leading-tight outline-none focus-visible:bg-subtle ${on ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}
+                  >
+                    <svg width={20} height={20} viewBox="0 0 20 20" aria-hidden>
+                      <rect x={1} y={1} width={18} height={18} rx={radius} fill="none" stroke="currentColor" strokeWidth={1.75} />
+                    </svg>
+                    {label}
+                  </button>
+                </Tooltip>
+              ))}
+            </div>
+            <Slider
+              className="px-1 pb-1 pt-3"
+              label={t('How round')}
+              help={t('How round the corners are. All the way right makes the short sides fully round, like a pill.')}
+              pro="Corner Radius"
+              value={value}
+              display={`${Math.round(value * 100)}%`}
+              onChange={(position) => onChange(Math.round(position * 100) / 100)}
+            />
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
+
 // Text flowing around a picture or shape (text wrap): a small menu of ways, and the space kept free.
 function TextWrapMenu({ controls }: { controls: TextWrapControls }) {
   const { open, setOpen, position, setPosition, buttonRef, menuRef } = useFloatingMenu('[role="menuitemradio"][aria-checked="true"]')
@@ -1503,6 +1588,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
             onClick={controls.stepsBetween}
           />
         )}
+        {controls.round && <RoundMenu controls={controls.round} />}
         {controls.textWrap && <TextWrapMenu controls={controls.textWrap} />}
         {(controls.cropPhoto || controls.swapPhoto || controls.straighten || controls.moveCorners || controls.cleanScan || controls.removeBackground || controls.blurBackground || controls.turnIntoShapes || controls.upscale || controls.findWords) && (
           <PhotoToolsMenu

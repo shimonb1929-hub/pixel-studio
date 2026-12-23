@@ -850,6 +850,14 @@ export const GOALS: Goal[] = [
     keywords: ['crop', 'crop photo', 'trim photo', 'crop picture', 'frame'],
   },
   {
+    id: 'round-photo',
+    goal: msg('Round the corners of a photo, or make it a circle'),
+    how: msg('Click the photo with Arrange, press Round corners in the bar at the top, and choose. Slide to make the corners more or less round.'),
+    action: 'round-photo',
+    pro: 'Corner Radius, Clipping Mask, Ellipse Frame',
+    keywords: ['round corners', 'rounded', 'circle', 'round photo', 'corner radius', 'mask'],
+  },
+  {
     id: 'swap-photo',
     goal: msg('Change a photo for another one'),
     how: msg('Click the photo, open Photo tools and choose Swap the photo. The new one goes in the same place, with the same size and effects.'),

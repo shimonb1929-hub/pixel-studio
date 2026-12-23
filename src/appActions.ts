@@ -146,6 +146,7 @@ export interface AppCommands {
   // Opens the Effects panel for what is picked.
   showEffects: () => void
   cropPhoto: () => void
+  roundPhotos: (round: number | 'circle') => void
   swapPhoto: () => void
   fillPage: () => void
   removeBackground: () => void
@@ -1425,6 +1426,26 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: doc && (active?.kind !== 'raster' || active.locked || active.character) ? (active?.locked ? t('It is locked. Unlock it first.') : t('Pick a photo first: click it on your design.')) : undefined,
       run: c.cropPhoto,
+    },
+    {
+      id: 'round-photo',
+      group: 'Photo',
+      title: t('Round the corners of the photo'),
+      description: t('Softly rounds the corners of the picked photos. Choose how round with Round corners in the bar at the top.'),
+      keywords: ['round corners', 'rounded', 'corner radius', 'soft corners', 'curved edges'],
+      needsDocument: true,
+      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo first: click it on your design.') : undefined,
+      run: () => c.roundPhotos(0.2),
+    },
+    {
+      id: 'circle-photo',
+      group: 'Photo',
+      title: t('Make the photo a circle'),
+      description: t('Cuts the picked photos to circles around their main thing. Crop one again to show another part.'),
+      keywords: ['circle', 'round photo', 'circular', 'profile', 'ellipse', 'badge', 'crop to circle', 'mask'],
+      needsDocument: true,
+      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo first: click it on your design.') : undefined,
+      run: () => c.roundPhotos('circle'),
     },
     {
       id: 'swap-photo',

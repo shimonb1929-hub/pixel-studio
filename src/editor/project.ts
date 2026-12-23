@@ -117,6 +117,8 @@ export interface ProjectPixelLayer extends ProjectLayerBase {
   // The length of this layer's PNG, which comes right after the previous picture's.
   bytes: number
   character?: CharacterSettings
+  // How round its corners are. Older versions leave them square.
+  round?: number
   // The whole picture a cropped photo was cut from: its picture comes right after the photo's own.
   whole?: { x: number; y: number; width: number; height: number; bytes: number }
 }
@@ -909,8 +911,10 @@ function readLayer(layer: unknown): ProjectLayer {
   }
   const box = layer.box === null || layer.box === undefined ? null : readBox(layer.box)
   const character = layer.character === undefined ? undefined : (readCharacter(layer.character) ?? damaged())
+  if (layer.round !== undefined && (!box || !isBetween(layer.round, 0, 1))) damaged()
+  const round = layer.round as number | undefined
   const whole = layer.whole === undefined ? undefined : readWhole(layer.whole, layer.width, layer.height)
-  return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes, ...(character ? { character } : {}), ...(whole ? { whole } : {}) }
+  return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes, ...(character ? { character } : {}), ...(round ? { round } : {}), ...(whole ? { whole } : {}) }
 }
 
 function readNumbering(value: unknown): PageNumbering {
@@ -1153,6 +1157,7 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
       box: layer.box,
       bytes: sizes[0],
       ...(layer.character ? { character: layer.character } : {}),
+      ...(layer.round && layer.box ? { round: layer.round } : {}),
       ...(whole ? { whole: { x: whole.x, y: whole.y, width: whole.canvas.width, height: whole.canvas.height, bytes: sizes[1] } } : {}),
     }
   }
@@ -1263,7 +1268,7 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
   if (info.kind === 'raster') {
     const canvas = await decodePicture(pngs[0], info.width, info.height)
     const whole: WholePhoto | null = info.whole ? { canvas: await decodePicture(pngs[1], info.whole.width, info.whole.height), x: info.whole.x, y: info.whole.y, part: canvas, version: pixelVersion(canvas) } : null
-    return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}), ...(whole ? { whole } : {}) }
+    return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}), ...(info.round ? { round: info.round } : {}), ...(whole ? { whole } : {}) }
   }
   if (info.kind === 'table') {
     const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined } = info

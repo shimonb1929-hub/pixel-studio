@@ -4408,5 +4408,18 @@
  "Pick two or more photos first: hold Shift and click each one.": "Elige primero dos o más fotos: mantén pulsada Mayús y haz clic en cada una.",
  "Put several photos together in a collage": "Juntar varias fotos en un collage",
  "Rows of photos that keep nearly their own shape.": "Filas de fotos que conservan casi su propia forma.",
- "{count} photos. Nothing changes until you press Apply.": "{count} fotos. Nada cambia hasta que pulses Aplicar."
+ "{count} photos. Nothing changes until you press Apply.": "{count} fotos. Nada cambia hasta que pulses Aplicar.",
+ "Click the photo with Arrange, press Round corners in the bar at the top, and choose. Slide to make the corners more or less round.": "Haz clic en la foto con Organizar, pulsa Redondear esquinas en la barra de arriba y elige. Desliza para redondear más o menos las esquinas.",
+ "Cut to a circle around its main thing. Crop it to show another part.": "Recortada en círculo alrededor de lo principal. Recórtala para mostrar otra parte.",
+ "Cuts the picked photos to circles around their main thing. Crop one again to show another part.": "Recorta las fotos elegidas en círculos alrededor de lo principal. Vuelve a recortar una para mostrar otra parte.",
+ "How round": "Cuánto redondeo",
+ "Make the photo a circle": "Convertir la foto en círculo",
+ "Round the corners of a photo a little or a lot, or make it a circle. Change it or take it off any time.": "Redondea poco o mucho las esquinas de una foto, o conviértela en un círculo. Cámbialo o quítalo cuando quieras.",
+ "Round the corners of a photo, or make it a circle": "Redondear las esquinas de una foto o hacerla un círculo",
+ "Round the corners of the photo": "Redondear las esquinas de la foto",
+ "Rounded": "Redondeadas",
+ "Softly rounded corners.": "Esquinas suavemente redondeadas.",
+ "Softly rounds the corners of the picked photos. Choose how round with Round corners in the bar at the top.": "Redondea suavemente las esquinas de las fotos elegidas. Elige cuánto con Redondear esquinas en la barra de arriba.",
+ "Square corners": "Esquinas rectas",
+ "The corners as they were.": "Las esquinas como estaban."
 }
