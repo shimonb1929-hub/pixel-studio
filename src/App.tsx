@@ -165,7 +165,7 @@ import type { LayerOverride } from './editor/render.ts'
 import { invertSelection, refineSelection, selectAll, selectionInfo, type Selection, type SelectionMode, type SelectionShape } from './editor/selection.ts'
 import { colorMaskAt, paintedMaskAt } from './editor/colorSelect.ts'
 import type { StrokeResult } from './editor/stroke.ts'
-import { boxCorners, boxFromRect, describeChange, flipBox, isIdentity, normalizeAngle, rotateBox90, type TransformBox } from './editor/transform.ts'
+import { boxCorners, boxFromRect, describeChange, flipBox, frameAround, isIdentity, normalizeAngle, rotateBox90, type TransformBox } from './editor/transform.ts'
 import { commitTransform, startTransform, transformParts, type TransformSession } from './editor/transformSession.ts'
 import type { EditorDocument, Layer, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
 import { screenToDocument } from './editor/viewport.ts'
@@ -4040,7 +4040,8 @@ export default function App() {
   // The quick bar shows next to what is picked with Arrange, unless something else is going on.
   const quickPicked = doc && tool === 'move' && !doc.selection && !pressing && !textEdit && !transformEdit && !cropEdit && !contextMenu ? (manyIn(doc) ?? (activeLayer(doc) ? [doc.activeLayerId] : [])) : []
   const quickFrame = quickPicked.length && doc ? frameOf(doc.layers.filter((l) => quickPicked.includes(l.id) && l.visible)) : null
-  const quickBounds = quickFrame ? polygonBounds(boxCorners(quickFrame)) : null
+  // Around the frame that is drawn, so the bar never covers the handles of something tiny.
+  const quickBounds = quickFrame ? polygonBounds(boxCorners(frameAround(quickFrame, viewport.zoom))) : null
   const quickAround = quickBounds
     ? { x: quickBounds.x * viewport.zoom + viewport.panX, y: quickBounds.y * viewport.zoom + viewport.panY, width: quickBounds.width * viewport.zoom, height: quickBounds.height * viewport.zoom }
     : null

@@ -12,6 +12,7 @@ async function download(page: Page, format: 'PNG' | 'PDF'): Promise<Buffer> {
   await dialog.getByRole('radio', { name: format }).click()
   if (format === 'PDF') await dialog.getByRole('radio', { name: 'Printing' }).click()
   const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()])
+  await expect(dialog).toBeHidden()
   return readFileSync((await file.path())!)
 }
 
