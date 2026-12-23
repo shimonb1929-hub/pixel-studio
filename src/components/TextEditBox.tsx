@@ -31,6 +31,10 @@ export interface TextEditing {
   // Puts the text in a new place or size while typing goes on (the handles around it). Left out
   // where the box can't be changed while typing, like a table's cell.
   onPlace?: (layer: TextLayer) => void
+  // Letters to pick now (where they were before the step that was undone).
+  select?: { start: number; end: number }
+  onUndo: () => void
+  onRedo: () => void
 }
 
 // The box text is typed into, laid exactly over where the text sits on the design: same font, size,
@@ -82,6 +86,14 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     shown.current = { text: layer.text, spans, gap, cap, marks: marksKey, look }
     if (keep) selectRange(el, keep.start, keep.end)
   })
+
+  // After an undo the cursor goes back to where it was.
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || !editing.select) return
+    el.focus({ preventScroll: true })
+    selectRange(el, editing.select.start, editing.select.end)
+  }, [editing.select])
 
   // Start typing right away, with the cursor where it was asked for.
   useLayoutEffect(() => {
@@ -142,6 +154,9 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     const keepsMarks = !text.includes('\t') && !layer.text.includes('\t') && !(layer.style.hyphenate && layer.wrap)
     shown.current = keepsParagraphs && keepsCap && keepsMarks ? { text, spans: JSON.stringify(readSpans(el, layer.style) ?? []), gap: textLayout(layer).paragraphGap ?? 0, cap: shown.current?.cap ?? '', marks: shown.current?.marks ?? '', look: JSON.stringify(layer.style) } : null
     latest.current.onChange(text, spans)
+    // Told right away (the browser tells a moment later), so an undo knows where the cursor was.
+    const now = selectedRange(el)
+    if (now) latest.current.onSelect(now.start, now.end)
   }
 
   // From the text's own top-left corner to the screen: its box's middle, turn and flips, then the zoom.
@@ -265,6 +280,12 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
           // the browser's own shortcuts.
           const type = (event.nativeEvent as InputEvent).inputType
           if (type?.startsWith('format')) event.preventDefault()
+          // Undo from the browser's own menu; the keys are below.
+          if (type === 'historyUndo' || type === 'historyRedo') {
+            event.preventDefault()
+            if (type === 'historyUndo') editing.onUndo()
+            else editing.onRedo()
+          }
           // A hyphen where a word breaks isn't a letter: deleting deletes the letter next to it.
           if (type?.startsWith('delete') && ref.current) dropHyphens(ref.current)
         }}
@@ -274,9 +295,16 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
         }}
         onDrop={(event) => event.preventDefault()}
         onKeyDown={(event) => {
+          // Keys that change the picked letters (Ctrl+B) need to know which they are right now.
+          const picked = (event.ctrlKey || event.metaKey) && ref.current && selectedRange(ref.current)
+          if (picked) editing.onSelect(picked.start, picked.end)
           if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
             event.preventDefault()
             editing.onDone()
+          } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'KeyZ' || event.code === 'KeyY')) {
+            event.preventDefault()
+            if (event.code === 'KeyZ' && !event.shiftKey) editing.onUndo()
+            else editing.onRedo()
           } else if (listKeyFor(event) && !event.nativeEvent.isComposing && pressedInList(listKeyFor(event)!)) {
             event.preventDefault()
           } else if (event.key === 'Tab' && editing.onTab && !event.nativeEvent.isComposing) {

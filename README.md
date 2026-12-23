@@ -216,7 +216,9 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
 - These four are plain code on the user's own pixels: nothing is downloaded and they work offline.
 - **Mistakes are safe.** Painting never goes onto the page, a shape, text or a locked photo: it
   goes on a drawing above, so the eraser only rubs out your drawing. An opened photo starts
-  locked. Undo goes back up to 100 steps, and a stroke that made a new drawing is one step.
+  locked. Undo goes back up to 100 steps, and a stroke that made a new drawing is one step. While
+  typing, Undo takes back the last words, look, list or move of the text, one at a time, and Redo
+  brings them back; the finished text is one step.
 - **Nothing is ever lost.** Every design is kept in the browser as you work, with all its layers,
   and "Saved" at the top says so. Closing the design, the tab or the whole browser is always
   safe: it waits under "Your designs" on the start screen. Download it as a Project to keep a

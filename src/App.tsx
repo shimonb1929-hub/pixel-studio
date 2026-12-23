@@ -214,6 +214,7 @@ import { changeTexts, continueText, editFlowPart, storyBoxes } from './text/text
 import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textName } from './text/textLayer.ts'
 import { straighten, textAlongShape } from './text/textAlong.ts'
 import { countOn, countsOn, hasList, listKey, listRange, movePoints, paragraphAt, styleParagraphs } from './text/listPoints.ts'
+import { addStep, noSteps, stepBack, stepForward, typingKind, type TypingSteps } from './text/typingSteps.ts'
 import { KEYS as SPAN_KEYS, PARAGRAPH_KEYS, sharedStyle, styleAt, styleRange, wholeParagraphs } from './text/spans.ts'
 import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
@@ -463,6 +464,11 @@ interface TextEditState {
   original: TextLayer | null
   // Typing in a table's cell: the table as it is while typing, which cell, and the table before.
   cell?: { table: TableLayer; row: number; column: number; original: TableLayer }
+  // Letters to pick now, after an undo.
+  select?: { start: number; end: number }
+  // Whether something typed or changed can be taken back, or brought back.
+  canUndo?: boolean
+  canRedo?: boolean
 }
 
 // How the picked words look: a setting they don't share keeps the whole text's.
@@ -505,6 +511,11 @@ type TextDefaults = Omit<TextStyle, 'size'> & { size: number | null }
 function sameText(a: TextLayer, b: TextLayer): boolean {
   const round = (box: TransformBox) => [box.cx, box.cy, box.width, box.height, box.rotation].map((n) => n.toFixed(3)).join()
   return a.text === b.text && a.wrap === b.wrap && JSON.stringify(a.style) === JSON.stringify(b.style) && JSON.stringify(a.spans) === JSON.stringify(b.spans) && round(a.box) === round(b.box)
+}
+
+// The same while typing: a look waiting on an empty line, and where words sit along a shape, count too.
+function sameTyping(a: TextLayer, b: TextLayer): boolean {
+  return a.text === b.text && sameText(a, b) && a.styleId === b.styleId && JSON.stringify([a.emptyEnd, a.along]) === JSON.stringify([b.emptyEnd, b.along])
 }
 
 interface TransformState {
@@ -676,6 +687,7 @@ export default function App() {
   const lookRef = useRef<Look | null>(null)
   // The letters picked while typing: the Text and Color panels change just those words.
   const [textPick, setTextPickState] = useState<{ start: number; end: number } | null>(null)
+  const typingStepsRef = useRef<TypingSteps<TextEditState>>(noSteps())
   const textPickRef = useRef<{ start: number; end: number } | null>(null)
   // The part last nudged with the arrow keys, to keep moving it from where it was picked up.
   const nudgeRef = useRef<{ session: MoveSession; dx: number; dy: number; layer: Layer; selection: Selection; fillGap: boolean } | null>(null)
@@ -1522,7 +1534,7 @@ export default function App() {
         const layer = textEditRef.current?.layer
         return layer ? styleAt(layer.spans, layer.style, at - 1).letterSpacing : 0
       },
-      onChange: (at, letterSpacing) => updateTextEdit((layer) => changeText(layer, { spans: styleRange(layer.spans, layer.style, layer.text.length, at - 1, at, { letterSpacing }) })),
+      onChange: (at, letterSpacing) => updateTextEdit((layer) => changeText(layer, { spans: styleRange(layer.spans, layer.style, layer.text.length, at - 1, at, { letterSpacing }) }), 'pair'),
     }),
     // updateTextEdit only reads refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1543,8 +1555,19 @@ export default function App() {
     setTextPickState(next)
   }
 
-  function setTextEdit(next: TextEditState | null) {
-    if (next?.layer.id !== textEditRef.current?.layer.id) setTextPick(null)
+  // `step`: what kind of change this is, for undoing it while typing (changes of one kind in a row
+  // are one step), or false for one that is no step.
+  function setTextEdit(next: TextEditState | null, step: string | null | false = null) {
+    const before = textEditRef.current
+    if (next?.layer.id !== before?.layer.id) setTextPick(null)
+    // Another text, or another cell, or a table changed as a step of the design starts afresh.
+    const goesOn = next && before && next.layer.id === before.layer.id && next.cell?.row === before.cell?.row && next.cell?.column === before.cell?.column && next.cell?.original === before.cell?.original
+    if (!next || !before || !goesOn) typingStepsRef.current = noSteps()
+    else if (step !== false && !sameTyping(before.layer, next.layer)) {
+      const { kind, split } = step === null ? typingKind(before.layer.text, next.layer.text) : { kind: step, split: null }
+      typingStepsRef.current = addStep(typingStepsRef.current, { state: before, pick: textPickRef.current }, kind, performance.now(), split)
+    }
+    if (next) next = { ...next, canUndo: typingStepsRef.current.past.length > 0, canRedo: typingStepsRef.current.future.length > 0 }
     // While typing, the text already flows around the pictures and shapes on the page.
     const page = current()?.layers
     if (next && page && !next.cell) next = { ...next, layer: wrapTextOn(page, next.layer) }
@@ -1552,9 +1575,21 @@ export default function App() {
     setTextEditState(next)
   }
 
-  function updateTextEdit(change: (layer: TextLayer) => TextLayer) {
+  function updateTextEdit(change: (layer: TextLayer) => TextLayer, step?: string | false) {
     const edit = textEditRef.current
-    if (edit) setTextEdit({ ...edit, layer: change(edit.layer) })
+    if (edit) setTextEdit({ ...edit, layer: change(edit.layer) }, step)
+  }
+
+  // Takes back (or brings back) the last thing done while typing. False when there is nothing.
+  function stepTyping(way: typeof stepBack): boolean {
+    const edit = textEditRef.current
+    const moved = edit && way(typingStepsRef.current, { state: edit, pick: textPickRef.current })
+    if (!moved) return false
+    typingStepsRef.current = moved.steps
+    const { state, pick } = moved.to
+    const end = state.layer.text.length
+    setTextEdit({ ...state, select: pick ?? { start: end, end } }, false)
+    return true
   }
 
   // A font that loads while typing changes the letters' widths, so the box is fitted again.
@@ -1562,10 +1597,10 @@ export default function App() {
     () =>
       onFontsLoaded(() => {
         const cell = textEditRef.current?.cell
-        if (!cell) return updateTextEdit(fitText)
+        if (!cell) return updateTextEdit(fitText, false)
         // Only the fit changed, which is no step to undo.
         const table = fitTable(cell.table)
-        setTextEdit(typeInCell(table, cell.row, cell.column, textEditRef.current!.caret, cell.table === cell.original ? table : cell.original))
+        setTextEdit(typeInCell(table, cell.row, cell.column, textEditRef.current!.caret, cell.table === cell.original ? table : cell.original), false)
       }),
     [],
   )
@@ -1858,13 +1893,13 @@ export default function App() {
             spans = styleRange(spans, style, text.length, lines.start, lines.end, whole)
           }
           return changeText(layer, { spans })
-        })
+        }, mergeKey)
       } else {
         // A list chosen with just a cursor can be for some of the lines.
         if ('list' in patch) setTextPickState(pick)
         const lines = 'list' in patch && pick ? listRange(textEditRef.current.layer, pick.start) : null
-        if (lines) return updateTextEdit((layer) => fitText(styleParagraphs(layer, lines, patch as SpanStyle)))
-        updateTextEdit((layer) => changeText(layer, { style: patch }))
+        if (lines) return updateTextEdit((layer) => fitText(styleParagraphs(layer, lines, patch as SpanStyle)), mergeKey)
+        updateTextEdit((layer) => changeText(layer, { style: patch }), mergeKey)
       }
       return
     }
@@ -2048,7 +2083,7 @@ export default function App() {
   function changeAlong(patch: { at?: number; flip?: boolean }, label: string, mergeKey?: string) {
     const move = (layer: TextLayer): TextLayer => (layer.along ? fitText({ ...layer, along: { ...layer.along, ...patch } }) : layer)
     if (textEditRef.current) {
-      updateTextEdit(move)
+      updateTextEdit(move, mergeKey)
       return
     }
     if (pickedText?.along) editor.change(label, (d) => replaceLayer(d, move(pickedText)), { mergeKey: mergeKey && `${mergeKey}:${pickedText.id}` })
@@ -3747,6 +3782,8 @@ export default function App() {
       if (strokeActiveRef.current) return
       // While drawing with the Pen, undo takes back the last point.
       if (tool === 'pen' && pen.removeLast()) return
+      // While typing, undo takes back what was typed or changed last.
+      if (stepTyping(stepBack)) return
       finishText()
       if (transformChanged) return cancelTransform()
       if (cropChanged) return setCropEdit(null)
@@ -3761,6 +3798,7 @@ export default function App() {
     redo: () => {
       if (pen.drawing) return
       if (strokeActiveRef.current || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
+      if (stepTyping(stepForward)) return
       finishText()
       editor.redo()
     },
@@ -4241,8 +4279,8 @@ export default function App() {
   const actions = buildActions(
     {
       doc,
-      undoLabel: editor.undoLabel,
-      redoLabel: editor.redoLabel,
+      undoLabel: textEdit?.canUndo ? t('Edit text') : editor.undoLabel,
+      redoLabel: textEdit?.canRedo ? t('Edit text') : editor.redoLabel,
       view: { grid: showGrid, rulers: showRulers },
       organize: { keepTogether: keepTogetherBlocker(doc), alongShape: alongPair(doc) ? null : t('Pick one text and one shape together first: click one, then hold Shift and click the other.'), takeApart: pickedGroups(doc).length === 0 ? t('Pick something kept together first.') : null, picked },
     },
@@ -4755,7 +4793,15 @@ export default function App() {
               if (next) updateTextEdit(() => fitText(next))
               return !!next
             },
-        onPlace: textEdit.cell ? undefined : (layer) => updateTextEdit(() => layer),
+        onPlace: textEdit.cell ? undefined : (layer) => updateTextEdit(() => layer, 'place'),
+        select: textEdit.select,
+        onUndo: () => {
+          if (stepTyping(stepBack) || !textEdit.cell) return
+          // With no typing left to take back in a table's cell, the last change to the table is.
+          finishText()
+          editor.undo()
+        },
+        onRedo: () => stepTyping(stepForward),
       }
     : null
   // How the picked words look, for the Text and Color panels (a setting they don't share keeps the
@@ -4920,8 +4966,8 @@ export default function App() {
         saveStatus={autosave.status}
         saveProblem={autosave.problem}
         onRename={commands.renameDesign}
-        undoLabel={transformChanged ? t('Resize changes') : cropChanged ? t('Crop frame') : adjustChanged ? t('Adjustments') : editor.undoLabel}
-        redoLabel={transformChanged || cropChanged || adjustChanged ? null : editor.redoLabel}
+        undoLabel={transformChanged ? t('Resize changes') : cropChanged ? t('Crop frame') : adjustChanged ? t('Adjustments') : textEdit?.canUndo ? t('Edit text') : editor.undoLabel}
+        redoLabel={transformChanged || cropChanged || adjustChanged ? null : textEdit?.canRedo ? t('Edit text') : editor.redoLabel}
         onUndo={commands.undo}
         onRedo={commands.redo}
         onSearch={commands.search}
