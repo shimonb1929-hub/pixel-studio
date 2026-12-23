@@ -253,7 +253,8 @@ export function fillArea(doc: EditorDocument, point: { x: number; y: number }, c
       if (alpha === 0) continue
       const target = region.mask[i] ? core : rim
       target.data.set([r, g, b, alpha], (row * width + col) * 4)
-      any = true
+      // The rim only slips underneath the edges, so on its own it changes nothing you can see.
+      if (target === core) any = true
     }
   }
   if (!any) return null

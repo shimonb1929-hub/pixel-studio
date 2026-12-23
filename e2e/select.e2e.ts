@@ -422,3 +422,22 @@ test('a copy of everything selected can be painted on like any drawing', async (
   await expect.poll(async () => (await designPixel(page, size, 300, 200)).slice(0, 3)).toEqual(WHITE)
   expectColor(await designPixel(page, size, 150, 75), RED)
 })
+
+test('Fill outside the selected area changes nothing', async ({ page }) => {
+  const size = await newDesign(page)
+  await selectRect(page, size, 100, 100, 200, 200)
+  await page.getByRole('button', { name: 'Select everything else' }).click()
+  await page.keyboard.press('g')
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await clickAt(page, size, 300, 250)
+  expectColor(await designPixel(page, size, 300, 250), RED)
+  const names = page.getByRole('button', { name: /^Layer: / })
+  await expect(names).toHaveCount(1)
+  await page.getByRole('button', { name: 'Page', exact: true }).click()
+  // The white square left in the middle isn't selected.
+  await page.keyboard.press('g')
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await clickAt(page, size, 150, 150)
+  expectColor(await designPixel(page, size, 150, 150), WHITE)
+  await expect(names).toHaveCount(1)
+})
