@@ -41,7 +41,7 @@ import { ToolOptions, type ArrangeBarControls, type CropShape, type TextWrapCont
 import { canWrapText, defaultTextWrap, wrapTextOn } from './text/wrapAround.ts'
 import { Clapperboard, Eclipse, File, Palette, Shapes, SlidersHorizontal, Table2, Type, type LucideIcon } from 'lucide-react'
 import { OPEN_YOUR_PANELS, PanelButtons, SidePanels, type OpenPanel } from './components/SidePanels.tsx'
-import { PHONE_SCREEN, useMediaQuery, WIDE_SCREEN } from './hooks/useMediaQuery.ts'
+import { PHONE_SCREEN, SHORT_SCREEN, useMediaQuery, WIDE_SCREEN } from './hooks/useMediaQuery.ts'
 import { TopBar } from './components/TopBar.tsx'
 import { WelcomeScreen } from './components/WelcomeScreen.tsx'
 import { TourPlayer } from './tour/TourPlayer.tsx'
@@ -505,6 +505,9 @@ export default function App() {
   // Wide screens keep the panels beside the design; narrower ones open one over it when asked.
   const wide = useMediaQuery(WIDE_SCREEN)
   const phone = useMediaQuery(PHONE_SCREEN)
+  const short = useMediaQuery(SHORT_SCREEN)
+  // Where the buttons that open the panels are, seen from the tool's hint.
+  const panelButtons = wide ? undefined : short ? 'beside' : 'above'
   const [openPanel, setOpenPanel] = useState<OpenPanel | null>(null)
   // The video studio: the same design, with its pages as scenes, a timeline and moves.
   const [videoMode, setVideoMode] = useRememberedChoice('pixel-studio-video-studio')
@@ -631,6 +634,10 @@ export default function App() {
   // Make copies: copies of what is picked in a row, a grid or around a circle, shown before they're kept.
   const repeat = useRepeat(editor, problem)
   const steps = useSteps(editor, problem)
+  // A card at the top of the view takes the place of the hint, and of the buttons that open the panels.
+  // Where there is hardly any height, the cards at the bottom reach the top too.
+  const topCard = !!(straightenPhoto.panel || cleanScan.panel || corners.panel)
+  const cardOpen = topCard || (short && !!(repeat.panel || steps.panel))
   // Commands read the design through this, so they see changes made earlier in the same click.
   const current = () => editor.getDoc()
 
@@ -4498,11 +4505,11 @@ export default function App() {
                 smart.preview ? (
                   <SmartPreviewBar preview={smart.preview} onApply={smart.apply} onCancel={smart.cancel} />
                 ) : (
-                  !straightenPhoto.panel && !cleanScan.panel && !corners.panel && (
+                  !topCard && (
                     <ToolHint
                       tool={hintTool}
                       extra={hintExtra}
-                      lower={!wide}
+                      panelButtons={panelButtons}
                       below={
                         // While the edge is being tried out, its own Apply and Cancel are the way out.
                         doc.selection && !edgeShown ? (
@@ -4524,7 +4531,7 @@ export default function App() {
                   )
                 )
               )}
-              {!wide && !openPanel && <PanelButtons settingsName={settingsName} settingsIcon={settingsIcon} onOpen={setOpenPanel} />}
+              {!wide && !openPanel && !cardOpen && <PanelButtons settingsName={settingsName} settingsIcon={settingsIcon} onOpen={setOpenPanel} />}
               <ZoomControls
                 zoom={viewport.zoom}
                 onZoomIn={commands.zoomIn}

@@ -422,7 +422,10 @@ function PanelSheet({ panels, layers, settingsName, settingsIcon: SettingsIcon, 
     <aside
       aria-label={t('Panels')}
       className={`fixed z-30 flex flex-col gap-2 border border-line bg-shell p-2 shadow-float ${
-        phone ? 'inset-x-0 bottom-0 h-[min(68vh,560px)] rounded-t-3xl pt-1' : 'bottom-3 end-3 top-[130px] w-[320px] rounded-[20px]'
+        phone
+          ? 'inset-x-0 bottom-0 h-[min(68vh,560px)] rounded-t-3xl pt-1'
+          : // A phone on its side is so short that the panel takes all of its height.
+            'bottom-3 end-3 top-[130px] w-[320px] rounded-[20px] [@media(max-height:560px)]:bottom-2 [@media(max-height:560px)]:top-2'
       }`}
     >
       {phone && <span aria-hidden className="mx-auto mt-1 h-1 w-10 shrink-0 rounded-full bg-line" />}

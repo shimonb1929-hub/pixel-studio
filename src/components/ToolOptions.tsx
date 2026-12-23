@@ -1,7 +1,7 @@
 import { brushShapes, removeBrushShape, shapePreset, subscribeBrushShapes } from '../editor/brushShapes.ts'
 import type { PushMode, PushSettings } from '../editor/push.ts'
 import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BRUSH_PRESETS,
@@ -215,14 +215,14 @@ function BrushPicker({ presetId, color, onChoose, onMakeBrush }: { presetId: str
               event.stopPropagation()
               items[(index + step + items.length) % items.length]?.focus()
             }}
-            className="fixed z-40 rounded-2xl border border-line bg-surface p-3 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-3 shadow-float"
+            style={menuPlace(position)}
           >
             <div role="radiogroup" aria-label={t("Ready-made brushes")}>
               {groups.map((group) => (
                 <div key={group.title}>
                   <p className="px-1 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{group.title}</p>
-                  <div className="grid grid-cols-5 gap-1.5 pb-1.5">
+                  <div className="grid w-fit grid-cols-3 gap-1.5 pb-1.5 min-[600px]:grid-cols-5">
                     {group.presets.map((p) => (
                       <div key={p.id} className="relative">
                         <PresetTile
@@ -861,8 +861,8 @@ function SizeMenu({ target, ppi, showAngle }: { target: NonNullable<ArrangeBarCo
             ref={menuRef}
             role="dialog"
             aria-label={t('Size and place')}
-            className="fixed z-40 w-64 space-y-3 rounded-xl border border-line bg-surface p-3 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 w-64 overflow-y-auto space-y-3 rounded-xl border border-line bg-surface p-3 shadow-float"
+            style={menuPlace(position)}
           >
             <div>
               <p className={heading}>{t('Size')}</p>
@@ -1006,6 +1006,12 @@ function useFloatingMenu(...focusFirst: string[]) {
   return { open, setOpen, position, setPosition, buttonRef, menuRef }
 }
 
+// Where the menu goes. What doesn't fit above the bottom of a small screen is reached by scrolling.
+function menuPlace(position: { left: number; top: number } | null): CSSProperties {
+  if (!position) return { left: 0, top: 0, visibility: 'hidden' }
+  return { ...position, maxHeight: `calc(100vh - ${position.top + 8}px)` }
+}
+
 const COMBINES: { mode: CombineMode; label: string; description: string; icon: LucideIcon }[] = live([
   { mode: 'join', label: msg('Join'), description: msg('Make them one shape, as if they were melted together.'), icon: SquaresUnite },
   { mode: 'cut', label: msg('Cut out'), description: msg('The shapes on top cut their shape out of the bottom one, like a cookie cutter.'), icon: SquaresSubtract },
@@ -1063,8 +1069,8 @@ function PhotoToolsMenu({ name, items }: { name: string; items: (PhotoTool | fal
               event.stopPropagation()
               choices[(index + step + choices.length) % choices.length]?.focus()
             }}
-            className="fixed z-40 w-80 rounded-xl border border-line bg-surface p-1.5 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 w-80 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-float"
+            style={menuPlace(position)}
           >
             {tools.map(({ icon: Icon, label, description, run }) => (
               // Two lines of the description fit in the menu; the tip shows all of it.
@@ -1133,8 +1139,8 @@ function CombineMenu({ blocked, onCombine }: { blocked: string | null; onCombine
               event.stopPropagation()
               items[(index + step + items.length) % items.length]?.focus()
             }}
-            className="fixed z-40 w-72 rounded-xl border border-line bg-surface p-2 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 w-72 overflow-y-auto rounded-xl border border-line bg-surface p-2 shadow-float"
+            style={menuPlace(position)}
           >
             {blocked && <p role="note" className="px-1 pb-2 text-[12px] leading-snug text-ink-2">{blocked}</p>}
             <div className="grid grid-cols-4 gap-1">
@@ -1217,8 +1223,8 @@ function TextWrapMenu({ controls }: { controls: TextWrapControls }) {
               event.stopPropagation()
               items[(index + step + items.length) % items.length]?.focus()
             }}
-            className="fixed z-40 w-80 rounded-xl border border-line bg-surface p-2 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 w-80 overflow-y-auto rounded-xl border border-line bg-surface p-2 shadow-float"
+            style={menuPlace(position)}
           >
             <p className="px-1 pb-2 text-[12px] leading-snug text-ink-2">{t('How text in a box flows around it:')}</p>
             <div className="grid grid-cols-4 gap-1">
@@ -1306,8 +1312,8 @@ function LineUpMenu({ several, onLineUp, onSpread }: { several: boolean; onLineU
               event.stopPropagation()
               items[(index + step + items.length) % items.length]?.focus()
             }}
-            className="fixed z-40 w-60 rounded-xl border border-line bg-surface p-2 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 w-60 overflow-y-auto rounded-xl border border-line bg-surface p-2 shadow-float"
+            style={menuPlace(position)}
           >
             <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{several ? t('Line up their') : t('Move to the page’s')}</p>
             <div className="grid grid-cols-3 gap-1">
