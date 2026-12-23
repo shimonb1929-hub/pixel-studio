@@ -283,6 +283,8 @@ export interface TextLayer extends LayerBase {
   flow?: TextFlow
   // A page number: its text is always the number of the page it's on.
   pageNumber?: boolean
+  // How a page number counts. Missing: 1 on the first page, 2 on the next.
+  numbering?: PageNumbering
   // The design's contents list: making it again brings its headings and page numbers up to date.
   contents?: boolean
   // A photo showing through the letters instead of a color (words with their own color keep it).
@@ -293,6 +295,19 @@ export interface TextLayer extends LayerBase {
   avoid?: AvoidArea[]
   // Set when the words run along the edge of a shape instead of in straight lines.
   along?: TextPath
+}
+
+export interface PageNumbering {
+  // Letters (א ב ג) or small Roman numbers (i ii iii) instead of 1 2 3.
+  count?: 'letters' | 'roman'
+  // The first number shown. Missing: the page's own place.
+  start?: number
+  // The first page, often a cover, shows no number.
+  skipFirst?: boolean
+  // Shows how many pages there are too, like 3 / 12.
+  total?: boolean
+  // Words before the number, like "Page".
+  before?: string
 }
 
 export interface TextFlow {

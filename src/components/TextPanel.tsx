@@ -630,6 +630,8 @@ export interface TextPanelProps {
   onAlongShape?: () => void
   // While typing: the room between the two letters on each side of the cursor, when it's between two.
   pair?: PairControl | null
+  // How page numbers count, while one is picked.
+  pageNumbers?: ReactNode
 }
 
 export interface PairControl {
@@ -751,6 +753,7 @@ export function TextPanel(props: TextPanelProps) {
         </Tooltip>
       </div>
 
+      {props.pageNumbers}
       <div className="flex flex-col gap-3">
         {props.scope && (
           <p role="note" aria-live="polite" className={`rounded-lg px-2.5 py-2 text-[12px] leading-snug ${props.scope === 'words' ? 'bg-accent-soft text-accent' : 'bg-subtle text-ink-2'}`}>

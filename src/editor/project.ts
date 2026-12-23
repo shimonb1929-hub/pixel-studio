@@ -20,7 +20,7 @@ import { tidyGroups } from './layers.ts'
 import { allPages, pageIndex } from './pages.ts'
 import { hasLayout } from './pageLayout.ts'
 import { hasGuides, MAX_GUIDES } from './guides.ts'
-import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
+import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, PageNumbering, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
 import type { Gradient, GradientStop } from './gradient.ts'
 import { PATTERN_KINDS, type Pattern, type PatternKind } from './pattern.ts'
 import { paintPage } from './gradient.ts'
@@ -57,7 +57,7 @@ import { MAX_DESIGN_COLORS, MAX_TEXT_STYLES } from './designStyles.ts'
 // video: how each thing moves (motion) and how long each page lasts as a scene (scene).
 // Version 23 added cropped photos that keep their whole picture (whole), which comes right after the
 // photo's own pixels, and arrow heads at the start of a line, in other looks and sizes (arrowStart,
-// arrowLook, arrowSize). Older files still open.
+// arrowLook, arrowSize), and page numbers that count in other ways (numbering). Older files still open.
 
 export const PROJECT_VERSION = 23
 
@@ -137,6 +137,7 @@ export interface ProjectTextLayer extends ProjectLayerBase {
   wrap: boolean
   flow?: TextFlow
   pageNumber?: boolean
+  numbering?: PageNumbering
   contents?: boolean
   photo?: ProjectPhoto
   styleId?: string
@@ -758,6 +759,7 @@ function readLayer(layer: unknown): ProjectLayer {
     if (layer.pageNumber !== undefined) {
       if (layer.pageNumber !== true) damaged()
       text.pageNumber = true
+      if (layer.numbering !== undefined) text.numbering = readNumbering(layer.numbering)
     }
     if (layer.photo !== undefined) text.photo = readPhoto(layer.photo)
     if (layer.styleId !== undefined) {
@@ -780,6 +782,26 @@ function readLayer(layer: unknown): ProjectLayer {
   const character = layer.character === undefined ? undefined : (readCharacter(layer.character) ?? damaged())
   const whole = layer.whole === undefined ? undefined : readWhole(layer.whole, layer.width, layer.height)
   return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes, ...(character ? { character } : {}), ...(whole ? { whole } : {}) }
+}
+
+function readNumbering(value: unknown): PageNumbering {
+  if (!isRecord(value)) damaged()
+  const numbering: PageNumbering = {}
+  if (value.count !== undefined) {
+    if (value.count !== 'letters' && value.count !== 'roman') damaged()
+    numbering.count = value.count
+  }
+  if (value.start !== undefined) {
+    if (!isWhole(value.start, 0, 9999)) damaged()
+    numbering.start = value.start
+  }
+  if (value.skipFirst === true) numbering.skipFirst = true
+  if (value.total === true) numbering.total = true
+  if (value.before !== undefined) {
+    if (typeof value.before !== 'string' || value.before.length > 100) damaged()
+    numbering.before = value.before
+  }
+  return numbering
 }
 
 function readWhole(value: unknown, width: number, height: number): ProjectPixelLayer['whole'] {
@@ -978,7 +1000,7 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
       ...(layer.spans ? { spans: layer.spans } : {}),
       wrap: layer.wrap,
       ...(layer.flow ? { flow: layer.flow } : {}),
-      ...(layer.pageNumber ? { pageNumber: true } : {}),
+      ...(layer.pageNumber ? { pageNumber: true, ...(layer.numbering ? { numbering: layer.numbering } : {}) } : {}),
       ...(layer.contents ? { contents: true } : {}),
       ...(layer.along ? { along: layer.along } : {}),
       ...(layer.styleId ? { styleId: layer.styleId } : {}),
@@ -1097,7 +1119,7 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
       ...(info.spans ? { spans: info.spans } : {}),
       wrap: info.wrap,
       ...(info.flow ? { flow: info.flow } : {}),
-      ...(info.pageNumber ? { pageNumber: true } : {}),
+      ...(info.pageNumber ? { pageNumber: true, ...(info.numbering ? { numbering: info.numbering } : {}) } : {}),
       ...(info.contents ? { contents: true } : {}),
       ...(info.along ? { along: info.along } : {}),
       ...(info.styleId ? { styleId: info.styleId } : {}),

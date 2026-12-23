@@ -100,7 +100,11 @@ import {
   MAX_DOCUMENT_SIDE,
 } from './editor/document.ts'
 import { cropDocument, documentBytes, flipDocument, resizeDocument, rotateDocument } from './editor/documentOps.ts'
-import { addPage, allPages, changeEveryPage, facingPage, goToPage, insertPages, movePage, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
+import { numberingOf } from './editor/pageNumbers.ts'
+import { matchSize, type MatchSide } from './editor/matchSize.ts'
+import { canPickLike, likeIt, type LikeBy } from './editor/similar.ts'
+import { PageNumberOptions } from './components/PageNumberOptions.tsx'
+import { addPage, allPages, changeEveryPage, facingPage, goToPage, insertPages, movePage, movePageTo, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
 import { intersectRect, polygonBounds, type Rect } from './editor/geometry.ts'
 import { EXPORT_FORMATS, nextNumberedName, uniqueName, type ExportFormat } from './editor/fileNames.ts'
 import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
@@ -158,7 +162,7 @@ import { colorMaskAt, paintedMaskAt } from './editor/colorSelect.ts'
 import type { StrokeResult } from './editor/stroke.ts'
 import { boxCorners, boxFromRect, describeChange, flipBox, isIdentity, normalizeAngle, rotateBox90, type TransformBox } from './editor/transform.ts'
 import { commitTransform, startTransform, transformParts, type TransformSession } from './editor/transformSession.ts'
-import type { EditorDocument, Layer, LayerHide, PageLayout, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
+import type { EditorDocument, Layer, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
 import { screenToDocument } from './editor/viewport.ts'
 import { centeredViewport, fitViewport, nextZoomLevel, panBy, zoomAtPoint } from './editor/viewport.ts'
 import { useAutosave } from './hooks/useAutosave.ts'
@@ -1381,6 +1385,42 @@ export default function App() {
       if (!d || !ids || thingCount(d, ids) < 3) return problem(t('Pick three or more things first, to space them evenly.'))
       editor.change(axis === 'x' ? t('Space evenly across') : t('Space evenly down'), (doc) => spreadOut(doc, ids, axis))
       if (current() === d) inform(t('They are already evenly spaced.'))
+    },
+    matchSize: (side: MatchSide) => {
+      settle()
+      const d = current()
+      const ids = manyIn(d)
+      if (!d || !ids || thingCount(d, ids) < 2) return problem(KEEP_TOGETHER_HINT)
+      const bytes = d.layers.reduce((sum, l) => (ids.includes(l.id) ? sum + layerBytes(l) : sum), 0)
+      editor.change(side === 'width' ? t('Same width') : side === 'height' ? t('Same height') : t('Same size'), (doc) => matchSize(doc, ids, side), { bytes })
+      if (current() === d) inform(t('They are already the same.'))
+    },
+    // Picks everything on the page of the same kind, color or font as what's picked.
+    pickLike: (by: LikeBy) => {
+      settle()
+      const d = current()
+      const layer = d && activeLayer(d)
+      if (!d || !layer || !canPickLike(layer, by)) return problem(t('Pick something on your design first.'))
+      if (tool !== 'move') setTool('move')
+      const ids = likeIt(d, layer, by)
+      if (ids.length < 2) return inform(t('Nothing else on this page is like it.'))
+      pickMany(ids)
+      inform(t('{count} things are picked. Move, color or delete them together.', { count: ids.length }))
+    },
+    // Locks what's picked so it can't be moved or changed by accident, or lets it go again.
+    lock: () => {
+      settle()
+      const d = current()
+      const ids = targets()
+      const things = d?.layers.filter((l) => ids.includes(l.id)) ?? []
+      if (things.length === 0) return problem(t('Pick something on your design first.'))
+      const locked = !things.every((l) => l.locked)
+      editor.change(locked ? t('Lock layer') : t('Unlock layer'), (doc) => ({ ...doc, layers: doc.layers.map((l) => (ids.includes(l.id) ? { ...l, locked } : l)) }))
+      if (locked) inform(t('Locked, so it stays put. Right-click it and choose Unlock layer to move it again.'))
+    },
+    unlockAll: () => {
+      settle()
+      editor.change(t('Unlock everything'), (doc) => ({ ...doc, layers: doc.layers.map((l) => (l.locked ? { ...l, locked: false } : l)) }))
     },
   }
 
@@ -3745,7 +3785,15 @@ export default function App() {
     pageNumbers: () => {
       settle()
       const d = current()
-      if (!d || hasPageNumbers(d)) return
+      if (!d) return
+      const there = d.layers.find((l) => l.kind === 'text' && l.pageNumber)
+      if (there) {
+        // Already there: it's picked, with how it counts beside the design.
+        setTool('move')
+        pickOne(there.id)
+        if (!wide) setOpenPanel('settings')
+        return
+      }
       const style: TextStyle = { ...newTextStyle(d), size: textSizeFor(d.width, d.height, 0.03), align: 'center' }
       const margin = d.layout?.margin ?? 0
       const y = margin > style.size * 2 ? d.height - margin / 2 : d.height - style.size * 1.5
@@ -3754,6 +3802,10 @@ export default function App() {
       editor.change(t('Add page numbers'), (doc) => ({ ...insertLayerAboveActive(doc, layer), selection: null }))
       setTool('move')
       inform(t('Page numbers are on every page. Move one or change its look, and all of them follow.'))
+    },
+    movePageTo: (from, to) => {
+      settle()
+      editor.change(t('Move page'), (d) => movePageTo(d, from, to))
     },
     deletePage: () => {
       settle()
@@ -3768,7 +3820,7 @@ export default function App() {
         problem(t('No headings found yet. Make the titles of your pages bigger than the other words, then try again.'))
         return
       }
-      const text = contentsText(headings)
+      const text = contentsText(headings, numberingOf(d))
       if (findContents(d)) {
         editor.change(t('Update the contents list'), (doc) => updateContents(doc, (l) => fitText({ ...l, text, spans: undefined })))
         inform(t('The contents list is up to date.'))
@@ -3810,6 +3862,10 @@ export default function App() {
     tidyUp: organize.tidyUp,
     lineUp: organize.lineUp,
     spreadOut: organize.spreadOut,
+    matchSize: organize.matchSize,
+    pickLike: organize.pickLike,
+    lock: organize.lock,
+    unlockAll: organize.unlockAll,
     // Beside the design on a wide screen; a narrow screen has no column, so its panels open instead.
     choosePanels: () => (wide ? window.dispatchEvent(new Event(OPEN_YOUR_PANELS)) : setOpenPanel('settings')),
     zoomIn: () => doc && zoomBy(1),
@@ -3932,10 +3988,12 @@ export default function App() {
     ? [
         actionsById(['cut', 'copy', 'paste', 'layer-duplicate', 'layer-delete']),
         actionsById(['layer-front', 'layer-up', 'layer-down', 'layer-back']),
-        [...fitting(['keep-together', 'take-apart']), ...actionsById(['layer-join'])],
+        [...fitting(['keep-together', 'take-apart']), ...actionsById(['layer-join', 'lock'])],
+        // A photo has no color to go by, so there it's everything of its kind.
+        fitting(canPickLike(activeNow, 'color') ? ['pick-same-color', 'pick-same-font'] : ['pick-same-kind']),
         [...actionsById(['effects', 'add-link']), ...fitting(['crop-photo', 'swap-photo', 'fill-page', 'remove-background', 'select-shape'])],
       ]
-    : [actionsById(['paste', 'select-all']), actionsById(['color-page', 'add-photo', 'add-table']), actionsById(['fit'])]
+    : [[...actionsById(['paste', 'select-all']), ...fitting(['unlock-all'])], actionsById(['color-page', 'add-photo', 'add-table']), actionsById(['fit'])]
 
   // Right-click on the design: picks what's under the pointer (with Arrange), or opens the page's menu.
   function openDesignMenu(event: ReactMouseEvent<HTMLElement>) {
@@ -3946,7 +4004,8 @@ export default function App() {
     event.preventDefault()
     const rect = main.getBoundingClientRect()
     const point = { x: (event.clientX - rect.left - main.clientLeft - viewport.panX) / viewport.zoom, y: (event.clientY - rect.top - main.clientTop - viewport.panY) / viewport.zoom }
-    const hit = layerAt(d, point, 3 / viewport.zoom)
+    // Something locked is picked too when nothing else is there, as with a click, so it can be unlocked.
+    const hit = layerAt(d, point, 3 / viewport.zoom) ?? [...d.layers].reverse().find((l) => l.visible && l.locked && hitsLayer(l, point)) ?? null
     if (hit) {
       if (tool !== 'move') setTool('move')
       if (!targets().includes(hit.id)) {
@@ -4234,6 +4293,7 @@ export default function App() {
       tidyUp: organize.tidyUp,
       lineUp: organize.lineUp,
       spreadOut: organize.spreadOut,
+      matchSize: organize.matchSize,
       kept: false,
       locked: false,
       blocked: null,
@@ -4844,13 +4904,14 @@ export default function App() {
                 onOtherSizes={commands.otherSizes}
                 onCopy={commands.copyPage}
                 onMove={commands.movePage}
+                onMoveTo={commands.movePageTo}
                 onDelete={commands.deletePage}
                 everyPage={{
                   label: activeLayer(doc)?.everyPage ? t('Only on this page') : t('Show on every page'),
                   disabled: !activeLayer(doc) || !canBeOnEveryPage(activeLayer(doc)!),
                   run: commands.everyPage,
                 }}
-                pageNumbers={{ disabled: hasPageNumbers(doc), run: commands.pageNumbers }}
+                pageNumbers={{ label: hasPageNumbers(doc) ? t('Page number options') : t('Add page numbers'), run: commands.pageNumbers }}
                 contentsList={{ label: findContents(doc) ? t('Update the contents list') : t('Add a contents list'), run: commands.contentsList }}
                 spreads={{ on: !!doc.spreads, run: commands.spreads }}
               />}
@@ -4941,6 +5002,18 @@ export default function App() {
                     onGradientStop={setGradientStop}
                     flow={textTarget?.flow && doc ? { box: textTarget.flow.index + 1, boxes: storyBoxes(doc, textTarget).length } : null}
                     onIntoShapes={pickedText && pickedTexts <= 1 && canBeShapes(pickedText) && !tableTarget ? () => void wordsIntoShapes() : undefined}
+                    pageNumbers={
+                      pickedText?.pageNumber && pickedTexts <= 1 ? (
+                        <PageNumberOptions
+                          numbering={pickedText.numbering ?? {}}
+                          onChange={(patch, mergeKey) => {
+                            const next = { ...pickedText.numbering, ...patch }
+                            for (const key of Object.keys(next) as (keyof PageNumbering)[]) if (next[key] === undefined) delete next[key]
+                            editor.change(t('Page numbers'), (d) => ({ ...d, layers: d.layers.map((l) => (l.id === pickedText.id && l.kind === 'text' ? { ...l, numbering: next } : l)) }), { mergeKey: mergeKey && `numbering-${mergeKey}` })
+                          }}
+                        />
+                      ) : undefined
+                    }
                     onLetterCase={pickedText && !tableTarget && !pickedText.pageNumber && hasCase(pickedText.flow?.full ?? pickedText.text) ? changeLetterCase : undefined}
                     onContinue={!tableTarget && pickedText && !pickedText.everyPage && !textEdit && pickedTexts <= 1 && !pickedText.along && !pickedText.style.bend ? continueInAnotherBox : undefined}
                     along={textTarget?.along ? { at: textTarget.along.at, flip: textTarget.along.flip } : null}
