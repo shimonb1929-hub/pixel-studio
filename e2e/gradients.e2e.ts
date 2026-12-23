@@ -215,3 +215,31 @@ test('Fill on a gradient page gives it one color', async ({ page }) => {
   await page.keyboard.press('Control+z')
   await expect.poll(async () => distance(await designPixel(page, size, 200, 10), await designPixel(page, size, 200, 290))).toBeGreaterThan(40)
 })
+
+test('Fill on letters with a gradient gives them one color', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 40, 150)
+  await page.keyboard.insertText('HHHHHHHH')
+  await page.keyboard.press('Escape')
+  const textPanel = page.getByRole('region', { name: 'Text' })
+  await textPanel.getByLabel('Text size in pixels').fill('80')
+  await textPanel.getByLabel('Text size in pixels').press('Enter')
+  await page.keyboard.press('v')
+  await textPanel.getByRole('radio', { name: 'Gradient' }).click()
+  const end = page.getByRole('slider', { name: 'Gradient end' })
+  await end.focus()
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowLeft')
+  await expect(end).toHaveAttribute('aria-valuenow', '0')
+  const start = (await page.getByRole('slider', { name: 'Gradient start' }).boundingBox())!
+  const stop = (await end.boundingBox())!
+
+  await page.keyboard.press('g')
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await page.mouse.click((start.x + stop.x) / 2 + start.width / 2, (start.y + stop.y) / 2 + start.height / 2)
+  const green = [34, 197, 94]
+  await expect.poll(async () => {
+    const colors = await letterRow(page, size)
+    return colors.length > 10 ? Math.max(...ends(colors).map((c) => distance(c, green))) : 999
+  }).toBeLessThan(12)
+})

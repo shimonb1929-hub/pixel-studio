@@ -2554,7 +2554,8 @@ export default function App() {
     const shape = layerAt(d, point)
     if (shape?.kind === 'text') {
       editor.select(shape.id)
-      editor.change(t('Color text'), (doc) => replaceLayer(doc, { ...shape, style: { ...shape.style, color } }))
+      // One color for all its letters, in place of a gradient, a photo or words with their own color.
+      editor.change(t('Color text'), (doc) => replaceLayer(doc, withPhoto(changeText(shape, { style: { color, gradient: null } }), null)))
       rememberColor(color)
       return
     }
