@@ -3074,7 +3074,7 @@ export default function App() {
     const strength = getContext2d(marked).getImageData(0, 0, width, height).data.filter((_, i) => i % 4 === 3)
     const image = getContext2d(target.canvas).getImageData(x, y, width, height)
     if (!fixRedEye(image.data, width, height, strength)) return inform(t('No red eye was found there. Click right on the red part.'))
-    editor.paint(t('Red eyes'), layerId, { x: x + target.x, y: y + target.y, width, height }, (ctx) => ctx.putImageData(image, x, y))
+    editor.paint(t('Fix red eyes'), layerId, { x: x + target.x, y: y + target.y, width, height }, (ctx) => ctx.putImageData(image, x, y))
   }
 
   // A brush stroke where nothing can be painted on (the page, a shape, text, a locked picture) goes

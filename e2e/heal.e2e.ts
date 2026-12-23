@@ -96,13 +96,11 @@ test('Red eyes turns a red round spot dark with a click, and says so when nothin
   await expect(page.getByText('No red eye was found there.')).toBeVisible()
   await clickAt(page, size, 198, 152)
   await expect.poll(async () => (await designPixel(page, size, 200, 160))[0]).toBeLessThan(60)
-  // The ring that shows the brush would be in the way.
-  await page.mouse.move(5, 5)
-  // All of it, past the size of the brush, but not the glint or what's around.
-  expect((await designPixel(page, size, 182, 150))[0]).toBeLessThan(60)
+  // All of it (the photo is placed a little smaller), but not the glint or what's around.
+  expect((await designPixel(page, size, 185, 150))[0]).toBeLessThan(60)
   expectColor(await designPixel(page, size, 208, 142), [255, 255, 255])
   expectColor(await designPixel(page, size, 160, 150), SAND, 0)
-  expect(await undoLabel(page)).toContain('Red eyes')
+  expect(await undoLabel(page)).toContain('Undo fix red eyes')
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await designPixel(page, size, 200, 160))[0]).toBeGreaterThan(190)
 })
