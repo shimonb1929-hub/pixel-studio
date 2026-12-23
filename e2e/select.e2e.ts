@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, INK, newDesign, WHITE, type Size, pickBrush } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, INK, newDesign, WHITE, type Size, pickBrush, screenPoint } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -367,4 +367,26 @@ test('with Arrange, a click away from the selected part lets go of the selection
   await expect(page.getByRole('group', { name: 'Part selected' })).toHaveCount(0)
   // Nothing moved.
   expectColor(await designPixel(page, size, 200, 150), INK)
+})
+
+test('undo keys wait until a drag is let go', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await selectRect(page, size, 100, 100, 200, 200)
+  await page.keyboard.press('Alt+Backspace')
+  await page.keyboard.press('Control+d')
+  await page.keyboard.press('v')
+  const from = await screenPoint(page, size, 150, 150)
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 40, from.y, { steps: 4 })
+  // Undoing now would take away the very thing being dragged.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z')
+  await page.mouse.move(from.x + 100, from.y, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(async () => (await designPixel(page, size, 290, 150)).slice(0, 3)).toEqual(RED)
+  expect(await undoLabel(page)).toContain('Undo move')
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await designPixel(page, size, 110, 150)).slice(0, 3)).toEqual(RED)
+  expectColor(await designPixel(page, size, 290, 150), WHITE)
 })

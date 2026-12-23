@@ -614,7 +614,8 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   // What the next picked file is for: opening a design, adding a photo, or filling a shape (its id).
   const fileModeRef = useRef<'open' | 'place' | { into: string }>('open')
-  const strokeActiveRef = useRef(false)
+  // Whether something is being painted, dragged or drawn on the design right now (the canvas says).
+  const busyRef = useRef(() => false)
   const pendingDiscardRef = useRef<(() => void) | null>(null)
   // After picking a color, go back to the drawing tool you came from.
   const lastDrawToolRef = useRef<'brush' | 'eraser'>('brush')
@@ -3185,10 +3186,10 @@ export default function App() {
         editor.close()
         autosave.stop()
       }),
-    // Undo waits until a stroke is finished, so it never pulls pixels out from under the brush.
+    // Undo waits until a stroke or a drag is finished, so it never takes away what is under the pointer.
     // While resizing or cropping, it first takes back the unapplied change.
     undo: () => {
-      if (strokeActiveRef.current) return
+      if (busyRef.current()) return
       // While drawing with the Pen, undo takes back the last point.
       if (tool === 'pen' && pen.removeLast()) return
       finishText()
@@ -3204,7 +3205,7 @@ export default function App() {
     },
     redo: () => {
       if (pen.drawing) return
-      if (strokeActiveRef.current || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
+      if (busyRef.current() || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
       finishText()
       editor.redo()
     },
@@ -3733,8 +3734,11 @@ export default function App() {
         setSpaceHeld(true)
         return
       }
-      // Enter and Esc finish or undo an unapplied resize or crop.
+      // Enter and Esc finish or undo an unapplied resize or crop. Enter keeps the frame on screen, even
+      // while it is still held.
       if (plain && event.key === 'Enter' && c.applyPending()) return event.preventDefault()
+      // Until a stroke or a drag on the design is let go, no other key changes the design under it.
+      if (busyRef.current()) return event.preventDefault()
       if (event.key === 'Escape' && c.cancelPending()) return event.preventDefault()
 
       // Keys that change objects never act on the text being typed, even when the typing box lost
@@ -4421,7 +4425,7 @@ export default function App() {
                 onStrokeCancelled={() => editor.cancelDrawing()}
                 onCut={cutShapes}
                 onEraseShape={eraseShapePart}
-                onStrokeActiveChange={(activeStroke) => (strokeActiveRef.current = activeStroke)}
+                busyRef={busyRef}
                 onPickColor={handlePickColor}
                 onMove={handleMove}
                 fillGap={fillGap}

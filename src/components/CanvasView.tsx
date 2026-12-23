@@ -141,7 +141,8 @@ export interface CanvasViewProps {
   onCut?: (from: Point, to: Point, click: boolean, reach: number) => void
   // The Eraser on a shape rubs out the part it went over, keeping the shape sharp.
   onEraseShape?: (layerId: string, line: Point[], radius: number) => void
-  onStrokeActiveChange: (active: boolean) => void
+  // Filled in with a check for whether something is being painted, dragged or drawn right now.
+  busyRef: { current: () => boolean }
   onPickColor: (hex: string) => void
   onMove: (session: MoveSession, dx: number, dy: number) => void
   // When on, moving the selected part of a picture fills the gap it leaves from what's around it.
@@ -1146,6 +1147,7 @@ export function CanvasView(props: CanvasViewProps) {
   // Handlers and animation frames read the latest props through this ref.
   useLayoutEffect(() => {
     propsRef.current = props
+    props.busyRef.current = busy
   })
 
   // Text is drawn again once its font arrives.
@@ -1167,6 +1169,7 @@ export function CanvasView(props: CanvasViewProps) {
 
   useEffect(
     () => () => {
+      propsRef.current.busyRef.current = () => false
       cancelAnimationFrame(sceneFrameRef.current)
       cancelAnimationFrame(overlayFrameRef.current)
       if (pendingTouchRef.current) window.clearTimeout(pendingTouchRef.current.timer)
@@ -1448,7 +1451,6 @@ export function CanvasView(props: CanvasViewProps) {
     const session = new StrokeSession(target, marker, HEAL_MARK_COLOR, 'paint')
     session.begin({ ...point, pressure: 1 })
     strokeRef.current = { session, pointerId: event.pointerId, label: t('Fix spots'), heal: layer.id }
-    props.onStrokeActiveChange(true)
     session.flush()
     requestScene()
   }
@@ -1476,7 +1478,6 @@ export function CanvasView(props: CanvasViewProps) {
     session.begin({ ...point, pressure: 1 })
     const label = settings.mode === 'bigger' ? t('Make bigger') : settings.mode === 'smaller' ? t('Make smaller') : t('Push and pull')
     strokeRef.current = { session, pointerId: event.pointerId, label, grown: target === layer ? undefined : target }
-    props.onStrokeActiveChange(true)
     session.flush()
     requestScene()
   }
@@ -1508,7 +1509,6 @@ export function CanvasView(props: CanvasViewProps) {
     const session = new StrokeSession(target, brush, '#000000', 'paint', mask, copy)
     session.begin({ ...point, pressure: pressureOf(event.nativeEvent) })
     strokeRef.current = { session, pointerId: event.pointerId, label: t('Copy paint'), grown: target === layer ? undefined : target, copyOffset: offset }
-    props.onStrokeActiveChange(true)
     session.flush()
     requestScene()
     requestOverlay()
@@ -1558,7 +1558,6 @@ export function CanvasView(props: CanvasViewProps) {
       session.begin(point)
     }
     strokeRef.current = { session, pointerId: event.pointerId, label, grown: target === layer ? undefined : target }
-    props.onStrokeActiveChange(true)
     session.flush()
     requestScene()
   }
@@ -1570,7 +1569,6 @@ export function CanvasView(props: CanvasViewProps) {
     if (stroke.heal && stroke.session instanceof StrokeSession) {
       const marks = stroke.session.finishMarks()
       drawScene()
-      propsRef.current.onStrokeActiveChange(false)
       if (marks) propsRef.current.onHeal(stroke.heal, marks)
       return
     }
@@ -1580,7 +1578,6 @@ export function CanvasView(props: CanvasViewProps) {
     // The screen already shows the finished stroke, and keeping it redraws the screen right away;
     // drawing it here too would only draw the same picture twice.
     requestScene()
-    propsRef.current.onStrokeActiveChange(false)
     if (result) propsRef.current.onStroke(stroke.session.layerId, result, stroke.label, stroke.grown)
     else propsRef.current.onStrokeCancelled()
   }
@@ -1755,7 +1752,6 @@ export function CanvasView(props: CanvasViewProps) {
         // let go of (it was never put on the layer), and the fingers move the view instead.
         strokeRef.current = null
         drawScene()
-        propsRef.current.onStrokeActiveChange(false)
         propsRef.current.onStrokeCancelled()
         startPinch()
         return
