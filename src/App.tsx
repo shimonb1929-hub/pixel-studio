@@ -3244,6 +3244,10 @@ export default function App() {
       if (tool === 'pen' && pen.removeLast()) return
       // While typing, undo takes back the last words or look first.
       if (stepTyping(stepBack)) return
+      // Further back than the typing: what was typed becomes one step of the design, so redo still
+      // brings the words back.
+      const typed = textEditRef.current?.steps?.future.at(-1)
+      if (typed) textEditRef.current = { ...textEditRef.current!, layer: typed.layer, cell: typed.cell }
       finishText()
       if (transformChanged) return cancelTransform()
       if (cropChanged) return setCropEdit(null)
@@ -4150,7 +4154,7 @@ export default function App() {
         onChange: (text, spans) => {
           const cell = textEditRef.current?.cell
           const key = typingKey(textEditRef.current?.layer.text ?? '', text)
-          if (cell) return changeTable(t('Edit table'), (table) => withCell(table, cell.row, cell.column, text), key ?? undefined)
+          if (cell) return changeTable(t('Edit table'), (table) => withCell(table, cell.row, cell.column, text), key ? `${cell.row}:${cell.column}:${key}` : undefined)
           updateTextEdit((layer) => {
             const changed = changeText(layer, { text, spans })
             return textEdit.isNew && doc ? keepOnPage(changed, doc.width) : changed
