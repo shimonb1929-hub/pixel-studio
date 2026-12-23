@@ -1,10 +1,20 @@
 import { rgbToHex } from './color.ts'
-import { adjustedLayer } from './compose.ts'
+import { adjustedLayer, drawLayer } from './compose.ts'
 import { createCanvas } from './document.ts'
+import { hasEffects } from './effects.ts'
 import { drawLayerContent } from './objects.ts'
 import { applyAffine, boxMatrix, invertAffine } from './transform.ts'
-import type { EditorDocument } from './types.ts'
+import type { EditorDocument, Layer } from './types.ts'
 import { paintPage } from './gradient.ts'
+
+// Effects are remembered per layer, and the screen has its own remembered: sampling uses a stand-in, so
+// it never throws the screen's away.
+const standIns = new WeakMap<Layer, Layer>()
+function standIn(layer: Layer): Layer {
+  const copy = standIns.get(layer) ?? { ...layer }
+  standIns.set(layer, copy)
+  return copy
+}
 
 let sampler: CanvasRenderingContext2D | null = null
 
@@ -27,6 +37,7 @@ export function sampleColor(doc: EditorDocument, x: number, y: number): string |
   }
   const ctx = sampler
   ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.globalCompositeOperation = 'source-over'
   ctx.clearRect(0, 0, 1, 1)
   if (doc.background) {
     ctx.globalAlpha = 1
@@ -38,6 +49,15 @@ export function sampleColor(doc: EditorDocument, x: number, y: number): string |
   for (const layer of doc.layers) {
     if (!layer.visible || layer.opacity <= 0) continue
     ctx.globalAlpha = layer.opacity
+    // Shadows, glows and the rest show too, also around the layer itself.
+    if (hasEffects(layer.effects)) {
+      ctx.save()
+      ctx.translate(-px, -py)
+      drawLayer(ctx, doc, standIn(layer))
+      ctx.restore()
+      continue
+    }
+    ctx.globalCompositeOperation = layer.blend && layer.blend !== 'normal' ? layer.blend : 'source-over'
     // Only the one pixel is read from each layer, so big layers stay quick to sample.
     const adjusted = adjustedLayer(doc, layer)
     if (adjusted) {
@@ -55,6 +75,7 @@ export function sampleColor(doc: EditorDocument, x: number, y: number): string |
     }
   }
   ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
   const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
   return a === 0 ? null : rgbToHex({ r, g, b })
 }
