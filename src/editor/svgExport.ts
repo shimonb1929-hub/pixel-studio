@@ -2,7 +2,7 @@ import { isNeutral } from './adjust.ts'
 import { drawLayer, layerArea } from './compose.ts'
 import { createCanvas, getContext2d } from './document.ts'
 import { gradientLine, type Gradient } from './gradient.ts'
-import { arrowHead, arrowWidth, canFill, fillRule, hasArrow, isLineShape, outlineCap, outlineDash, outlineJoin, outlinePlace, photoPlacement, shapePath, thickThinPath, type PathSink } from './objects.ts'
+import { arrowHeads, canFill, fillRule, hasArrow, isLineShape, outlineCap, outlineDash, outlineJoin, outlinePlace, photoPlacement, shapePath, thickThinPath, type PathSink } from './objects.ts'
 import { patternPath } from './pattern.ts'
 import { tableParts, tableTexts } from './table.ts'
 import type { EditorDocument, Layer, PixelLayer, ShapeLayer, TextLayer } from './types.ts'
@@ -112,8 +112,7 @@ function shapeSvg(layer: ShapeLayer, ids: Ids, defs: string[]): string {
     } else if (fill.kind === 'gradient') {
       const id = ids.next('fill')
       defs.push(gradientDef(id, fill.gradient, w, h))
-      const whole = hasArrow(geometry) ? shapePath({ ...geometry, arrow: false }, w, h, 0, new SvgPath()).d : path
-      parts.push(`<path d="${whole}" fill="url(#${id})"${rule}/>`)
+      parts.push(`<path d="${path}" fill="url(#${id})"${rule}/>`)
     } else if (fill.kind === 'pattern') {
       const id = ids.next('inside')
       defs.push(`<clipPath id="${id}"><path d="${path}"${rule ? ` clip-rule="evenodd"` : ''}/></clipPath>`)
@@ -158,8 +157,7 @@ function shapeSvg(layer: ShapeLayer, ids: Ids, defs: string[]): string {
       parts.push(`<path${clip} d="${path}" fill="none" stroke="${paint}" stroke-width="${n(width)}" stroke-linejoin="${join}"${join === 'miter' ? ' stroke-miterlimit="10"' : ''} stroke-linecap="${cap}"${dashes}/>`)
     }
     if (hasArrow(geometry)) {
-      const points = arrowHead(geometry, arrowWidth(outline), w, h)
-      parts.push(`<polygon points="${points.map((p) => `${n(p.x)},${n(p.y)}`).join(' ')}" fill="${paint}"/>`)
+      parts.push(`<path d="${arrowHeads(geometry, outline, w, h, new SvgPath()).d}" fill="${paint}"/>`)
     }
   }
   return `<g transform="${boxTransform(layer.box)}">${parts.join('')}</g>`

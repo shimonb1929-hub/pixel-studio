@@ -110,7 +110,7 @@ export const TOOLS: ToolInfo[] = [
     key: 'U',
     icon: Shapes,
     get description() {
-      return t('Draw rectangles, ovals, polygons, stars, lines and arrows. They stay sharp at any size, and you can change their colors, outline and corners any time.')
+      return t('Draw rectangles, ovals, stars, lines, arrows, hearts, speech bubbles and more. They stay sharp at any size, and you can change their colors, outline and corners any time.')
     },
     get hint() {
       return t('Drag to draw a shape, or click empty paper to drop one. Click a shape to pick it. Hold Shift for a perfect square or circle, or a straight line.')
@@ -118,8 +118,8 @@ export const TOOLS: ToolInfo[] = [
     get when() {
       return t('Use it for boxes, circles, buttons, badges, lines and arrows, or a shape to put a photo in.')
     },
-    pro: 'Rectangle, Ellipse, Polygon, Star and Line tools',
-    keywords: ['shape', 'rectangle', 'square', 'circle', 'oval', 'ellipse', 'triangle', 'polygon', 'hexagon', 'star', 'line', 'arrow', 'box', 'frame', 'vector', 'badge', 'button', 'rounded corners', 'round corners', 'photo in a shape', 'round photo', 'photo frame', 'picture frame'],
+    pro: 'Rectangle, Ellipse, Polygon, Star, Line and Custom Shape tools',
+    keywords: ['shape', 'rectangle', 'square', 'circle', 'oval', 'ellipse', 'triangle', 'polygon', 'hexagon', 'star', 'line', 'arrow', 'box', 'frame', 'vector', 'badge', 'button', 'rounded corners', 'round corners', 'heart', 'speech bubble', 'callout', 'custom shape', 'photo in a shape', 'round photo', 'photo frame', 'picture frame'],
     group: 'add',
   },
   {

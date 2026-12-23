@@ -156,6 +156,7 @@ describe('project files', () => {
       manifest({ layers: [pixels({ adjust: { ...NO_ADJUSTMENTS, brightness: 3 } })], activeLayer: 0 }),
       manifest({ layers: [shape({ geometry: { type: 'blob' as 'star', corners: 0, sides: 5, arrow: false } })], activeLayer: 0 }),
       manifest({ layers: [shape({ geometry: { type: 'polygon', corners: 0, sides: 2, arrow: false } })], activeLayer: 0 }),
+      manifest({ layers: [shape({ geometry: { type: 'line', corners: 0, sides: 5, arrow: true, arrowLook: 'fancy' as 'open' } })], activeLayer: 0 }),
       manifest({ layers: [shape({ fill: { kind: 'color', color: 'red' } })], activeLayer: 0 }),
       manifest({ layers: [shape({ fill: { kind: 'photo', zoom: 0.5, x: 0, y: 0, width: 10, height: 10, bytes: 4 } })], activeLayer: 0 }),
       manifest({ layers: [shape({ outline: { color: '#000000', width: -1 } })], activeLayer: 0 }),
@@ -225,6 +226,18 @@ describe('project files', () => {
     const original = manifest({ layers: [pen], activeLayer: 0 })
     const { manifest: read } = await unpackProject(packProject(original, []))
     expect(read).toEqual(original)
+  })
+
+  it('keeps arrow heads and the way page numbers count, and turns away damaged ones', async () => {
+    const arrow = shape({ geometry: { type: 'line', corners: 0, sides: 5, arrow: true, arrowStart: true, arrowLook: 'dot', arrowSize: 2 } })
+    const number = words({ name: 'Page number', pageNumber: true, numbering: { count: 'letters', start: 3, skipFirst: true, total: true, before: 'דף' } })
+    const original = manifest({ layers: [arrow, number], activeLayer: 0 })
+    const { manifest: read } = await unpackProject(packProject(original, []))
+    expect(read).toEqual(original)
+    for (const wrong of [{ count: 'stars' }, { start: -1 }, { before: 5 }]) {
+      const layer = words({ pageNumber: true, numbering: wrong as never })
+      expect(() => validateManifest(manifest({ layers: [layer], activeLayer: 0 })), JSON.stringify(wrong)).toThrow(ProjectError)
+    }
   })
 
   it('keeps pattern fills, and turns away a damaged one', async () => {

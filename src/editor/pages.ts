@@ -100,6 +100,16 @@ export function movePage(doc: EditorDocument, direction: 1 | -1): EditorDocument
   return withPages(doc, pages, target)
 }
 
+// Moves a page to another place in the row. The page being worked on stays the one that is open.
+export function movePageTo(doc: EditorDocument, from: number, to: number): EditorDocument {
+  const pages = allPages(doc)
+  if (from === to || !pages[from] || !pages[to]) return doc
+  const open = pages[pageIndex(doc)].id
+  pages.splice(to, 0, ...pages.splice(from, 1))
+  // Nothing on the open page changes, so what's selected on it stays selected.
+  return { ...withPages(doc, pages, pages.findIndex((p) => p.id === open)), selection: doc.selection }
+}
+
 // A page as a one-page design.
 function pageDocument(doc: EditorDocument, page: DesignPage): EditorDocument {
   return { ...doc, pages: undefined, pageIndex: undefined, width: page.width, height: page.height, background: page.background, pageGradient: page.pageGradient ?? null, layers: page.layers, activeLayerId: page.activeLayerId, selection: null }

@@ -1,9 +1,10 @@
 import { loadDesignFonts } from '../text/textLayer.ts'
-import { flattenDocument } from './compose.ts'
+import { flattenDocument, pickedDocument } from './compose.ts'
 import { createCanvas, createDocumentFromImage, createId, getContext2d, MAX_DOCUMENT_SIDE } from './document.ts'
 import { EXPORT_FORMATS, sanitizeFileName, type ExportFormat } from './fileNames.ts'
 import { encodeGif, type GifFrame } from './gif.ts'
 import { pageCount, pageDocuments } from './pages.ts'
+import { scaledSize } from './pictureSize.ts'
 import { makeZip } from './zip.ts'
 import { decodeHeic, isHeic } from './heic.ts'
 import { exportPdf } from './pdfExport.ts'
@@ -132,6 +133,10 @@ export interface ExportExtras {
   gif?: { delay: number; loop: boolean }
   // Pictures of a design with several pages: every page, together in one zip file.
   everyPage?: boolean
+  // How big pictures are, compared with the design: 1 is the same size.
+  scale?: number
+  // Only these layers, see-through around them, instead of the whole page.
+  only?: string[]
   // The file's name without its ending, for the pictures inside a zip file.
   baseName?: string
 }
@@ -145,9 +150,9 @@ function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number):
 }
 
 // One page as a picture file.
-async function pagePicture(doc: EditorDocument, format: 'png' | 'jpeg' | 'webp', quality: number): Promise<Blob> {
+async function pagePicture(doc: EditorDocument, format: 'png' | 'jpeg' | 'webp', quality: number, scale = 1): Promise<Blob> {
   // JPG has no transparency, so see-through areas become white instead of black.
-  const canvas = flattenDocument(doc, format === 'jpeg' ? '#ffffff' : undefined)
+  const canvas = flattenDocument(doc, format === 'jpeg' ? '#ffffff' : undefined, scale)
   const blob = await canvasToBlob(canvas, EXPORT_FORMATS[format].mime, quality)
   // Browsers that can't make a kind of file quietly make a PNG instead.
   if (blob.type !== EXPORT_FORMATS[format].mime) throw new Error(t('This browser can’t make WebP files. Try Chrome, Edge or Firefox, or pick Best quality.'))
@@ -155,17 +160,17 @@ async function pagePicture(doc: EditorDocument, format: 'png' | 'jpeg' | 'webp',
 }
 
 // Every page drawn the size of the first, for the frames of a moving picture.
-function gifFrames(doc: EditorDocument, everyPage: boolean): GifFrame[] {
+function gifFrames(doc: EditorDocument, everyPage: boolean, scale: number): GifFrame[] {
   const pages = everyPage ? pageDocuments(doc) : [doc]
-  const { width, height } = doc
+  const { width, height } = scaledSize(doc.width, doc.height, scale)
   return pages.map((page) => {
-    const flat = flattenDocument(page)
+    const flat = flattenDocument(page, undefined, scale)
     let canvas = flat
     if (flat.width !== width || flat.height !== height) {
       canvas = createCanvas(width, height)
-      const scale = Math.min(width / flat.width, height / flat.height)
-      const w = flat.width * scale
-      const h = flat.height * scale
+      const fit = Math.min(width / flat.width, height / flat.height)
+      const w = flat.width * fit
+      const h = flat.height * fit
       getContext2d(canvas).drawImage(flat, (width - w) / 2, (height - h) / 2, w, h)
     }
     return { width, height, data: getContext2d(canvas).getImageData(0, 0, width, height).data }
@@ -173,8 +178,10 @@ function gifFrames(doc: EditorDocument, everyPage: boolean): GifFrame[] {
 }
 
 // quality is 0–1 and only affects JPG and WebP; pdf says how a PDF is laid out.
-export async function exportDocument(doc: EditorDocument, format: ExportFormat, quality: number, pdf?: PdfSettings, extras: ExportExtras = {}): Promise<Blob> {
-  if (format === 'project') return encodeProject(doc)
+export async function exportDocument(design: EditorDocument, format: ExportFormat, quality: number, pdf?: PdfSettings, extras: ExportExtras = {}): Promise<Blob> {
+  if (format === 'project') return encodeProject(design)
+  const doc = extras.only ? pickedDocument(design, extras.only) : design
+  if (!doc) throw new Error(t('Nothing that shows is picked. Click something with Arrange first.'))
   await loadDesignFonts(doc)
   if (format === 'pdf') {
     for (const page of pageDocuments(doc)) await loadDesignFonts(page)
@@ -185,7 +192,7 @@ export async function exportDocument(doc: EditorDocument, format: ExportFormat, 
   if (format === 'gif') {
     const play = !!extras.gif && pageCount(doc) > 1
     if (play) for (const page of pageDocuments(doc)) await loadDesignFonts(page)
-    const frames = gifFrames(doc, play)
+    const frames = gifFrames(doc, play, extras.scale ?? 1)
     const bytes = encodeGif(frames, { delay: extras.gif?.delay ?? 1000, loop: extras.gif?.loop ?? true, dither: true })
     return new Blob([bytes as BlobPart], { type: EXPORT_FORMATS.gif.mime })
   }
@@ -196,12 +203,12 @@ export async function exportDocument(doc: EditorDocument, format: ExportFormat, 
     const entries = []
     for (let i = 0; i < pages.length; i++) {
       await loadDesignFonts(pages[i])
-      const blob = await pagePicture(pages[i], format, quality)
+      const blob = await pagePicture(pages[i], format, quality, extras.scale)
       entries.push({ name: `${base} ${String(i + 1).padStart(digits, '0')}.${EXPORT_FORMATS[format].extension}`, data: new Uint8Array(await blob.arrayBuffer()) })
     }
     return makeZip(entries)
   }
-  return pagePicture(doc, format, quality)
+  return pagePicture(doc, format, quality, extras.scale)
 }
 
 export function downloadBlob(blob: Blob, fileName: string): void {

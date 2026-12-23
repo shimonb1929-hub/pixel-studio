@@ -15,6 +15,10 @@ import { CommandPalette } from './components/CommandPalette.tsx'
 import { HelpGuide } from './components/HelpGuide.tsx'
 import { Dialog } from './components/Dialog.tsx'
 import { PagesBar } from './components/PagesBar.tsx'
+import { loadDesignFonts } from './text/textLayer.ts'
+import { FullScreenShow } from './components/FullScreenShow.tsx'
+import { shareFile } from './share.ts'
+import type { SheetKind } from './editor/sheets.ts'
 import { ExportDialog, type ExportOptions } from './components/ExportDialog.tsx'
 import { LayersPanel } from './components/LayersPanel.tsx'
 import { NewDocumentDialog, type NewDocumentOptions } from './components/NewDocumentDialog.tsx'
@@ -58,6 +62,7 @@ import { VideoPanel } from './components/video/VideoPanel.tsx'
 import { SoundPanel } from './components/video/SoundPanel.tsx'
 import { ObjectLibrary } from './components/ObjectLibrary.tsx'
 import { iconShape } from './video/icons.ts'
+import { readyShape, readyShapeGeometry, readyShapeRatio } from './editor/readyShapes.ts'
 import { CharacterPanel } from './components/video/CharacterPanel.tsx'
 import { CharacterPicker } from './components/video/CharacterPicker.tsx'
 import { CHARACTER_PRESETS } from './video/character.ts'
@@ -82,7 +87,7 @@ import { adjustArea, lookThumbnails, paintAdjusted, pixelsToMeasure, previewPart
 import { DEFAULT_PPI, documentPpi } from './editor/units.ts'
 import { arrangeBox, changeBox, frameOf, layerInFrame, placeInBox, type BoxChange } from './editor/arrange.ts'
 import { BRUSH_PRESETS, COPY_BRUSH, ERASER_PRESETS, stepBrushSize, type BrushSettings, type CopyBrush } from './editor/brushes.ts'
-import { clipboardIsOurs, getClipboard, ownCopyCheck, readSystemClipboard, setClipboard, type Clip, type Incoming } from './editor/clipboard.ts'
+import { clipboardIsOurs, getClipboard, ownCopyCheck, copyPicture, readSystemClipboard, setClipboard, type Clip, type Incoming } from './editor/clipboard.ts'
 import { columnShares, readPastedRows, rowsReadRtl } from './editor/pastedRows.ts'
 import { pasteThings, takeThings, thingsPicture, thingsText } from './editor/things.ts'
 import { photoGrid } from './editor/photoGrid.ts'
@@ -99,7 +104,11 @@ import {
   MAX_DOCUMENT_SIDE,
 } from './editor/document.ts'
 import { cropDocument, documentBytes, flipDocument, resizeDocument, rotateDocument } from './editor/documentOps.ts'
-import { addPage, allPages, changeEveryPage, facingPage, goToPage, insertPages, movePage, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
+import { numberingOf } from './editor/pageNumbers.ts'
+import { matchSize, type MatchSide } from './editor/matchSize.ts'
+import { canPickLike, likeIt, type LikeBy } from './editor/similar.ts'
+import { PageNumberOptions } from './components/PageNumberOptions.tsx'
+import { addPage, allPages, changeEveryPage, facingPage, goToPage, insertPages, movePage, movePageTo, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
 import { intersectRect, polygonBounds, type Rect } from './editor/geometry.ts'
 import { EXPORT_FORMATS, nextNumberedName, uniqueName, type ExportFormat } from './editor/fileNames.ts'
 import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
@@ -127,7 +136,7 @@ import {
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
-import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints, settleLayer } from './editor/objects.ts'
+import { arrowsOf, canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints, settleLayer } from './editor/objects.ts'
 import { wholePhoto } from './editor/wholePhoto.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
@@ -157,7 +166,7 @@ import { colorMaskAt, paintedMaskAt } from './editor/colorSelect.ts'
 import type { StrokeResult } from './editor/stroke.ts'
 import { boxCorners, boxFromRect, describeChange, flipBox, isIdentity, normalizeAngle, rotateBox90, rotationKnob, type TransformBox } from './editor/transform.ts'
 import { commitTransform, startTransform, transformParts, type TransformSession } from './editor/transformSession.ts'
-import type { EditorDocument, Layer, LayerHide, PageLayout, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
+import type { EditorDocument, Layer, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
 import { screenToDocument } from './editor/viewport.ts'
 import { centeredViewport, fitViewport, nextZoomLevel, panBy, zoomAtPoint } from './editor/viewport.ts'
 import { useAutosave } from './hooks/useAutosave.ts'
@@ -204,7 +213,7 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
@@ -365,6 +374,8 @@ const DRAW_LABELS: Record<ShapeType, string> = live({
 // How the next shape will look. Lines use `line` for their color and thickness.
 interface ShapeDefaults {
   geometry: ShapeGeometry
+  // One of the ready shapes (a heart, a speech bubble…), drawn instead of `geometry`.
+  ready: string | null
   fill: string | null
   // When set, new shapes are filled with this gradient instead of `fill`.
   gradient: Gradient | null
@@ -374,6 +385,7 @@ interface ShapeDefaults {
 
 const DEFAULT_SHAPES: ShapeDefaults = {
   geometry: { type: 'rectangle', corners: 0, sides: 6, arrow: false },
+  ready: null,
   fill: '#3b5bfd',
   gradient: null,
   outline: null,
@@ -617,7 +629,10 @@ export default function App() {
   const [layoutsStart, setLayoutsStart] = useState<string | undefined>(undefined)
   // Bigger and sharper, or Words from a picture, open for a photo.
   const [pictureHelper, setPictureHelper] = useState<{ kind: PictureHelperKind; layerId: string } | null>(null)
-  const [exportFormat, setExportFormat] = useState<ExportFormat>('png')
+  // What the Download window starts with.
+  const [exportStart, setExportStart] = useState<{ format: ExportFormat; picked?: boolean; sheet?: SheetKind }>({ format: 'png' })
+  // A file made for sharing that took so long the browser wants Share pressed again.
+  const readyToShare = useRef<{ doc: EditorDocument; key: string; blob: Blob } | null>(null)
   // Margins and columns being chosen, shown on the design before they're kept.
   const [layoutPreview, setLayoutPreview] = useState<PageLayout | null>(null)
   const shownDoc = useMemo(() => (doc && layoutPreview ? { ...doc, layout: layoutPreview } : null), [doc, layoutPreview])
@@ -687,6 +702,7 @@ export default function App() {
   // A part of the Adjust panel asked for from the menu or search ("Match colors", "Clean grain").
   const [adjustFocus, setAdjustFocus] = useState<{ part: 'match' | 'denoise' | 'dehaze'; at: number } | null>(null)
   const [shapeDefaults, setShapeDefaults] = useState<ShapeDefaults>(DEFAULT_SHAPES)
+  const [readyShapesAsked, setReadyShapesAsked] = useState(false)
   // Which part of a shape the Color panel colors.
   const [colorTarget, setColorTarget] = useState<ColorTarget>('fill')
   // Which color of a gradient fill the Color panel colors.
@@ -919,12 +935,14 @@ export default function App() {
   }
 
   function newShape(box: TransformBox, names: string[]): ShapeLayer {
-    const { geometry, outline, line } = shapeDefaults
+    const { outline, line } = shapeDefaults
+    const ready = shapeDefaults.ready ? readyShape(shapeDefaults.ready) : null
+    const geometry = (ready && readyShapeGeometry(ready.id)) ?? shapeDefaults.geometry
     const isLine = geometry.type === 'line'
     return {
       id: createId('layer'),
       kind: 'shape',
-      name: nextNumberedName(SHAPE_NAMES[geometry.type], names),
+      name: nextNumberedName(ready ? t(ready.name) : SHAPE_NAMES[geometry.type], names),
       visible: true,
       opacity: 1,
       locked: false,
@@ -952,7 +970,7 @@ export default function App() {
       locked: false,
       adjust: null,
       box,
-      geometry: { type: 'path', corners: 0, sides: 6, arrow: !closed && shapeDefaults.geometry.arrow, path },
+      geometry: { type: 'path', corners: 0, sides: 6, ...(closed ? { arrow: false } : arrowsOf(shapeDefaults.geometry)), path },
       fill,
       outline: closed ? (outline ?? (fill.kind === 'none' ? line : null)) : line,
     }
@@ -1015,7 +1033,7 @@ export default function App() {
       locked: false,
       adjust: null,
       box,
-      geometry: { type: 'path', corners: 0, sides: 6, arrow: !closed && shapeDefaults.geometry.arrow, path },
+      geometry: { type: 'path', corners: 0, sides: 6, ...(closed ? { arrow: false } : arrowsOf(shapeDefaults.geometry)), path },
       fill: { kind: 'none' },
       outline,
     }
@@ -1245,8 +1263,14 @@ export default function App() {
   }
 
   function changeGeometry(patch: Partial<ShapeGeometry>) {
-    const label = 'corners' in patch ? t('Round corners') : 'sides' in patch ? t('Change sides') : 'arrow' in patch ? t('Arrow head') : t('Change shape')
-    changeShape(label, (s) => ({ geometry: { ...s.geometry, ...patch } }), (d) => ({ ...d, geometry: { ...d.geometry, ...patch } }), `shape-${Object.keys(patch)[0]}`)
+    const label = 'corners' in patch ? t('Round corners') : 'sides' in patch ? t('Change sides') : 'arrow' in patch || 'arrowLook' in patch || 'arrowSize' in patch ? t('Arrow heads') : t('Change shape')
+    const changed = (geometry: ShapeGeometry) => {
+      const next = { ...geometry, ...patch }
+      // A choice put back to how it was isn't kept.
+      for (const key of ['arrowStart', 'arrowLook', 'arrowSize'] as const) if (next[key] === undefined) delete next[key]
+      return next
+    }
+    changeShape(label, (s) => ({ geometry: changed(s.geometry) }), (d) => ({ ...d, geometry: changed(d.geometry) }), `shape-${Object.keys(patch)[0]}`)
   }
 
   // Bends the picked shapes, or makes them straight again. New shapes always start straight.
@@ -1462,6 +1486,42 @@ export default function App() {
       if (!d || !ids || thingCount(d, ids) < 3) return problem(t('Pick three or more things first, to space them evenly.'))
       editor.change(axis === 'x' ? t('Space evenly across') : t('Space evenly down'), (doc) => spreadOut(doc, ids, axis))
       if (current() === d) inform(t('They are already evenly spaced.'))
+    },
+    matchSize: (side: MatchSide) => {
+      settle()
+      const d = current()
+      const ids = manyIn(d)
+      if (!d || !ids || thingCount(d, ids) < 2) return problem(KEEP_TOGETHER_HINT)
+      const bytes = d.layers.reduce((sum, l) => (ids.includes(l.id) ? sum + layerBytes(l) : sum), 0)
+      editor.change(side === 'width' ? t('Same width') : side === 'height' ? t('Same height') : t('Same size'), (doc) => matchSize(doc, ids, side), { bytes })
+      if (current() === d) inform(t('They are already the same.'))
+    },
+    // Picks everything on the page of the same kind, color or font as what's picked.
+    pickLike: (by: LikeBy) => {
+      settle()
+      const d = current()
+      const layer = d && activeLayer(d)
+      if (!d || !layer || !canPickLike(layer, by)) return problem(t('Pick something on your design first.'))
+      if (tool !== 'move') setTool('move')
+      const ids = likeIt(d, layer, by)
+      if (ids.length < 2) return inform(t('Nothing else on this page is like it.'))
+      pickMany(ids)
+      inform(t('{count} things are picked. Move, color or delete them together.', { count: ids.length }))
+    },
+    // Locks what's picked so it can't be moved or changed by accident, or lets it go again.
+    lock: () => {
+      settle()
+      const d = current()
+      const ids = targets()
+      const things = d?.layers.filter((l) => ids.includes(l.id)) ?? []
+      if (things.length === 0) return problem(t('Pick something on your design first.'))
+      const locked = !things.every((l) => l.locked)
+      editor.change(locked ? t('Lock layer') : t('Unlock layer'), (doc) => ({ ...doc, layers: doc.layers.map((l) => (ids.includes(l.id) ? { ...l, locked } : l)) }))
+      if (locked) inform(t('Locked, so it stays put. Right-click it and choose Unlock layer to move it again.'))
+    },
+    unlockAll: () => {
+      settle()
+      editor.change(t('Unlock everything'), (doc) => ({ ...doc, layers: doc.layers.map((l) => (l.locked ? { ...l, locked: false } : l)) }))
     },
   }
 
@@ -2562,6 +2622,39 @@ export default function App() {
     }
   }
 
+  // The share window of the computer or phone, with the finished file in it.
+  async function share({ format, quality, fileName, pdf, extras }: ExportOptions) {
+    const d = current()
+    if (!d) return
+    const key = JSON.stringify({ format, quality, pdf, extras })
+    try {
+      const ready = readyToShare.current
+      const blob = ready?.doc === d && ready.key === key ? ready.blob : await exportDocument(d, format, quality / 100, pdf, extras)
+      const result = await shareFile(blob, fileName)
+      readyToShare.current = result === 'late' ? { doc: d, key, blob } : null
+      if (result === 'late') inform(t('It’s ready. Press Share once more.'))
+      else if (result === 'shared') setDialog(null)
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  async function copyAsPicture() {
+    settle()
+    const d = current()
+    if (!d) return
+    try {
+      await loadDesignFonts(d)
+      if (await copyPicture(flattenDocument(d))) inform(t('The page is copied as a picture. Paste it into a message or a document.'))
+      else problem(t('This browser didn’t let the picture be copied. Download it instead.'))
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  // What could be saved by itself: the things picked with Arrange, when there's more on the page.
+  const pickedToSave = tool === 'move' && doc && doc.layers.filter((l) => l.visible).length > 1 ? (picked ?? (activeNow?.visible ? [activeNow.id] : [])) : []
+
   // Make one for each: a new design with a page for every line of the list.
   function makeFromList(list: { text: string; csv: boolean }, choices: ListChoices) {
     const d = current()
@@ -3450,6 +3543,11 @@ export default function App() {
       if (!videoMode) setVideoMode(true)
       setPlayer({ from: 0, download: true })
     },
+    readyShapes: () => {
+      if (!current()) return
+      setTool('shape')
+      setReadyShapesAsked(true)
+    },
     addObject: () => {
       settle()
       if (current()) setObjects(true)
@@ -3463,32 +3561,49 @@ export default function App() {
     download: () => {
       settle()
       if (!current()) return
-      setExportFormat('png')
+      setExportStart({ format: 'png' })
       setDialog('export')
     },
     downloadProject: () => {
       settle()
       if (!current()) return
-      setExportFormat('project')
+      setExportStart({ format: 'project' })
       setDialog('export')
     },
     downloadPdf: () => {
       settle()
       if (!current()) return
-      setExportFormat('pdf')
+      setExportStart({ format: 'pdf' })
       setDialog('export')
     },
     downloadSvg: () => {
       settle()
       if (!current()) return
-      setExportFormat('svg')
+      setExportStart({ format: 'svg' })
       setDialog('export')
     },
     downloadAs: (format) => {
       settle()
       if (!current()) return
-      setExportFormat(format)
+      setExportStart({ format })
       setDialog('export')
+    },
+    downloadPicked: () => {
+      settle()
+      if (!current()) return
+      setExportStart({ format: 'png', picked: true })
+      setDialog('export')
+    },
+    sheets: (sheet) => {
+      settle()
+      if (!current()) return
+      setExportStart({ format: 'pdf', sheet })
+      setDialog('export')
+    },
+    copyAsPicture: () => void copyAsPicture(),
+    fullScreen: () => {
+      settle()
+      if (current()) setDialog('show')
     },
     makeFromList: () => {
       settle()
@@ -3843,7 +3958,15 @@ export default function App() {
     pageNumbers: () => {
       settle()
       const d = current()
-      if (!d || hasPageNumbers(d)) return
+      if (!d) return
+      const there = d.layers.find((l) => l.kind === 'text' && l.pageNumber)
+      if (there) {
+        // Already there: it's picked, with how it counts beside the design.
+        setTool('move')
+        pickOne(there.id)
+        if (!wide) setOpenPanel('settings')
+        return
+      }
       const style: TextStyle = { ...newTextStyle(d), size: textSizeFor(d.width, d.height, 0.03), align: 'center' }
       const margin = d.layout?.margin ?? 0
       const y = margin > style.size * 2 ? d.height - margin / 2 : d.height - style.size * 1.5
@@ -3852,6 +3975,10 @@ export default function App() {
       editor.change(t('Add page numbers'), (doc) => ({ ...insertLayerAboveActive(doc, layer), selection: null }))
       setTool('move')
       inform(t('Page numbers are on every page. Move one or change its look, and all of them follow.'))
+    },
+    movePageTo: (from, to) => {
+      settle()
+      editor.change(t('Move page'), (d) => movePageTo(d, from, to))
     },
     deletePage: () => {
       settle()
@@ -3866,7 +3993,7 @@ export default function App() {
         problem(t('No headings found yet. Make the titles of your pages bigger than the other words, then try again.'))
         return
       }
-      const text = contentsText(headings)
+      const text = contentsText(headings, numberingOf(d))
       if (findContents(d)) {
         editor.change(t('Update the contents list'), (doc) => updateContents(doc, (l) => fitText({ ...l, text, spans: undefined })))
         inform(t('The contents list is up to date.'))
@@ -3908,6 +4035,10 @@ export default function App() {
     tidyUp: organize.tidyUp,
     lineUp: organize.lineUp,
     spreadOut: organize.spreadOut,
+    matchSize: organize.matchSize,
+    pickLike: organize.pickLike,
+    lock: organize.lock,
+    unlockAll: organize.unlockAll,
     // Beside the design on a wide screen; a narrow screen has no column, so its panels open instead.
     choosePanels: () => (wide ? window.dispatchEvent(new Event(OPEN_YOUR_PANELS)) : setOpenPanel('settings')),
     zoomIn: () => doc && zoomBy(1),
@@ -4036,10 +4167,12 @@ export default function App() {
     ? [
         actionsById(['cut', 'copy', 'paste', 'layer-duplicate', 'layer-delete']),
         actionsById(['layer-front', 'layer-up', 'layer-down', 'layer-back']),
-        [...fitting(['keep-together', 'take-apart']), ...actionsById(['layer-join'])],
-        [...actionsById(['effects', 'add-link']), ...fitting(['crop-photo', 'swap-photo', 'fill-page', 'remove-background', 'select-shape'])],
+        [...fitting(['keep-together', 'take-apart']), ...actionsById(['layer-join', 'lock'])],
+        // A photo has no color to go by, so there it's everything of its kind.
+        fitting(canPickLike(activeNow, 'color') ? ['pick-same-color', 'pick-same-font'] : ['pick-same-kind']),
+        [...actionsById(['effects', 'add-link']), ...fitting(['crop-photo', 'swap-photo', 'fill-page', 'remove-background', 'select-shape', 'download-picked'])],
       ]
-    : [actionsById(['paste', 'select-all']), actionsById(['color-page', 'add-photo', 'add-table']), actionsById(['fit'])]
+    : [[...actionsById(['paste', 'select-all']), ...fitting(['unlock-all'])], actionsById(['color-page', 'add-photo', 'add-table']), actionsById(['copy-picture', 'fit', 'full-screen'])]
 
   // Right-click on the design: picks what's under the pointer (with Arrange), or opens the page's menu.
   function openDesignMenu(event: ReactMouseEvent<HTMLElement>) {
@@ -4050,7 +4183,8 @@ export default function App() {
     event.preventDefault()
     const rect = main.getBoundingClientRect()
     const point = { x: (event.clientX - rect.left - main.clientLeft - viewport.panX) / viewport.zoom, y: (event.clientY - rect.top - main.clientTop - viewport.panY) / viewport.zoom }
-    const hit = layerAt(d, point, 3 / viewport.zoom)
+    // Something locked is picked too when nothing else is there, as with a click, so it can be unlocked.
+    const hit = layerAt(d, point, 3 / viewport.zoom) ?? [...d.layers].reverse().find((l) => l.visible && l.locked && hitsLayer(l, point)) ?? null
     if (hit) {
       if (tool !== 'move') setTool('move')
       if (!targets().includes(hit.id)) {
@@ -4350,6 +4484,7 @@ export default function App() {
       tidyUp: organize.tidyUp,
       lineUp: organize.lineUp,
       spreadOut: organize.spreadOut,
+      matchSize: organize.matchSize,
       kept: false,
       locked: false,
       blocked: null,
@@ -4478,6 +4613,7 @@ export default function App() {
     tool === 'shape' && doc
       ? {
           draft: (b) => newShape(b, []),
+          ratio: shapeDefaults.ready ? readyShapeRatio(shapeDefaults.ready) : 1,
           onDraw: drawNewShape,
           onPick: (layerId) => {
             editor.select(layerId)
@@ -4710,7 +4846,11 @@ export default function App() {
           center: commands.center,
         }}
         arrange={arrangeBar}
-        shapeType={shapeDefaults.geometry.type}
+        shapeType={shapeDefaults.ready ? null : shapeDefaults.geometry.type}
+        readyShape={shapeDefaults.ready}
+        readyShapesAsked={readyShapesAsked}
+        onReadyShapesOpened={() => setReadyShapesAsked(false)}
+        onReadyShape={(ready) => setShapeDefaults((d) => ({ ...d, ready }))}
         pen={{
           drawing: pen.drawing,
           pointCount: pen.pointCount,
@@ -4722,7 +4862,7 @@ export default function App() {
           setSmooth: (smooth) => pen.selectedPoint && pen.selectedPoint.smooth !== smooth && pen.toggleSmooth(),
           deletePoint: pen.deletePoint,
         }}
-        onShapeTypeChange={(type) => setShapeDefaults((d) => ({ ...d, geometry: { ...d.geometry, type } }))}
+        onShapeTypeChange={(type) => setShapeDefaults((d) => ({ ...d, ready: null, geometry: { ...d.geometry, type } }))}
         drawSteady={drawSteady}
         onDrawSteady={setDrawSteady}
         onAddText={commands.addText}
@@ -4988,13 +5128,14 @@ export default function App() {
                 onOtherSizes={commands.otherSizes}
                 onCopy={commands.copyPage}
                 onMove={commands.movePage}
+                onMoveTo={commands.movePageTo}
                 onDelete={commands.deletePage}
                 everyPage={{
                   label: activeLayer(doc)?.everyPage ? t('Only on this page') : t('Show on every page'),
                   disabled: !activeLayer(doc) || !canBeOnEveryPage(activeLayer(doc)!),
                   run: commands.everyPage,
                 }}
-                pageNumbers={{ disabled: hasPageNumbers(doc), run: commands.pageNumbers }}
+                pageNumbers={{ label: hasPageNumbers(doc) ? t('Page number options') : t('Add page numbers'), run: commands.pageNumbers }}
                 contentsList={{ label: findContents(doc) ? t('Update the contents list') : t('Add a contents list'), run: commands.contentsList }}
                 spreads={{ on: !!doc.spreads, run: commands.spreads }}
               />}
@@ -5085,6 +5226,18 @@ export default function App() {
                     onGradientStop={setGradientStop}
                     flow={textTarget?.flow && doc ? { box: textTarget.flow.index + 1, boxes: storyBoxes(doc, textTarget).length } : null}
                     onIntoShapes={pickedText && pickedTexts <= 1 && canBeShapes(pickedText) && !tableTarget ? () => void wordsIntoShapes() : undefined}
+                    pageNumbers={
+                      pickedText?.pageNumber && pickedTexts <= 1 ? (
+                        <PageNumberOptions
+                          numbering={pickedText.numbering ?? {}}
+                          onChange={(patch, mergeKey) => {
+                            const next = { ...pickedText.numbering, ...patch }
+                            for (const key of Object.keys(next) as (keyof PageNumbering)[]) if (next[key] === undefined) delete next[key]
+                            editor.change(t('Page numbers'), (d) => ({ ...d, layers: d.layers.map((l) => (l.id === pickedText.id && l.kind === 'text' ? { ...l, numbering: next } : l)) }), { mergeKey: mergeKey && `numbering-${mergeKey}` })
+                          }}
+                        />
+                      ) : undefined
+                    }
                     onLetterCase={pickedText && !tableTarget && !pickedText.pageNumber && hasCase(pickedText.flow?.full ?? pickedText.text) ? changeLetterCase : undefined}
                     onContinue={!tableTarget && pickedText && !pickedText.everyPage && !textEdit && pickedTexts <= 1 && !pickedText.along && !pickedText.style.bend ? continueInAnotherBox : undefined}
                     along={textTarget?.along ? { at: textTarget.along.at, flip: textTarget.along.flip } : null}
@@ -5334,8 +5487,18 @@ export default function App() {
         />
       )}
       {dialog === 'export' && doc && (
-        <ExportDialog doc={doc} initialFormat={exportFormat} onExport={download} onClose={() => setDialog(null)} />
+        <ExportDialog
+          doc={doc}
+          initialFormat={exportStart.format}
+          initialSheet={exportStart.sheet}
+          picked={pickedToSave}
+          startWithPicked={exportStart.picked}
+          onExport={download}
+          onShare={(options) => void share(options)}
+          onClose={() => setDialog(null)}
+        />
       )}
+      {dialog === 'show' && doc && <FullScreenShow doc={doc} onClose={() => setDialog(null)} />}
       {dialog === 'rename' && doc && (
         <RenameDialog
           name={doc.name}

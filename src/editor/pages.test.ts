@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { resizeDocument } from './documentOps.ts'
-import { addPage, allPages, changeEveryPage, facingPage, goToPage, movePage, pageCount, pageDocuments, pageIndex, pageOfLayer, readsRightToLeft, removePage } from './pages.ts'
+import { addPage, allPages, changeEveryPage, facingPage, goToPage, movePage, movePageTo, pageCount, pageDocuments, pageIndex, pageOfLayer, readsRightToLeft, removePage } from './pages.ts'
 import type { EditorDocument, ShapeLayer } from './types.ts'
 
 const shape = (id: string): ShapeLayer => ({
@@ -73,6 +73,23 @@ describe('pages', () => {
     expect(doc.pages).toBeUndefined()
     expect(doc.layers.map((l) => l.id)).toEqual(['a'])
     expect(removePage(doc)).toBe(doc)
+  })
+
+  it('puts a page anywhere in the row, with the open page staying open', () => {
+    let doc = design()
+    for (const id of ['b', 'c', 'd']) doc = { ...addPage(doc), layers: [shape(id)], activeLayerId: id }
+    doc = goToPage(doc, 1)
+    const order = (d: typeof doc) => allPages(d).map((p) => p.layers[0]?.id).join('')
+    expect(order(doc)).toBe('abcd')
+    const last = movePageTo(doc, 0, 3)
+    expect(order(last)).toBe('bcda')
+    expect([pageIndex(last), last.layers[0].id]).toEqual([0, 'b'])
+    const first = movePageTo(doc, 1, 0)
+    expect(order(first)).toBe('bacd')
+    expect([pageIndex(first), first.layers[0].id]).toEqual([0, 'b'])
+    expect(order(movePageTo(doc, 3, 1))).toBe('adbc')
+    expect(movePageTo(doc, 2, 2)).toBe(doc)
+    expect(movePageTo(doc, 2, 9)).toBe(doc)
   })
 
   it('resizes every page together', () => {

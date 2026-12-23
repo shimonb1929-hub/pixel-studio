@@ -382,7 +382,7 @@ test('painting only outside the selected area changes nothing', async ({ page })
   await expect(page.getByRole('button', { name: /^Layer: / })).toHaveCount(0)
 })
 
-test('undo keys wait until a drag is let go', async ({ page }) => {
+test('an undo key in the middle of a drag takes back only the drag', async ({ page }) => {
   const size = await newDesign(page)
   await page.getByRole('button', { name: 'Red', exact: true }).click()
   await selectRect(page, size, 100, 100, 200, 200)
@@ -393,8 +393,17 @@ test('undo keys wait until a drag is let go', async ({ page }) => {
   await page.mouse.move(from.x, from.y)
   await page.mouse.down()
   await page.mouse.move(from.x + 40, from.y, { steps: 4 })
-  // Undoing now would take away the very thing being dragged.
-  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z')
+  // Undoing now must not take away the very thing being dragged: it goes back to where it was.
+  await page.keyboard.press('Control+z')
+  await page.mouse.move(from.x + 100, from.y, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(async () => (await designPixel(page, size, 110, 150)).slice(0, 3)).toEqual(RED)
+  expectColor(await designPixel(page, size, 290, 150), WHITE)
+  expect(await undoLabel(page)).not.toContain('Undo move')
+
+  // The next drag works as always.
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
   await page.mouse.move(from.x + 100, from.y, { steps: 4 })
   await page.mouse.up()
   await expect.poll(async () => (await designPixel(page, size, 290, 150)).slice(0, 3)).toEqual(RED)

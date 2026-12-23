@@ -100,6 +100,8 @@ export interface TextTool {
 // Drawing new shapes with the Shapes tool: `draft` dresses a box in the current shape settings.
 export interface ShapeDrawing {
   draft: (box: TransformBox) => ShapeLayer
+  // The shape's own width over height, kept with Shift and when it's dropped with a click.
+  ratio: number
   onDraw: (box: TransformBox) => void
   // A click on a shape or text that's already there picks it instead of dropping a new shape.
   onPick: (layerId: string) => void
@@ -533,8 +535,9 @@ function drawHoverOutline(ctx: CanvasRenderingContext2D, box: TransformBox, view
 }
 
 // The box a shape drag makes. Lines go from where you pressed to the pointer; other shapes fill
-// the rectangle between them. Shift makes squares and circles, or keeps lines at 45° steps.
-function shapeDragBox(drag: ShapeDrag, line: boolean, thickness: number): TransformBox {
+// the rectangle between them. Shift makes squares and circles (or keeps a ready shape's own
+// proportions), or keeps lines at 45° steps.
+function shapeDragBox(drag: ShapeDrag, line: boolean, thickness: number, ratio: number): TransformBox {
   const { start, current } = drag
   if (line) {
     let angle = Math.atan2(current.y - start.y, current.x - start.x)
@@ -542,7 +545,12 @@ function shapeDragBox(drag: ShapeDrag, line: boolean, thickness: number): Transf
     const length = Math.max(1, Math.hypot(current.x - start.x, current.y - start.y))
     return { cx: start.x + (Math.cos(angle) * length) / 2, cy: start.y + (Math.sin(angle) * length) / 2, width: length, height: Math.max(1, thickness), rotation: angle }
   }
-  const rect = drag.constrain ? squareFromCorners(start, current) : rectFromCorners(start, current)
+  let rect = rectFromCorners(start, current)
+  if (drag.constrain) {
+    // Squeezed so the shape's own proportions become a square, and stretched back.
+    const square = squareFromCorners({ x: start.x / ratio, y: start.y }, { x: current.x / ratio, y: current.y })
+    rect = { x: square.x * ratio, y: square.y, width: square.width * ratio, height: square.height }
+  }
   return { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2, width: Math.max(1, rect.width), height: Math.max(1, rect.height), rotation: 0 }
 }
 
@@ -1132,7 +1140,7 @@ export function CanvasView(props: CanvasViewProps) {
     const shape = shapeRef.current
     if (p.shapes && shape?.moved) {
       const draft = p.shapes.draft({ cx: 0, cy: 0, width: 1, height: 1, rotation: 0 })
-      const box = shapeDragBox(shape, draft.geometry.type === 'line', draft.outline?.width ?? 1)
+      const box = shapeDragBox(shape, draft.geometry.type === 'line', draft.outline?.width ?? 1, p.shapes.ratio)
       ctx.save()
       ctx.setTransform(dpr * p.viewport.zoom, 0, 0, dpr * p.viewport.zoom, dpr * p.viewport.panX, dpr * p.viewport.panY)
       drawShape(ctx, p.shapes.draft(box))
@@ -1486,7 +1494,7 @@ export function CanvasView(props: CanvasViewProps) {
     const draft = shapes.draft({ cx: 0, cy: 0, width: 1, height: 1, rotation: 0 })
     const line = draft.geometry.type === 'line'
     const p = propsRef.current
-    let box = shapeDragBox(drag, line, draft.outline?.width ?? 1)
+    let box = shapeDragBox(drag, line, draft.outline?.width ?? 1, shapes.ratio)
     // A press that slipped a little is taken as a click: lining up would squash so small a shape to
     // a speck nobody can see.
     if (!drag.moved || Math.max(box.width, line ? 0 : box.height) * p.viewport.zoom < SNAP_DISTANCE) {
@@ -1498,7 +1506,7 @@ export function CanvasView(props: CanvasViewProps) {
       }
       // A click drops a shape of a handy size, centered where you clicked.
       const size = Math.max(8, Math.round(Math.min(p.doc.width, p.doc.height) * 0.25))
-      box = { cx: drag.start.x, cy: drag.start.y, width: line ? size * 1.4 : size, height: line ? Math.max(1, draft.outline?.width ?? 1) : size, rotation: 0 }
+      box = { cx: drag.start.x, cy: drag.start.y, width: line ? size * 1.4 : size * Math.sqrt(shapes.ratio), height: line ? Math.max(1, draft.outline?.width ?? 1) : size / Math.sqrt(shapes.ratio), rotation: 0 }
     }
     shapes.onDraw(box)
     requestOverlay()
@@ -2164,7 +2172,7 @@ export function CanvasView(props: CanvasViewProps) {
       if (!shape.moved && Math.hypot(event.clientX - shape.startClient.x, event.clientY - shape.startClient.y) >= clickSlop(event)) shape.moved = true
       shape.lined = null
       if (shape.moved && !event.altKey) {
-        const box = shapeDragBox(shape, false, 1)
+        const box = shapeDragBox(shape, false, 1, propsRef.current.shapes?.ratio ?? 1)
         if (box.width > 1 && box.height > 1) shape.lined = linedUp(polygonBounds(boxCorners(box))!, shape.others, snapPage())
       }
       requestOverlay()
