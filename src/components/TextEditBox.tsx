@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { cssGradient } from '../editor/gradient.ts'
 import { photoPlacement } from '../editor/photoFill.ts'
 import type { TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
 import { fontStack } from '../text/fonts.ts'
-import { hasRtlLetters, resolveAlign, type DropCap, type TabGap, type TextLayout } from '../text/layout.ts'
+import { firstStrongDirection, hasRtlLetters, type Direction, type DropCap, type TabGap, type TextLayout } from '../text/layout.ts'
 import { editSpans, raiseShift, styledPieces, tidySpans } from '../text/spans.ts'
 import { dropCapShift, dropCapStyle, straightBox, textLayout } from '../text/textLayer.ts'
 import { avoidMargins } from '../text/avoid.ts'
@@ -51,7 +51,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   const height = Math.abs(box.height)
   // What the box shows, so a change from outside (a word made bold) draws it again, and typing
   // (which the browser has already shown) doesn't.
-  const shown = useRef<{ text: string; spans: string; gap: number; cap: string; marks: string } | null>(null)
+  const shown = useRef<{ text: string; spans: string; gap: number; cap: string; marks: string; sides: string } | null>(null)
   const latest = useRef(editing)
   latest.current = editing
   // Letters being put together by the keyboard (accents, phone keyboards): the box isn't drawn again
@@ -69,13 +69,14 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     const spans = JSON.stringify(layer.spans ?? [])
     const gap = layout.paragraphGap ?? 0
     const cap = capKey(layout.dropCap)
-    const marks = lineMarks(layout)
+    const marks = lineMarks(layout, !!layer.avoid?.length || !!layout.dropCap)
     const marksKey = JSON.stringify([...marks.tabs, ...marks.hyphens])
-    if (shown.current && shown.current.text === layer.text && shown.current.spans === spans && shown.current.gap === gap && shown.current.cap === cap && shown.current.marks === marksKey) return
+    const sides = paragraphSides(layer.text, style, layout)
+    if (shown.current && shown.current.text === layer.text && shown.current.spans === spans && shown.current.gap === gap && shown.current.cap === cap && shown.current.marks === marksKey && shown.current.sides === sides.join()) return
     const focused = document.activeElement === el
     const keep = focused ? selectedRange(el) : null
-    paint(el, layer.text, layer.spans, style, !!layer.photo, gap, layout.dropCap && capLook(layer, layout.dropCap), marks)
-    shown.current = { text: layer.text, spans, gap, cap, marks: marksKey }
+    paint(el, layer.text, layer.spans, style, !!layer.photo, gap, layout.dropCap && capLook(layer, layout.dropCap), marks, sides)
+    shown.current = { text: layer.text, spans, gap, cap, marks: marksKey, sides: sides.join() }
     if (keep) selectRange(el, keep.start, keep.end)
   })
 
@@ -179,12 +180,14 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     const keepsParagraphs = !el.querySelector(`[${PARAGRAPH}]`) || paragraphsHold(el)
     // The big first letter is drawn again when it's a different letter now, or typing went into
     // its box past the letter.
-    const cap = textLayout({ ...layer, text, spans }).dropCap
+    const next = textLayout({ ...layer, text, spans })
+    const cap = next.dropCap
     const shownCap = el.querySelector<HTMLElement>(`[${CAP}]`)
     const keepsCap = cap ? shownCap?.textContent === cap.text && isFirstLetter(el, shownCap) : !shownCap
     // Tabs and words broken at line ends are set from the layout, so they're drawn again too.
     const keepsMarks = !text.includes('\t') && !layer.text.includes('\t') && !(layer.style.hyphenate && layer.wrap)
-    shown.current = keepsParagraphs && keepsCap && keepsMarks ? { text, spans: JSON.stringify(readSpans(el, layer.style) ?? []), gap: textLayout(layer).paragraphGap ?? 0, cap: shown.current?.cap ?? '', marks: shown.current?.marks ?? '' } : null
+    const sides = paragraphSides(text, layer.style, next).join()
+    shown.current = keepsParagraphs && keepsCap && keepsMarks && sides === shown.current?.sides ? { text, spans: JSON.stringify(readSpans(el, layer.style) ?? []), gap: textLayout(layer).paragraphGap ?? 0, cap: shown.current?.cap ?? '', marks: shown.current?.marks ?? '', sides } : null
     latest.current.onChange(text, spans)
   }
 
@@ -201,13 +204,12 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   const e = z * (box.cx - (cos * fx * width) / 2 + (sin * fy * height) / 2) + viewport.panX
   const f = z * (box.cy - (sin * fx * width) / 2 - (cos * fy * height) / 2) + viewport.panY
 
-  // Text that grows as you type gets room for the next letter on the side it grows toward.
-  const align = resolveAlign(style.align, layout.direction)
+  // Text that grows as you type gets room for the next letter.
   const curved = isCurved(layer)
   const wraps = layer.wrap && !curved
   const room = wraps ? 0 : style.size
-  // Curved text grows from its middle.
-  const offset = align === 'right' && !curved ? -room : align === 'center' || curved ? -room / 2 : 0
+  // Room on both sides, as a line can read the other way from the rest of the text.
+  const offset = -room
 
   // A photo inside the letters shows through them while typing, placed exactly as on the design.
   const place = layer.photo && photoPlacement(layer.photo, width, height)
@@ -219,13 +221,14 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
         backgroundRepeat: 'no-repeat',
       }
     : style.gradient
-      ? { backgroundImage: cssGradient(style.gradient) }
+      ? { backgroundImage: cssGradient(style.gradient), backgroundSize: `${width}px ${height}px`, backgroundPosition: `${room}px 0`, backgroundRepeat: 'no-repeat' }
       : null
 
   const matrix = `matrix(${a}, ${b}, ${c}, ${d}, ${e}, ${f})`
   // Text that flows around pictures and shapes: blocks floating at the sides of each row keep the
   // same room free as on the design, so the lines wrap the same way while typing.
   const lineHeight = style.size * style.lineHeight
+  const rowHeight = Math.floor(lineHeight * 64) / 64
   // A list's markers go inside the room each row has, so a row with something beside it starts
   // its words that much further in.
   const indent = layout.indent ?? 0
@@ -268,14 +271,19 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
       style={{
         transformOrigin: '0 0',
         transform: `${matrix} translateX(${offset}px)`,
-        width: width + room,
+        width: width + 2 * room,
         height,
       }}
     >
-      {margins.map((margin, row) => [
-        <div key={`l${row}`} aria-hidden="true" className="pointer-events-none" style={{ float: 'left', clear: 'left', width: margin.left, height: lineHeight }} />,
-        <div key={`r${row}`} aria-hidden="true" className="pointer-events-none" style={{ float: 'right', clear: 'right', width: margin.right, height: lineHeight }} />,
-      ])}
+      {margins.flatMap((margin, row) =>
+        (['left', 'right'] as const).flatMap((side) => {
+          const gap = margin[side] > 0 ? ROW_GAP : 0
+          return [
+            gap ? <div key={`${side}${row}gap`} aria-hidden="true" className="pointer-events-none" style={{ float: side, clear: side, width: 0, height: gap }} /> : null,
+            <div key={`${side}${row}`} aria-hidden="true" className="pointer-events-none" style={{ float: side, clear: side, width: margin[side], height: rowHeight - gap }} />,
+          ]
+        }),
+      )}
       <div
         ref={ref}
         role="textbox"
@@ -321,7 +329,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
         }}
         className="m-0 block select-text border-0 bg-transparent p-0 outline-none"
         style={{
-          width: width + room,
+          width: width + 2 * room,
           height,
           fontFamily: fontStack(style.font),
           fontSize: `${style.size}px`,
@@ -336,16 +344,22 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
           // A photo or gradient shows through the letters, like on the design.
           ...(through ? { ...through, backgroundClip: 'text', WebkitBackgroundClip: 'text' } : {}),
           whiteSpace: wraps ? 'pre-wrap' : 'pre',
-          overflowWrap: 'break-word',
+          // Beside a picture or a big first letter, a word with no room there goes on below, as on the
+          // design; a word too long for a whole line is split where the design splits it.
+          overflowWrap: layer.avoid?.length || layout.dropCap ? 'normal' : 'break-word',
           textAlign: style.align === 'auto' ? 'start' : style.align,
           direction: layout.direction,
           // With no direction chosen, each paragraph reads the way its first letter does.
           unicodeBidi: style.direction === 'auto' ? 'plaintext' : 'normal',
           fontKerning: 'normal',
+          // The language set above is only for spelling: some fonts (Frank Ruhl Libre) have other
+          // numbers for text marked as Hebrew, which the design isn't.
+          ...({ WebkitLocale: '"en"' } as CSSProperties),
           // A word broken at the end of a line shows a plain hyphen, as on the design.
           hyphenateCharacter: '"-"',
           // A list keeps room for its markers at the side lines start from.
-          paddingInlineStart: layout.indent ?? 0,
+          paddingInlineStart: room + (layout.indent ?? 0),
+          paddingInlineEnd: room,
         }}
       />
     </div>
@@ -353,6 +367,10 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     </>
   )
 }
+
+// Browsers round a line's height to 1/64 of a pixel, so a line can reach a hair into the row below.
+// The blocks at a row's sides start this far below its top, so they never move the line above.
+const ROW_GAP = 1
 
 // Lines under or through the letters, placed like the ones drawn on the design.
 function decorationCss(style: TextStyle): { textDecorationLine: string; textDecorationThickness?: string; textUnderlineOffset?: string } {
@@ -418,20 +436,22 @@ function capNode(look: CapLook, base: TextStyle, photoInside: boolean): HTMLElem
 const TAB = 'data-tab'
 
 // Where a word breaks at the end of a line: a soft hyphen, which the browser shows as a hyphen
-// only there. It isn't part of the text.
+// only there, or a place to break with nothing shown. It isn't part of the text.
 const SHY = 'data-shy'
 
 // Where the layout puts each Tab's end (by its place in the text) and where words break.
 interface LineMarks {
   tabs: [number, number][]
-  hyphens: number[]
+  // The sign put in at each place, if any.
+  hyphens: [number, string][]
 }
 
-function lineMarks(layout: TextLayout): LineMarks {
+function lineMarks(layout: TextLayout, splits: boolean): LineMarks {
   const tabs: [number, number][] = []
-  const hyphens: number[] = []
+  const hyphens: [number, string][] = []
   for (const line of layout.lines) {
-    if (line.hyphen) hyphens.push(line.end)
+    if (line.hyphen) hyphens.push([line.end, '\u00ad'])
+    else if (line.split && splits) hyphens.push([line.end, ''])
     if (!line.tabStops) continue
     let i = 0
     for (let at = line.start; at < line.end; at++) if (line.text[at - line.start] === '\t') tabs.push([at, line.tabStops[i++] ?? 0])
@@ -494,35 +514,47 @@ function TabLeaders({ layout, style, matrix, width, height }: { layout: TextLayo
   )
 }
 
+// Which way each paragraph reads, for text of several paragraphs with Hebrew or Yiddish in it. Then
+// each paragraph gets a block of its own: browsers put a paragraph without letters (a price, an empty
+// line) on the left, and let the paragraph before turn the brackets and numbers of the next one.
+function paragraphSides(text: string, style: TextStyle, layout: TextLayout): Direction[] {
+  if (!text.includes('\n') || !hasRtlLetters(text)) return []
+  return text.split('\n').map((paragraph) => (style.direction === 'auto' ? (firstStrongDirection(paragraph) ?? layout.direction) : style.direction))
+}
+
 // Fills the box with the text, each different look in its own piece. With room between
-// paragraphs (`gap`), each paragraph gets its own block. A big first letter goes first, in a box
-// of its own.
-function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, base: TextStyle, photoInside = false, gap = 0, cap?: CapLook, marks: LineMarks = { tabs: [], hyphens: [] }) {
+// paragraphs (`gap`) or with each paragraph reading its own way (`sides`), each paragraph gets
+// its own block. A big first letter goes first, in a box of its own.
+function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, base: TextStyle, photoInside = false, gap = 0, cap?: CapLook, marks: LineMarks = { tabs: [], hyphens: [] }, sides: Direction[] = []) {
   const tabs = new Map(marks.tabs)
-  const hyphens = new Set(marks.hyphens)
+  const hyphens = new Map(marks.hyphens)
   el.replaceChildren()
   let into: HTMLElement = el
+  let count = 0
+  const blocks = gap > 0 || sides.length > 0
   const paragraph = () => {
     const block = document.createElement('span')
     block.setAttribute(PARAGRAPH, '')
     block.style.display = 'block'
     // Each paragraph still reads the way its first letter does.
-    block.style.unicodeBidi = 'inherit'
+    const side = sides[count++]
+    if (side) block.style.direction = side
+    block.style.unicodeBidi = side ? 'normal' : 'inherit'
     el.appendChild(block)
     into = block
   }
-  if (gap > 0) paragraph()
+  if (blocks) paragraph()
   if (cap) into.appendChild(capNode(cap, base, photoInside))
   for (const piece of styledPieces(spans, base, cap ? cap.cap.end : 0, text.length)) {
     const whole = text.slice(piece.start, piece.end)
     // Cut at each line break (kept with the paragraph it ends) when paragraphs have blocks.
-    const parts = gap > 0 ? (whole.match(/[^\n]*\n|[^\n]+/g) ?? []) : [whole]
+    const parts = blocks ? (whole.match(/[^\n]*\n|[^\n]+/g) ?? []) : [whole]
     let at = piece.start
     for (const part of parts) {
       into.appendChild(pieceNode(part, piece.style, base, photoInside, at, tabs, hyphens))
       at += part.length
-      if (gap > 0 && part.endsWith('\n')) {
-        into.style.marginBottom = `${gap}px`
+      if (blocks && part.endsWith('\n')) {
+        if (gap > 0) into.style.marginBottom = `${gap}px`
         paragraph()
       }
     }
@@ -535,10 +567,10 @@ function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, bas
 }
 
 // The letters of a piece starting at `at` in the text, with each Tab in a piece of its own that
-// ends where the layout ends it, and a soft hyphen where a word breaks.
-function lettersNode(text: string, at: number, tabs?: Map<number, number>, hyphens?: Set<number>): Node {
+// ends where the layout ends it, and a soft hyphen (or a plain place to break) where a word breaks.
+function lettersNode(text: string, at: number, tabs?: Map<number, number>, hyphens?: Map<number, string>): Node {
   const cuts = [...(tabs?.keys() ?? [])].filter((i) => i >= at && i < at + text.length)
-  const breaks = [...(hyphens ?? [])].filter((i) => i > at && i <= at + text.length)
+  const breaks = [...(hyphens?.keys() ?? [])].filter((i) => i > at && i <= at + text.length)
   if (!cuts.length && !breaks.length) return document.createTextNode(text)
   const out = document.createDocumentFragment()
   let from = 0
@@ -549,9 +581,10 @@ function lettersNode(text: string, at: number, tabs?: Map<number, number>, hyphe
   for (const i of [...new Set([...cuts, ...breaks])].sort((a, b) => a - b)) {
     if (breaks.includes(i)) {
       plain(i - at)
-      const shy = document.createElement('span')
+      const sign = hyphens!.get(i)!
+      const shy = document.createElement(sign ? 'span' : 'wbr')
       shy.setAttribute(SHY, '')
-      shy.textContent = '\u00ad'
+      shy.textContent = sign
       out.appendChild(shy)
     }
     if (cuts.includes(i)) {
@@ -570,7 +603,7 @@ function lettersNode(text: string, at: number, tabs?: Map<number, number>, hyphe
 }
 
 // One piece of text with one look: plain letters, or letters in a piece that shows their look.
-function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside: boolean, at = 0, tabs?: Map<number, number>, hyphens?: Set<number>): Node {
+function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside: boolean, at = 0, tabs?: Map<number, number>, hyphens?: Map<number, string>): Node {
   const letters = lettersNode(text, at, tabs, hyphens)
   if (style === base) return letters
   const look = document.createElement('span')

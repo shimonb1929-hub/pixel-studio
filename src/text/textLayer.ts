@@ -55,11 +55,52 @@ function measuredBaseline(style: TextStyle, lineHeight: number): number | undefi
   return baseline
 }
 
-// Measures text exactly as it will be drawn: same font, letter spacing and direction.
-export function textMeasure(style: TextStyle): TextMeasure {
+const breaks = new Map<string, number[]>()
+let breakProbe: HTMLDivElement | null = null
+// Words of letters and numbers only (no maqaf), maybe with a sign or two at the end, never wrap inside.
+const PLAIN_WORD = /^(?!.*\u05be)[\p{Script=Latin}\p{Script=Hebrew}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{M}\p{Nd}]*[.,:;!?]*$/u
+
+// Where the browser may wrap a line inside a word like "and/or", "בית-ספר" or a web address, found by
+// letting it wrap the word in a box with no width.
+function wordBreaks(word: string): number[] {
+  if (PLAIN_WORD.test(word)) return []
+  const known = breaks.get(word)
+  if (known) return known
+  if (!breakProbe) {
+    breakProbe = document.createElement('div')
+    breakProbe.setAttribute('aria-hidden', 'true')
+    breakProbe.style.cssText = 'position:fixed;left:-10000px;top:0;width:0;visibility:hidden;white-space:pre-wrap;pointer-events:none;font:20px/40px sans-serif'
+    breakProbe.dir = 'ltr'
+    document.body.appendChild(breakProbe)
+  }
+  breakProbe.textContent = word
+  const node = breakProbe.firstChild!
+  const range = document.createRange()
+  const found: number[] = []
+  let at = 0
+  let line = 0
+  for (const letter of splitLetters(word)) {
+    range.setStart(node, at)
+    range.setEnd(node, at + letter.length)
+    const { top } = range.getBoundingClientRect()
+    if (at === 0) line = top
+    else if (top > line + 20) {
+      found.push(at)
+      line = top
+    }
+    at += letter.length
+  }
+  if (breaks.size > 5000) breaks.clear()
+  breaks.set(word, found)
+  return found
+}
+
+// Measures text exactly as it will be drawn: same font, letter spacing and direction. The spacing goes
+// by the size of the whole text, also for raised and lowered letters, which are smaller.
+export function textMeasure(style: TextStyle, spacingSize = style.size): TextMeasure {
   const ctx = measuringContext()
   const font = cssFont(style)
-  const spacing = `${style.letterSpacing * style.size}px`
+  const spacing = `${style.letterSpacing * spacingSize}px`
   ctx.font = font
   ctx.letterSpacing = spacing
   ctx.direction = 'ltr'
@@ -71,6 +112,7 @@ export function textMeasure(style: TextStyle): TextMeasure {
     ascent,
     descent,
     baseline: (lineHeight) => measuredBaseline(style, lineHeight) ?? (lineHeight - (ascent + descent)) / 2 + ascent,
+    wordBreaks: typeof document === 'undefined' || !document.body ? undefined : wordBreaks,
     // One letter at any size, without letter spacing, for a big first letter.
     letter: (text, size) => {
       const key = `${prefix}letter|${size}|${text}`
@@ -106,7 +148,7 @@ export function textMeasure(style: TextStyle): TextMeasure {
 function textWidth(layer: TextLayer): RangeWidth {
   if (!layer.spans?.length) return plainWidth(layer.text, textMeasure(layer.style))
   return (start, end, direction) =>
-    styledPieces(layer.spans, layer.style, start, end).reduce((sum, piece) => sum + textMeasure(piece.style).width(layer.text.slice(piece.start, piece.end), direction), 0)
+    styledPieces(layer.spans, layer.style, start, end).reduce((sum, piece) => sum + textMeasure(piece.style, layer.style.size).width(layer.text.slice(piece.start, piece.end), direction), 0)
 }
 
 // Each look's font, so every letter is drawn with a font that has it.

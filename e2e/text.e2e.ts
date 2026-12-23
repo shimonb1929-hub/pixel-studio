@@ -181,6 +181,49 @@ test('what you see while typing is exactly what you get: Hebrew, Yiddish, Englis
   expect(different / ink, `${different} of ${ink} ink pixels moved`).toBeLessThan(0.01)
 })
 
+// Texts whose lines used to sit differently while typing: a line without letters in Hebrew text, one
+// line in English under a Hebrew one, brackets and numbers after a paragraph that reads the other way,
+// emoji, words that wrap at a hyphen or a slash, and numbers in a font with Hebrew ones of its own.
+for (const { name, text, box: wide, font } of [
+  { name: 'a line with only a price in Hebrew text', text: ['מבצע היום', '3.50', 'הכל חדש'], box: [120, 460] },
+  { name: 'an English line in Hebrew typed where you clicked', text: ['שלום לכולם', 'Hello', '50%!'], box: null },
+  { name: 'brackets and emoji after an English paragraph', text: ['Big sale', 'מחיר {b} ב-12 (iPhone) 😀 50% הנחה'], box: [40, 460] },
+  { name: 'words that wrap at a hyphen or a slash', text: ['שדרות בן-גוריון רמת־גן and/or this/that בית-ספר'], box: [40, 250] },
+  { name: 'prices in Frank Ruhl Libre', text: ['רק ב $99.99 במקום $129.99 היום'], box: [40, 460], font: 'frank' },
+] as { name: string; text: string[]; box: [number, number] | null; font?: string }[]) {
+  test(`shown while typing exactly as on the design: ${name}`, async ({ page }) => {
+    const size = await newDesign(page, 500, 400)
+    await page.addStyleTag({ content: '[aria-label="Type your text"] { caret-color: transparent !important; } [data-typing-handles] { display: none; }' })
+    await page.keyboard.press('t')
+    if (wide) await drag(page, size, [[wide[0], 40], [wide[1], 80]])
+    else await clickAt(page, size, 400, 60)
+    const box = typingBox(page)
+    await expect(box).toBeFocused()
+    for (const [i, line] of text.entries()) {
+      if (i) await page.keyboard.press('Enter')
+      await page.keyboard.insertText(line)
+    }
+    if (font) {
+      await textPanel(page).getByRole('button', { name: /^Font:/ }).click()
+      await textPanel(page).getByLabel('Find a font').fill(font)
+      await textPanel(page).getByRole('option', { name: 'Frank Ruhl Libre' }).click()
+      await expect(textPanel(page).getByRole('button', { name: 'Font: Frank Ruhl Libre' })).toBeVisible()
+    }
+    // Inside the dashed frame drawn around text being typed (a box that grows has room outside it).
+    const typed = (await box.boundingBox())!
+    const inset = wide ? 4 : 25
+    const inside = { x: Math.round(typed.x) + inset, y: Math.round(typed.y) + 4, width: Math.round(typed.width) - 2 * inset, height: Math.round(typed.height) - 8 }
+    const whileTyping = (await page.screenshot({ clip: inside })).toString('base64')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('b')
+    await page.mouse.move(5, 5)
+    await expect(page.getByRole('toolbar')).toContainText('Brush')
+    const { ink, different } = await compareShots(page, whileTyping, (await page.screenshot({ clip: inside })).toString('base64'))
+    expect(ink).toBeGreaterThan(500)
+    expect(different / ink, `${different} of ${ink} ink pixels moved`).toBeLessThan(0.05)
+  })
+}
+
 test('even edges stretch a line with numbers and English in it exactly as shown while typing', async ({ page }) => {
   const size = await newDesign(page, 500, 400)
   await page.addStyleTag({ content: '[aria-label="Type your text"] { caret-color: transparent !important; } [data-typing-handles] { display: none; }' })
@@ -517,9 +560,9 @@ test('picked words get their own font, boldness and color, exactly as shown whil
   await expect(box.locator('[data-look]')).toHaveText(['Sale', 'only!'])
   await expect(box).toHaveText('Sale שבת שלום today only!')
 
-  // Inside the dashed frame drawn around text being typed.
+  // Inside the dashed frame drawn around text being typed (the box has room for a letter outside it).
   const typed = (await box.boundingBox())!
-  const inside = { x: typed.x + 3, y: typed.y + 3, width: typed.width - 6, height: typed.height - 6 }
+  const inside = { x: typed.x + 25, y: typed.y + 3, width: typed.width - 50, height: typed.height - 6 }
   const whileTyping = (await page.screenshot({ clip: inside })).toString('base64')
   await page.keyboard.press('Escape')
   await page.keyboard.press('b')
@@ -803,7 +846,7 @@ test('raised and lowered letters (m², H₂O) look exactly as shown while typing
   await page.keyboard.press('End')
 
   const typed = (await box.boundingBox())!
-  const inside = { x: typed.x + 3, y: typed.y + 3, width: typed.width - 6, height: typed.height - 6 }
+  const inside = { x: typed.x + 25, y: typed.y + 3, width: typed.width - 50, height: typed.height - 6 }
   const whileTyping = (await page.screenshot({ clip: inside })).toString('base64')
   await page.keyboard.press('Escape')
   await page.keyboard.press('b')
