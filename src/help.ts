@@ -498,6 +498,14 @@ export const GOALS: Goal[] = [
     keywords: ['find', 'replace', 'search', 'typo', 'name', 'date', 'everywhere'],
   },
   {
+    id: 'join-files',
+    goal: msg('Join several files into one design'),
+    how: msg('Open one of them, then open the page options (⋯ beside the pages) and choose Add pages from a file. You can pick PDFs, Word documents, photos and Pixel Studio projects together.'),
+    action: 'pages-from-file',
+    pro: 'Insert Pages, Place, Combine Files',
+    keywords: ['join', 'merge', 'combine', 'pdf', 'word', 'pages', 'insert pages', 'add pages', 'put together', 'append', 'one file'],
+  },
+  {
     id: 'paste-words',
     goal: msg('Bring in words from Word, an email or a web page'),
     how: msg('Copy the words there, then press Ctrl+V here (Cmd+V on a Mac). Bold words, headings and lists stay. While typing, Ctrl+Shift+V pastes just the plain words.'),

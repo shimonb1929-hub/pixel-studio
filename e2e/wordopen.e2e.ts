@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { deflateRawSync } from 'node:zlib'
-import { clickAt, expectDesignSize } from './helpers.ts'
+import { clickAt, expectDesignSize, newDesign } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const pageButtons = (page: Page) => page.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name: /^Page \d+$/ })
@@ -97,4 +97,34 @@ test('a Hebrew Word document reads from the right, on every page', async ({ page
 test('a Word file from long ago says what to do', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({ name: 'old.doc', mimeType: 'application/msword', buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) })
   await expect(page.getByText('This is an older kind of Word file')).toBeVisible()
+})
+
+test('the pages of a Word document and a photo go after the open page, and one undo takes them away', async ({ page }) => {
+  await newDesign(page)
+  const document = zip({ 'word/document.xml': `<w:document ${W}><w:body>${p('First')}<w:p><w:r><w:br w:type="page"/></w:r></w:p>${p('Second')}${SECTION}</w:body></w:document>` })
+  const photo = Buffer.from(
+    await page.evaluate(() => {
+      const canvas = Object.assign(window.document.createElement('canvas'), { width: 300, height: 200 })
+      canvas.getContext('2d')!.fillRect(0, 0, 300, 200)
+      return canvas.toDataURL('image/png').split(',')[1]
+    }),
+    'base64',
+  )
+  const pages = page.getByRole('navigation', { name: 'Pages' })
+  const chooser = page.waitForEvent('filechooser')
+  // With one page there is no page menu yet, so it's found by searching.
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('merge pdf')
+  await page.getByRole('option', { name: /Add pages from a file/ }).first().click()
+  await (await chooser).setFiles([
+    { name: 'Letter.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: document },
+    { name: 'photo.png', mimeType: 'image/png', buffer: photo },
+  ])
+  await expect(page.getByText('3 pages were added after this one.')).toBeVisible()
+  await expect(pages.getByRole('button', { name: /^Page \d+$/ })).toHaveCount(4)
+  await expect.poll(() => layerNames(page)).toEqual(['First'])
+  await expectDesignSize(page, 833, 667)
+  await page.keyboard.press('Control+z')
+  await expect(pages.getByRole('button', { name: /^Page \d+$/ })).toHaveCount(0)
+  await expect.poll(() => layerNames(page)).toEqual([])
 })

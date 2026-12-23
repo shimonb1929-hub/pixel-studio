@@ -110,6 +110,7 @@ import {
   MAX_DOCUMENT_SIDE,
 } from './editor/document.ts'
 import { cropDocument, documentBytes, flipDocument, resizeDocument, rotateDocument } from './editor/documentOps.ts'
+import { addDesignPages } from './editor/joinDesigns.ts'
 import { numberingOf } from './editor/pageNumbers.ts'
 import { matchSize, type MatchSide } from './editor/matchSize.ts'
 import { canPickLike, likeIt, type LikeBy } from './editor/similar.ts'
@@ -164,7 +165,7 @@ import { PictureHelper, type PictureHelperKind } from './components/PictureHelpe
 import { centerTogether, lineUp, moveTogether, spreadOut, thingCount, tidyUp, type LineUpEdge } from './editor/organize.ts'
 import { sampleColor } from './editor/sample.ts'
 import { clearSelected, copySelected, editArea, fillArea, fillSelected, isBlank, type Piece } from './editor/pixels.ts'
-import { decodeProject, designThumbnail, encodeProject } from './editor/project.ts'
+import { decodeProject, designThumbnail, encodeProject, MAX_PAGES } from './editor/project.ts'
 import { describeVersion } from './editor/time.ts'
 import type { LayerOverride } from './editor/render.ts'
 import { invertSelection, refineSelection, selectAll, selectionInfo, type Selection, type SelectionMode, type SelectionShape } from './editor/selection.ts'
@@ -702,7 +703,7 @@ export default function App() {
   const workspaceRef = useRef<HTMLElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // What the next picked file is for: opening a design, adding a photo, or filling a shape (its id).
-  const fileModeRef = useRef<'open' | 'place' | { into: string } | { swap: string }>('open')
+  const fileModeRef = useRef<'open' | 'place' | 'pages' | { into: string } | { swap: string }>('open')
   const strokeActiveRef = useRef(false)
   const pendingDiscardRef = useRef<(() => void) | null>(null)
   // After picking a color, go back to the drawing tool you came from.
@@ -2469,6 +2470,34 @@ export default function App() {
     })
   }
 
+  // The pages of other files (designs, PDFs, Word documents, photos) after the open page, as one step.
+  async function addFilePages(files: File[]) {
+    const opened: EditorDocument[] = []
+    let leftOut = 0
+    let said: string | undefined
+    if (files.length > 1) inform(t('Opening {count} files…', { count: files.length }))
+    for (const file of files) {
+      try {
+        const { doc: next, skipped, note } = await openDesignFileWithNote(file)
+        opened.push(next)
+        leftOut += skipped
+        said ??= note
+      } catch (e) {
+        problem(errorMessage(e))
+      }
+    }
+    settle()
+    const d = current()
+    if (!d || opened.length === 0) return
+    const { doc: next, added, left } = addDesignPages(d, opened)
+    if (added === 0) return problem(t('A design can have up to {count} pages, and this one is full.', { count: MAX_PAGES }))
+    editor.change(t('Add pages from a file'), () => next, { bytes: opened.reduce((sum, page) => sum + pageDocuments(page).reduce((all, p) => all + documentBytes(p), 0), 0) })
+    setTool('move')
+    leftOut += left
+    if (leftOut > 0) inform(t('{count} pages were added; {left} more were left out.', { count: added, left: leftOut }))
+    else inform(said ?? (added === 1 ? t('The page was added after this one.') : t('{count} pages were added after this one.', { count: added })))
+  }
+
   // Files picked or dropped to open: one design, or several pictures as one design.
   async function openFiles(files: File[]) {
     const projects = await Promise.all(files.map(isProjectDrop))
@@ -2597,12 +2626,12 @@ export default function App() {
   }
 
   // Opens the computer's file picker for one of the jobs a picked file can have.
-  function pickFile(mode: 'open' | 'place' | { into: string } | { swap: string }) {
+  function pickFile(mode: 'open' | 'place' | 'pages' | { into: string } | { swap: string }) {
     const input = fileInputRef.current
     if (!input) return
     fileModeRef.current = mode
-    input.accept = mode === 'open' ? `${OPEN_FILES},.${EXPORT_FORMATS.project.extension}` : PICTURE_FILES
-    input.multiple = mode === 'open' || mode === 'place'
+    input.accept = mode === 'open' || mode === 'pages' ? `${OPEN_FILES},.${EXPORT_FORMATS.project.extension}` : PICTURE_FILES
+    input.multiple = mode === 'open' || mode === 'place' || mode === 'pages'
     input.click()
   }
 
@@ -2611,6 +2640,7 @@ export default function App() {
     fileModeRef.current = 'open'
     if (mode === 'open') void openFiles(files)
     else if (mode === 'place') void placePhotos(files)
+    else if (mode === 'pages') void addFilePages(files)
     else if ('swap' in mode) void swapWith(files[0], mode.swap)
     else void photoInto(files[0], mode.into)
   }
@@ -4103,6 +4133,7 @@ export default function App() {
         setViewport(facing.side === 'left' ? { ...both, panX: both.panX + other.width * both.zoom } : both)
       } else setViewport(fitted(d, false))
     },
+    pagesFromFile: () => pickFile('pages'),
     copyPage: () => {
       settle()
       const d = current()
@@ -5305,6 +5336,7 @@ export default function App() {
                 onAdd={commands.addPage}
                 onOtherSizes={commands.otherSizes}
                 onCopy={commands.copyPage}
+                onFromFile={commands.pagesFromFile}
                 onMove={commands.movePage}
                 onMoveTo={commands.movePageTo}
                 onDelete={commands.deletePage}

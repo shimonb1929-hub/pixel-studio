@@ -51,6 +51,8 @@ interface PagesBarProps {
   onAdd: () => void
   onOtherSizes: () => void
   onCopy: () => void
+  // Adds the pages of other files after this one.
+  onFromFile: () => void
   onMove: (direction: 1 | -1) => void
   // A page was dragged to another place in the row.
   onMoveTo: (from: number, to: number) => void
@@ -64,7 +66,7 @@ interface PagesBarProps {
 }
 
 // The pages of the design, in a row at the bottom. With one page it's just a button to add more.
-export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, onMove, onMoveTo, onDelete, everyPage, pageNumbers, contentsList, spreads }: PagesBarProps) {
+export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, onFromFile, onMove, onMoveTo, onDelete, everyPage, pageNumbers, contentsList, spreads }: PagesBarProps) {
   const pages = allPages(doc)
   const current = pageIndex(doc)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -165,6 +167,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
   const ppi = documentPpi(doc)
   const items: { label: string; run: () => void; disabled?: boolean }[] = [
     { label: t('Copy this page'), run: onCopy },
+    { label: t('Add pages from a file…'), run: onFromFile },
     { label: t('Move page earlier'), run: () => onMove(-1), disabled: current === 0 },
     { label: t('Move page later'), run: () => onMove(1), disabled: current === pages.length - 1 },
     { label: everyPage.label, run: everyPage.run, disabled: everyPage.disabled },

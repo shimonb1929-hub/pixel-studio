@@ -4376,5 +4376,15 @@
  "Double-click the text, pick the lines and choose dots, numbers or letters beside List in the Text panel. Press Tab to put a point under the one before it.": "Double-cliquez sur le texte, choisissez les lignes et prenez des points, des numéros ou des lettres à côté de Liste dans le panneau Texte. Appuyez sur Tab pour mettre un point sous le précédent.",
  "Make a list with dots or numbers": "Faire une liste avec des points ou des numéros",
  "Bring in words from Word, an email or a web page": "Apporter des mots depuis Word, un e-mail ou une page web",
- "Copy the words there, then press Ctrl+V here (Cmd+V on a Mac). Bold words, headings and lists stay. While typing, Ctrl+Shift+V pastes just the plain words.": "Copiez les mots là-bas, puis appuyez ici sur Ctrl+V (Cmd+V sur Mac). Les mots en gras, les titres et les listes restent. Pendant la frappe, Ctrl+Maj+V colle seulement les mots."
+ "Copy the words there, then press Ctrl+V here (Cmd+V on a Mac). Bold words, headings and lists stay. While typing, Ctrl+Shift+V pastes just the plain words.": "Copiez les mots là-bas, puis appuyez ici sur Ctrl+V (Cmd+V sur Mac). Les mots en gras, les titres et les listes restent. Pendant la frappe, Ctrl+Maj+V colle seulement les mots.",
+ "A design can have up to {count} pages, and this one is full.": "Un design peut avoir jusqu'à {count} pages, et celui-ci est plein.",
+ "Add pages from a file": "Ajouter des pages d'un fichier",
+ "Add pages from a file…": "Ajouter des pages d'un fichier…",
+ "Adds the pages of another design, a PDF, a Word document or photos after this page. Pick several files to join them all.": "Ajoute après cette page les pages d'un autre design, d'un PDF, d'un document Word ou des photos. Choisissez plusieurs fichiers pour tous les réunir.",
+ "Join several files into one design": "Réunir plusieurs fichiers en un seul design",
+ "Open one of them, then open the page options (⋯ beside the pages) and choose Add pages from a file. You can pick PDFs, Word documents, photos and Pixel Studio projects together.": "Ouvrez l'un d'eux, puis les options de page (⋯ à côté des pages) et choisissez Ajouter des pages d'un fichier. Vous pouvez choisir ensemble des PDF, des documents Word, des photos et des projets Pixel Studio.",
+ "Opening {count} files…": "Ouverture de {count} fichiers…",
+ "The page was added after this one.": "La page a été ajoutée après celle-ci.",
+ "{count} pages were added after this one.": "{count} pages ont été ajoutées après celle-ci.",
+ "{count} pages were added; {left} more were left out.": "{count} pages ont été ajoutées ; {left} autres sont restées de côté."
 }

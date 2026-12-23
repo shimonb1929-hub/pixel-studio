@@ -96,6 +96,9 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   tables as real tables and pictures as pictures, in the order they're read. The words run from page
   to page and can be changed anywhere. Hebrew and Yiddish documents keep their right-to-left
   paragraphs, fonts and sizes. It is read here in the browser, by `src/editor/docx.ts`.
+- **Files joined together.** Pages › Add pages from a file puts the pages of other designs, PDFs, Word
+  documents and photos after the open page, several files at once. Pages of the same shape come in at
+  this design's size; the rest keep their own.
 - **Pasted words keep their looks.** Words copied in Word, Google Docs, an email or a web page keep
   their bold and colored words, headings and lists, in the design's own font and size; Ctrl+Shift+V
   pastes just the words. Words copied here keep their looks too, in another text or another program.

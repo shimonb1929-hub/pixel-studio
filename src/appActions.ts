@@ -96,6 +96,7 @@ export interface AppCommands {
   pageLayout: () => void
   fillPages: () => void
   copyPage: () => void
+  pagesFromFile: () => void
   everyPage: () => void
   pageNumbers: () => void
   contentsList: () => void
@@ -1202,6 +1203,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: doc && pageCount(doc) < 3 && !doc.spreads ? t('Add pages first: pages face each other from the second page on.') : undefined,
       run: c.spreads,
+    },
+    {
+      id: 'pages-from-file',
+      group: 'Pages',
+      title: t('Add pages from a file…'),
+      description: t('Adds the pages of another design, a PDF, a Word document or photos after this page. Pick several files to join them all.'),
+      keywords: ['pages', 'add pages', 'insert pages', 'place', 'import', 'merge pdf', 'join pdf', 'combine', 'join files', 'word', 'pdf', 'another design', 'append', 'put together'],
+      needsDocument: true,
+      run: c.pagesFromFile,
     },
     {
       id: 'copy-page',

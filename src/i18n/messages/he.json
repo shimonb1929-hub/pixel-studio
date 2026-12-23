@@ -4376,5 +4376,15 @@
  "Double-click the text, pick the lines and choose dots, numbers or letters beside List in the Text panel. Press Tab to put a point under the one before it.": "לחץ לחיצה כפולה על הטקסט, בחר את השורות ובחר נקודות, מספרים או אותיות ליד רשימה בלוח הטקסט. לחץ Tab כדי להכניס סעיף מתחת לסעיף שלפניו.",
  "Make a list with dots or numbers": "יצירת רשימה עם נקודות או מספרים",
  "Bring in words from Word, an email or a web page": "הבאת מילים מ-Word, מהודעת דואר או מאתר",
- "Copy the words there, then press Ctrl+V here (Cmd+V on a Mac). Bold words, headings and lists stay. While typing, Ctrl+Shift+V pastes just the plain words.": "העתק שם את המילים, ואז לחץ כאן Ctrl+V (במחשב Mac: Cmd+V). מילים מודגשות, כותרות ורשימות נשארות. בזמן הקלדה, Ctrl+Shift+V מדביק רק את המילים עצמן."
+ "Copy the words there, then press Ctrl+V here (Cmd+V on a Mac). Bold words, headings and lists stay. While typing, Ctrl+Shift+V pastes just the plain words.": "העתק שם את המילים, ואז לחץ כאן Ctrl+V (במחשב Mac: Cmd+V). מילים מודגשות, כותרות ורשימות נשארות. בזמן הקלדה, Ctrl+Shift+V מדביק רק את המילים עצמן.",
+ "A design can have up to {count} pages, and this one is full.": "בעיצוב יכולים להיות עד {count} עמודים, וזה כבר מלא.",
+ "Add pages from a file": "הוסף עמודים מקובץ",
+ "Add pages from a file…": "הוסף עמודים מקובץ…",
+ "Adds the pages of another design, a PDF, a Word document or photos after this page. Pick several files to join them all.": "מוסיף אחרי העמוד הזה את העמודים של עיצוב אחר, PDF, מסמך Word או תמונות. בחר כמה קבצים כדי לחבר את כולם.",
+ "Join several files into one design": "חיבור כמה קבצים לעיצוב אחד",
+ "Open one of them, then open the page options (⋯ beside the pages) and choose Add pages from a file. You can pick PDFs, Word documents, photos and Pixel Studio projects together.": "פתח אחד מהם, ואז פתח את אפשרויות העמוד (⋯ ליד העמודים) ובחר הוסף עמודים מקובץ. אפשר לבחור יחד קובצי PDF, מסמכי Word, תמונות ופרויקטים של Pixel Studio.",
+ "Opening {count} files…": "פותח {count} קבצים…",
+ "The page was added after this one.": "העמוד נוסף אחרי העמוד הזה.",
+ "{count} pages were added after this one.": "{count} עמודים נוספו אחרי העמוד הזה.",
+ "{count} pages were added; {left} more were left out.": "נוספו {count} עמודים; עוד {left} נשארו בחוץ."
 }
