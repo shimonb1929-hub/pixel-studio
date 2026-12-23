@@ -799,6 +799,8 @@ test('raised and lowered letters (m², H₂O) look exactly as shown while typing
   await textPanel(page).getByRole('button', { name: 'Lower' }).click()
   await expect(box.locator('[data-look]')).toHaveText(['2', '2'])
   await expect(box).toHaveText('m2 and H2O')
+  // The cursor stays in the text after a panel button, so the picked letter is let go of first.
+  await page.keyboard.press('End')
 
   const typed = (await box.boundingBox())!
   const inside = { x: typed.x + 3, y: typed.y + 3, width: typed.width - 6, height: typed.height - 6 }
@@ -904,4 +906,79 @@ test('words in Hebrew have no capitals, so the letter buttons stay away', async 
   await textPanel(page).getByRole('button', { name: 'More' }).click()
   await expect(textPanel(page).getByRole('slider', { name: 'Letter spacing' })).toBeVisible()
   await expect(textPanel(page).getByRole('button', { name: 'All capitals', exact: true })).toHaveCount(0)
+})
+
+test('undo while typing goes back word by word and look by look, and redo brings it all back', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  const box = typingBox(page)
+  await page.keyboard.type('Hello big world')
+  await page.keyboard.press('Control+Shift+ArrowLeft')
+  await textPanel(page).getByRole('button', { name: 'Italic' }).click()
+  await expect(box.locator('[data-look]')).toHaveText('world')
+  await page.keyboard.press('End')
+  await page.keyboard.type('!')
+
+  await page.keyboard.press('Control+z')
+  await expect(box).toHaveText('Hello big world')
+  await page.keyboard.press('Control+z')
+  await expect(box.locator('[data-look]')).toHaveCount(0)
+  await expect(box).toHaveText('Hello big world')
+  // The Undo button goes through the same steps, and typing goes on.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(box).toHaveText('Hello big ')
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await page.keyboard.press('Control+Shift+z')
+  await page.keyboard.press('Control+Shift+z')
+  await expect(box).toHaveText('Hello big world!')
+  await expect(box.locator('[data-look]')).toHaveText('world!')
+  await page.keyboard.press('Escape')
+  expect(await layerNames(page)).toEqual(['Hello big world!'])
+})
+
+test('after a button or slider in a panel, typing goes on in the text instead of switching tools', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  const box = typingBox(page)
+  await page.keyboard.type('One ')
+  await textPanel(page).getByRole('button', { name: 'Italic' }).click()
+  await page.keyboard.type('book ')
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await page.keyboard.type('gem ')
+  await textPanel(page).getByRole('slider', { name: 'Boldness' }).focus()
+  await page.keyboard.press('End')
+  await page.keyboard.type('hat')
+  await expect(box).toHaveText('One book gem hat')
+  await expect(box).toBeFocused()
+  await page.keyboard.press('Escape')
+  expect(await layerNames(page)).toEqual(['One book gem hat'])
+})
+
+test('a word a phone keyboard is still putting together shows whole, and is kept when you click away', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 300, 100)
+  const keyboard = await page.context().newCDPSession(page)
+  await keyboard.send('Input.imeSetComposition', { text: 'שלום', selectionStart: 4, selectionEnd: 4 })
+  await expect(typingBox(page)).toHaveText('שלום')
+  // The box is as wide as the whole word (it used to stay one letter wide).
+  expect((await typingBox(page).boundingBox())!.width).toBeGreaterThan(60)
+  await clickAt(page, size, 60, 250)
+  expect(await layerNames(page)).toEqual(['שלום'])
+})
+
+test('the size box can be emptied to type a new size', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  await page.keyboard.type('Big')
+  const field = textPanel(page).getByLabel('Text size in pixels')
+  await field.click()
+  await page.keyboard.press('End')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace')
+  await page.keyboard.type('72')
+  await expect(field).toHaveValue('72')
+  await expect(typingBox(page)).toHaveCSS('font-size', '72px')
 })
