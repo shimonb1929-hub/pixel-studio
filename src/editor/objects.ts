@@ -8,7 +8,7 @@ import { intersectRect, polygonBounds, snapRect, type Rect } from './geometry.ts
 import { canvasGradient } from './gradient.ts'
 import { photoPlacement } from './photoFill.ts'
 import { patternPath, type Pattern } from './pattern.ts'
-import { thickThinOutline, thicknessAt, outlineCap, outlineIsPlain, outlineJoin } from './outlineStyle.ts'
+import { thickThinOutline, thicknessAt, outlineCap, outlineIsPlain, outlineJoin, MITER_LIMIT, sharpestPoint } from './outlineStyle.ts'
 import { cornerNode, endDirection, mapPath, segmentCount, trimForArrow, tracePath, type ShapePath } from './path.ts'
 import { layerVersion } from './pixelVersion.ts'
 import { drawSharp, sharpMisses } from './sharp.ts'
@@ -34,9 +34,13 @@ export function isTextLayer(layer: Layer | null | undefined): layer is TextLayer
 
 // How far a shape's outline (and an arrow head) reaches past its box.
 function shapeReach(layer: ShapeLayer): number {
-  const width = layer.outline?.width ?? 0
-  const outside = layer.outline && outlinePlace(layer.geometry, layer.outline) === 'outside'
-  return (outside ? width : width / 2) + (hasArrow(layer.geometry) ? width * 2.5 : 0) + 1
+  const { geometry, outline, box } = layer
+  if (!outline || outline.width <= 0) return 1
+  const half = outlinePlace(geometry, outline) === 'outside' ? outline.width : outline.width / 2
+  // Sharp corners come to a point further out than the line is thick, and square ends stick out.
+  const pointed = outlineJoin(outline) === 'miter' ? sharpestPoint(warpedPaths(geometry, Math.abs(box.width), Math.abs(box.height), polygonPoints(geometry, Math.abs(box.width), Math.abs(box.height))), Math.abs(box.width), Math.abs(box.height)) : 1
+  const ends = outlineCap(outline, isLineShape(geometry)) === 'square' ? Math.SQRT2 : 1
+  return half * Math.max(pointed, ends) + (hasArrow(geometry) ? Math.max(outline.width * 2.5, arrowLength(arrowWidth(outline)) * 0.7) : 0) + 1
 }
 
 // The area a layer covers, in whole design pixels.
@@ -202,7 +206,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, layer: ShapeLayer): voi
       ctx.lineWidth = place === 'middle' ? outline.width : outline.width * 2
       ctx.strokeStyle = paint
       ctx.lineJoin = outlineJoin(outline)
-      ctx.miterLimit = 10
+      ctx.miterLimit = MITER_LIMIT
       ctx.lineCap = outlineCap(outline, isLineShape(geometry))
       const dash = outlineDash(outline)
       if (dash) ctx.setLineDash(dash.pattern)
