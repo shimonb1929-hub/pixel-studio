@@ -2567,7 +2567,7 @@ export default function App() {
     const target = drawingTarget()
     // On empty paper, with no drawing picked, the bucket colors the page itself.
     if (!target && !d.selection && sampleColor({ ...d, background: null }, point.x, point.y) === null) {
-      editor.change(t('Page color'), (doc) => ({ ...doc, background: color }))
+      editor.change(t('Page color'), (doc) => ({ ...doc, background: color, pageGradient: null }))
       rememberColor(color)
       return
     }

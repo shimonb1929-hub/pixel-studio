@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { designPixel, drag, expectDesignSize, newDesign, screenPoint, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectDesignSize, newDesign, screenPoint, type Size } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const pagePanel = (page: Page) => page.getByRole('region', { name: 'Page' })
@@ -199,4 +199,19 @@ test('letters can have a gradient, turned with the dots, kept while typing and i
     const colors = await row()
     return colors.length > 10 ? distance(...ends(colors)) : 999
   }).toBeLessThan(6)
+})
+
+test('Fill on a gradient page gives it one color', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('v')
+  await page.getByRole('button', { name: 'Page', exact: true }).click()
+  await pagePanel(page).getByRole('radio', { name: 'Gradient' }).click()
+  await page.keyboard.press('g')
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await clickAt(page, size, 200, 150)
+  const green = [34, 197, 94]
+  await expect.poll(async () => distance(await designPixel(page, size, 200, 10), green)).toBeLessThan(4)
+  expect(distance(await designPixel(page, size, 200, 290), green)).toBeLessThan(4)
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => distance(await designPixel(page, size, 200, 10), await designPixel(page, size, 200, 290))).toBeGreaterThan(40)
 })
