@@ -1,6 +1,6 @@
 import { brushShapes, removeBrushShape, shapePreset, subscribeBrushShapes } from '../editor/brushShapes.ts'
 import type { PushMode, PushSettings } from '../editor/push.ts'
-import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText } from 'lucide-react'
+import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText, Crop, File, Image, Maximize, Replace } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -689,6 +689,10 @@ export interface ArrangeBarControls {
   stepsBetween?: () => void
   // Set when one photo or drawing is picked: AI makes everything around the main thing see-through.
   removeBackground?: () => void
+  cropPhoto?: () => void
+  swapPhoto?: () => void
+  // Makes the photo the background.
+  fillPage?: () => void
   // Set when one photo is picked over a shape or words: puts it inside them, right where it is.
   putInside?: { name: string; put: () => void }
   // Set when one photo or drawing is picked: AI keeps the main thing sharp and blurs what's behind
@@ -739,6 +743,12 @@ export interface CropControls {
   changed: boolean
   apply: () => void
   reset: () => void
+  // The name of the photo being cropped on its own, or null when the whole design is.
+  photo: string | null
+  // Choosing between just the picked photo and the whole design. Missing when no photo is picked.
+  choosePhoto?: (only: boolean) => void
+  // Puts the frame around the whole photo, bringing back parts cropped away before.
+  showWhole?: () => void
 }
 
 function Readout({ title, description, children }: { title: string; description: string; children: ReactNode }) {
@@ -1031,7 +1041,7 @@ function PhotoToolsMenu({ name, items }: { name: string; items: (PhotoTool | fal
     <>
       <Tooltip
         title={t('Photo tools')}
-        description={t('Smart one-click helpers for “{name}”: straighten it, remove or blur the background, turn it into shapes and more. You see each result before you keep it.', { name })}
+        description={t('Everything for “{name}”: crop it, swap it for another photo, straighten it, remove or blur the background and more.', { name })}
       >
         <button
           ref={buttonRef}
@@ -1357,11 +1367,29 @@ const PAGE_PLACES: Record<LineUpEdge, string> = live({
 // The smart helpers for a picked photo. They show for a locked photo too (an opened picture starts
 // locked), since none of them moves it by accident.
 function PhotoTools({ controls, name }: { controls: ArrangeBarControls; name: string }) {
-  if (!(controls.straighten || controls.moveCorners || controls.cleanScan || controls.removeBackground || controls.blurBackground || controls.turnIntoShapes || controls.upscale || controls.findWords)) return null
+  if (!(controls.cropPhoto || controls.swapPhoto || controls.straighten || controls.moveCorners || controls.cleanScan || controls.removeBackground || controls.blurBackground || controls.turnIntoShapes || controls.upscale || controls.findWords)) return null
   return (
     <PhotoToolsMenu
       name={name}
       items={[
+        controls.cropPhoto && {
+          icon: Crop,
+          label: t('Crop this photo'),
+          description: t('Cut “{name}” down to the part you want to see. Nothing is lost: crop it again any time to show another part.', { name }),
+          run: controls.cropPhoto,
+        },
+        controls.swapPhoto && {
+          icon: Replace,
+          label: t('Swap the photo'),
+          description: t('Put another photo in the place of “{name}”, with the same size, spot and effects.', { name }),
+          run: controls.swapPhoto,
+        },
+        controls.fillPage && {
+          icon: Maximize,
+          label: t('Fill the page'),
+          description: t('Make “{name}” the background: as big as the page and behind everything else.', { name }),
+          run: controls.fillPage,
+        },
         controls.straighten && {
           icon: Ruler,
           label: t('Straighten'),
@@ -1570,23 +1598,35 @@ const CROP_SHAPES: Choice<CropShape>[] = live([
   { value: 'wide', label: '16:9', icon: RectangleHorizontal, description: msg('Wide like a TV screen, good for slides and video thumbnails.') },
 ])
 
+const CROP_WHATS: Choice<'photo' | 'design'>[] = live([
+  { value: 'photo', label: msg('This photo'), icon: Image, description: msg('Crop only the picked photo. The rest of your design stays as it is.') },
+  { value: 'design', label: msg('Whole design'), icon: File, description: msg('Crop the whole design, with everything on it.') },
+])
+
 function CropOptions({ controls }: { controls: CropControls }) {
   const [unit] = useUnit()
+  const { photo, choosePhoto, showWhole } = controls
   const shown = (pixels: number) => formatInUnit(pixels, unit, controls.ppi)
   const notYet = controls.changed ? undefined : t('Drag the frame first.')
   return (
     <>
-      <Segmented label={t("Crop shape")} value={controls.shape} choices={CROP_SHAPES} onChange={controls.onShape} />
-      <Readout title={t("New size")} description={t('How big your design will be after cropping, in {unit}.', { unit: unitShort(unit) })}>
+      {choosePhoto && <Segmented label={t('What to crop')} value={photo === null ? 'design' : 'photo'} choices={CROP_WHATS} compact onChange={(what) => choosePhoto(what === 'photo')} />}
+      <Segmented label={t("Crop shape")} value={controls.shape} choices={CROP_SHAPES} compact={!!choosePhoto} onChange={controls.onShape} />
+      <Readout title={t("New size")} description={photo === null ? t('How big your design will be after cropping, in {unit}.', { unit: unitShort(unit) }) : t('How big the photo will be after cropping, in {unit}.', { unit: unitShort(unit) })}>
         <span dir="ltr">
           {shown(controls.width)} × {shown(controls.height)} {unitShort(unit)}
         </span>
       </Readout>
       <Divider />
-      <Button variant="ghost" className="h-8 shrink-0 px-3 text-[13px]" disabled={!controls.changed} onClick={controls.reset} tip={{ title: t('Start over'), shortcut: 'Esc', description: t('Put the frame back around the whole design.'), note: notYet }}>
+      {showWhole && (
+        <Button variant="ghost" className="h-8 shrink-0 px-3 text-[13px]" onClick={showWhole} tip={{ title: t('Whole photo'), description: t('Put the frame around the whole photo. Parts that were cropped away before come back.') }}>
+          {t('Whole photo')}
+        </Button>
+      )}
+      <Button variant="ghost" className="h-8 shrink-0 px-3 text-[13px]" disabled={!controls.changed} onClick={controls.reset} tip={{ title: t('Start over'), shortcut: 'Esc', description: photo === null ? t('Put the frame back around the whole design.') : t('Put the frame back where it was.'), note: notYet }}>
         {t('Start over')}
       </Button>
-      <Button variant="primary" className="h-8 shrink-0 px-3.5 text-[13px]" disabled={!controls.changed} onClick={controls.apply} tip={{ title: t('Crop'), shortcut: 'Enter', description: t('Cut the design down to the frame. You can undo this.'), note: notYet }}>
+      <Button variant="primary" className="h-8 shrink-0 px-3.5 text-[13px]" disabled={!controls.changed} onClick={controls.apply} tip={{ title: t('Crop'), shortcut: 'Enter', description: photo === null ? t('Cut the design down to the frame. You can undo this.') : t('Keep only what is in the frame. Nothing is lost: crop it again any time to show another part.'), note: notYet }}>
         <Check size={15} />
         {t('Crop')}
       </Button>

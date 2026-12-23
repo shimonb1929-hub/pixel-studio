@@ -90,13 +90,11 @@ export function effectThumbnails(doc: EditorDocument, layer: Layer, looks: Layer
   })
 }
 
-// Joins layers into one picture layer, as they look on the design (adjustments, effects, softly
-// hidden parts, how solid and how they mix included), where the highest of them was. Hidden layers
-// are left as they are. Returns null when fewer than two of them show.
-export function mergeLayers(doc: EditorDocument, ids: string[], name: string): EditorDocument | null {
-  const chosen = new Set(ids)
-  const joined = doc.layers.filter((l) => chosen.has(l.id) && l.visible)
-  if (joined.length < 2) return null
+// Layers as one see-through picture, as they look on the design (adjustments, effects, softly
+// hidden parts, how solid and how they mix included), and where it sits. Hidden layers are left
+// out. Null when none show.
+export function layersPicture(doc: EditorDocument, layers: Layer[]): { canvas: HTMLCanvasElement; x: number; y: number } | null {
+  const joined = layers.filter((l) => l.visible)
   let area: Rect | null = null
   for (const l of joined) {
     // Adjustments like Blur can reach a little past the layer itself.
@@ -121,8 +119,19 @@ export function mergeLayers(doc: EditorDocument, ids: string[], name: string): E
     drawLayer(ctx, doc, layer)
   }
   ctx.restore()
+  return { canvas, x, y }
+}
+
+// Joins layers into one picture layer, as they look on the design, where the highest of them was.
+// Hidden layers are left as they are. Returns null when fewer than two of them show.
+export function mergeLayers(doc: EditorDocument, ids: string[], name: string): EditorDocument | null {
+  const chosen = new Set(ids)
+  const joined = doc.layers.filter((l) => chosen.has(l.id) && l.visible)
+  if (joined.length < 2) return null
+  const picture = layersPicture(doc, joined)
+  if (!picture) return null
   const top = joined[joined.length - 1]
-  const merged = layerFromCanvas(name, canvas, x, y)
+  const merged = layerFromCanvas(name, picture.canvas, picture.x, picture.y)
   const gone = new Set(joined.map((l) => l.id))
   const layers: Layer[] = []
   for (const layer of doc.layers) {

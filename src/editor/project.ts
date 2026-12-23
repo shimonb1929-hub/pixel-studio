@@ -7,6 +7,7 @@ import { BLEND_MODES, hasEffects, type BlendMode, type LayerEffects } from './ef
 import { createCanvas, createDesignId, createId, getContext2d, layerFromCanvas, MAX_LAYER_SIDE, validateDocumentSize } from './document.ts'
 import { EXPORT_FORMATS } from './fileNames.ts'
 import { pixelVersion } from './pixelVersion.ts'
+import { wholePhoto } from './wholePhoto.ts'
 import { MAX_EDGE_CHANGE, type Selection, type SelectionOp } from './selection.ts'
 import type { TransformBox } from './transform.ts'
 import type { CharacterSettings } from '../video/lips.ts'
@@ -19,7 +20,7 @@ import { tidyGroups } from './layers.ts'
 import { allPages, pageIndex } from './pages.ts'
 import { hasLayout } from './pageLayout.ts'
 import { hasGuides, MAX_GUIDES } from './guides.ts'
-import type { DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap } from './types.ts'
+import type { DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
 import type { Gradient, GradientStop } from './gradient.ts'
 import { PATTERN_KINDS, type Pattern, type PatternKind } from './pattern.ts'
 import { paintPage } from './gradient.ts'
@@ -54,9 +55,10 @@ import { MAX_DESIGN_COLORS, MAX_TEXT_STYLES } from './designStyles.ts'
 // copies (linked), bent shapes (geometry.warp) and the contents list (contents).
 // Any layer can also have a web link (link); older versions just leave it out. Version 21 added
 // video: how each thing moves (motion) and how long each page lasts as a scene (scene).
-// Older files still open.
+// Version 23 added cropped photos that keep their whole picture (whole), which comes right after the
+// photo's own pixels. Older files still open.
 
-export const PROJECT_VERSION = 22
+export const PROJECT_VERSION = 23
 
 const MAGIC = 'PXSTUDIO'
 const HEADER_BYTES = MAGIC.length + 4
@@ -106,6 +108,8 @@ export interface ProjectPixelLayer extends ProjectLayerBase {
   // The length of this layer's PNG, which comes right after the previous picture's.
   bytes: number
   character?: CharacterSettings
+  // The whole picture a cropped photo was cut from: its picture comes right after the photo's own.
+  whole?: { x: number; y: number; width: number; height: number; bytes: number }
 }
 
 export type ProjectFill =
@@ -157,7 +161,7 @@ export type ProjectLayer = ProjectPixelLayer | ProjectShapeLayer | ProjectTextLa
 
 // The PNGs a layer brings along, in order: its pixels or its photo, then its hidden parts.
 function pictureSizes(layer: ProjectLayer): number[] {
-  const own = layer.kind === 'raster' ? [layer.bytes] : layer.kind === 'text' ? (layer.photo ? [layer.photo.bytes] : []) : layer.kind === 'table' ? [] : layer.fill.kind === 'photo' ? [layer.fill.bytes] : []
+  const own = layer.kind === 'raster' ? (layer.whole ? [layer.bytes, layer.whole.bytes] : [layer.bytes]) : layer.kind === 'text' ? (layer.photo ? [layer.photo.bytes] : []) : layer.kind === 'table' ? [] : layer.fill.kind === 'photo' ? [layer.fill.bytes] : []
   return layer.hide ? [...own, layer.hide.bytes] : own
 }
 
@@ -763,12 +767,19 @@ function readLayer(layer: unknown): ProjectLayer {
   }
   const box = layer.box === null || layer.box === undefined ? null : readBox(layer.box)
   const character = layer.character === undefined ? undefined : (readCharacter(layer.character) ?? damaged())
-  return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes, ...(character ? { character } : {}) }
+  const whole = layer.whole === undefined ? undefined : readWhole(layer.whole, layer.width, layer.height)
+  return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes, ...(character ? { character } : {}), ...(whole ? { whole } : {}) }
+}
+
+function readWhole(value: unknown, width: number, height: number): ProjectPixelLayer['whole'] {
+  if (!isRecord(value) || !isWhole(value.width, 1, MAX_LAYER_SIDE) || !isWhole(value.height, 1, MAX_LAYER_SIDE) || !isWhole(value.bytes, 1, Number.MAX_SAFE_INTEGER)) damaged()
+  if (!isWhole(value.x, 0, value.width - width) || !isWhole(value.y, 0, value.height - height)) damaged()
+  return { x: value.x, y: value.y, width: value.width, height: value.height, bytes: value.bytes }
 }
 
 function picturePixels(layer: ProjectLayer): number {
   const hidden = layer.hide ? layer.hide.width * layer.hide.height : 0
-  if (layer.kind === 'raster') return layer.width * layer.height + hidden
+  if (layer.kind === 'raster') return layer.width * layer.height + (layer.whole ? layer.whole.width * layer.whole.height : 0) + hidden
   if (layer.kind === 'text') return (layer.photo ? layer.photo.width * layer.photo.height : 0) + hidden
   if (layer.kind === 'table') return hidden
   return (layer.fill.kind === 'photo' ? layer.fill.width * layer.fill.height : 0) + hidden
@@ -908,7 +919,8 @@ function canvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
 // The pictures a layer brings along: its pixels, or the photo inside a shape or text, then its
 // hidden parts.
 function layerPictures(layer: Layer): HTMLCanvasElement[] {
-  const own = layer.kind === 'raster' ? [layer.canvas] : layer.kind === 'text' ? (layer.photo ? [layer.photo.canvas] : []) : layer.kind === 'table' ? [] : layer.fill.kind === 'photo' ? [layer.fill.canvas] : []
+  const whole = layer.kind === 'raster' && wholePhoto(layer)
+  const own = layer.kind === 'raster' ? (whole ? [layer.canvas, whole.canvas] : [layer.canvas]) : layer.kind === 'text' ? (layer.photo ? [layer.photo.canvas] : []) : layer.kind === 'table' ? [] : layer.fill.kind === 'photo' ? [layer.fill.canvas] : []
   return layer.hide ? [...own, layer.hide.canvas] : own
 }
 
@@ -930,7 +942,19 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
     ...(layer.textWrap && layer.kind !== 'text' ? { textWrap: layer.textWrap } : {}),
   }
   if (layer.kind === 'raster') {
-    return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.canvas.width, height: layer.canvas.height, box: layer.box, bytes: sizes[0], ...(layer.character ? { character: layer.character } : {}) }
+    const whole = wholePhoto(layer)
+    return {
+      ...base,
+      kind: 'raster',
+      x: layer.x,
+      y: layer.y,
+      width: layer.canvas.width,
+      height: layer.canvas.height,
+      box: layer.box,
+      bytes: sizes[0],
+      ...(layer.character ? { character: layer.character } : {}),
+      ...(whole ? { whole: { x: whole.x, y: whole.y, width: whole.canvas.width, height: whole.canvas.height, bytes: sizes[1] } } : {}),
+    }
   }
   if (layer.kind === 'text') {
     const { photo } = layer
@@ -1038,7 +1062,8 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
   if (info.blend) extras.blend = info.blend
   if (info.kind === 'raster') {
     const canvas = await decodePicture(pngs[0], info.width, info.height)
-    return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}) }
+    const whole: WholePhoto | null = info.whole ? { canvas: await decodePicture(pngs[1], info.whole.width, info.whole.height), x: info.whole.x, y: info.whole.y, part: canvas, version: pixelVersion(canvas) } : null
+    return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}), ...(whole ? { whole } : {}) }
   }
   if (info.kind === 'table') {
     const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl } = info

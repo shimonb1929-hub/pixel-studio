@@ -105,6 +105,19 @@ export interface PixelLayer extends LayerBase {
   // A talking character: the pixels show him resting, and in the video he is drawn again for each
   // moment, his mouth following his voice.
   character?: CharacterSettings
+  // Set on a photo that was cropped: the whole picture, so it can be cropped again another way.
+  whole?: WholePhoto
+}
+
+export interface WholePhoto {
+  canvas: HTMLCanvasElement
+  // Where the part that shows starts in the whole picture, in the picture's own pixels.
+  x: number
+  y: number
+  // The part cut out of it, and the version of its pixels then. Once the photo has other pixels
+  // (painted on, background removed), the whole picture doesn't belong to it anymore.
+  part: HTMLCanvasElement
+  version: number
 }
 
 // 'path' is a shape drawn point by point with the Pen.
