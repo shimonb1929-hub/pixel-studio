@@ -51,6 +51,24 @@ describe('finding words', () => {
     expect(findIn('גוט שבת!', findPattern('שבת', { ...loose, wholeWords: true })!)).toEqual([{ start: 4, end: 7 }])
   })
 
+  it('finds Yiddish letters and pointed Hebrew however the keyboard wrote them', () => {
+    const count = (query: string, words: string) => findIn(words, findPattern(query, { matchCase: false, wholeWords: true })!).length
+    // One sign, or a letter and its points after it, in any order.
+    const apart = 'שׁ\u05b8לום \u05e4\u05bfאַרן \u05f2\u05b7'.normalize('NFD')
+    const joined = '\ufb2a\u05b8לום \ufb4e\ufb2eרן \ufb1f'
+    expect(joined).not.toBe(apart)
+    for (const [query, words] of [
+      [apart, joined],
+      [joined, apart],
+      [joined, joined],
+      ['\u05e9\u05c1\u05b8', '\u05e9\u05b8\u05c1'],
+      ['café', 'cafe\u0301'],
+    ])
+      expect(count(query, words), query).toBe(1)
+    // A letter without its points is another letter.
+    expect(count('\u05e4', '\ufb4e')).toBe(0)
+  })
+
   it('treats signs like ( . * + as plain letters', () => {
     expect(findIn('Price (USD) 5.00 or 5x00', findPattern('5.00', loose)!)).toEqual([{ start: 12, end: 16 }])
     expect(findIn('a (b) c', findPattern('(b)', loose)!)).toHaveLength(1)

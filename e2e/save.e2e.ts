@@ -81,6 +81,49 @@ test('reloading the page keeps the design', async ({ page }) => {
   await expectTwoLayers(page, size)
 })
 
+test('words still being typed are kept when the page is closed before clicking away', async ({ page }) => {
+  await newDesign(page)
+  await page.keyboard.press('t')
+  const box = (await page.locator('main').boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await page.keyboard.type('Dear friends')
+  await expect(saveStatus(page)).toHaveText('Saved')
+  // Still typing: saving never ends it.
+  await page.keyboard.type(' and family')
+  await expect(page.getByRole('textbox', { name: 'Type your text' })).toHaveText('Dear friends and family')
+  await expect(saveStatus(page)).toHaveText('Saving…')
+  await expect(saveStatus(page)).toHaveText('Saved')
+  await page.reload()
+  await yourDesigns(page).getByRole('button', { name: 'Open My design 1' }).click()
+  await expect(layerButtons(page).first()).toHaveText('Dear friends and family')
+})
+
+test('closing the page asks first while something is still being tried out', async ({ page }) => {
+  const size = await newDesign(page)
+  await drag(page, size, [
+    [50, 100],
+    [350, 100],
+  ])
+  await expect(saveStatus(page)).toHaveText('Saved')
+  const asks = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+  expect(await asks()).toBe(false)
+  await page.keyboard.press('a')
+  await page.getByRole('slider', { name: 'Brightness' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(asks).toBe(true)
+})
+
+test('margins set on a new design are kept', async ({ page }) => {
+  await newDesign(page)
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: 'What do you want to do?' }).fill('Margins and columns')
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Margins and columns' })
+  await dialog.getByLabel('Margin size').fill('20')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(saveStatus(page)).toHaveText('Saved')
+})
+
 test('designs nobody changed are not added to the list', async ({ page }) => {
   await page.getByRole('button', { name: /Square post/ }).click()
   await closeDesign(page)

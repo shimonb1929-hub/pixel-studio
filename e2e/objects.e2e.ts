@@ -195,6 +195,11 @@ test('any layer can be locked so it stays put', async ({ page }) => {
   ])
   expectColor(await designPixel(page, size, 150, 150), BLUE)
   expectColor(await designPixel(page, size, 300, 150), WHITE)
+  // The arrow keys leave it alone too, and say why.
+  await page.keyboard.press('Shift+ArrowRight')
+  await expect(page.getByText('“Rectangle 1” is locked. Click its lock in the Layers panel to unlock it first.')).toBeVisible()
+  expectColor(await designPixel(page, size, 105, 150), BLUE)
+  expectColor(await designPixel(page, size, 205, 150), WHITE)
   // Unlocking from the settings bar lets it move again.
   await page.getByRole('toolbar').getByRole('button', { name: 'Unlock' }).click()
   await drag(page, size, [
@@ -395,6 +400,20 @@ test('bring forward and send backward, with the buttons and the keyboard', async
   expect(await layerNames(page)).toEqual(['Rectangle 2', 'Rectangle 1'])
 })
 
+test('arrow keys leave a locked photo where it is, and say why', async ({ page }) => {
+  await page.locator('input[type=file]').setInputFiles({ name: 'beach.png', mimeType: 'image/png', buffer: await photo(page) })
+  const size = { width: 200, height: 100 }
+  await expect(page.getByRole('main').locator('canvas[aria-label]:not([data-preview])')).toHaveAttribute('aria-label', /200 by 100 pixels$/)
+  await page.keyboard.press('Control+Alt+0')
+  await page.keyboard.press('v')
+  await page.keyboard.press('Shift+ArrowRight')
+  await expect(page.getByRole('alert')).toContainText('“Picture” is locked')
+  expectColor(await designPixel(page, size, 4, 50), RED)
+  await page.getByRole('button', { name: 'Unlock Picture' }).click()
+  await page.keyboard.press('Shift+ArrowRight')
+  await expect.poll(async () => (await designPixel(page, size, 4, 50))[1]).toBeGreaterThan(200)
+})
+
 test('an opened photo is locked: painting goes on a drawing above it, and the eraser leaves it alone', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({ name: 'beach.png', mimeType: 'image/png', buffer: await photo(page) })
   const size = { width: 200, height: 100 }
@@ -537,6 +556,16 @@ test('dragging between two things evens out the gaps', async ({ page }) => {
   expectColor(await designPixel(page, size, 176, 125), WHITE)
 })
 
+test('a click with a shaky hand drops a whole shape, never a speck', async ({ page }) => {
+  const size = await newDesign(page)
+  // The hand slips 5 pixels, near the middle of the page, where both ends line up with it.
+  await drawShape(page, size, 'Oval', [198, 148], [202, 151])
+  await expectPickedSize(page, 75, 75)
+  await drawShape(page, size, 'Line', [60, 60], [64, 63])
+  expect(await layerNames(page)).toEqual(['Line 1', 'Oval 1'])
+  await expectPickedSize(page, 105, 8)
+})
+
 test('with the Shapes tool, clicking a shape picks it instead of adding another', async ({ page }) => {
   const size = await newDesign(page)
   await drawShape(page, size, 'Rectangle', [100, 100], [200, 200])
@@ -549,6 +578,29 @@ test('with the Shapes tool, clicking a shape picks it instead of adding another'
   await page.keyboard.press('u')
   await clickAt(page, size, 300, 60)
   expect(await layerNames(page)).toEqual(['Rectangle 2', 'Rectangle 1'])
+})
+
+test('a half see-through shape stays one thing: its fill never shows through its outline', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('u')
+  await page.getByRole('radio', { name: 'Rectangle' }).click()
+  await drag(page, size, [
+    [50, 50],
+    [350, 250],
+  ])
+  await shapePanel(page).getByRole('button', { name: 'Outline color' }).click()
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await shapePanel(page).getByRole('slider', { name: 'Outline width' }).focus()
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowRight')
+  const opacity = page.getByLabel('How solid')
+  await opacity.focus()
+  for (let i = 0; i < 5; i++) await opacity.press('Shift+ArrowLeft')
+  await expect(opacity).toHaveAttribute('aria-valuetext', '50%')
+  // Half of the outline is outside the shape and half over its fill; both halves look the same.
+  const paleGreen: [number, number, number] = [145, 226, 175]
+  expectColor(await designPixel(page, size, 200, 48), paleGreen)
+  expectColor(await designPixel(page, size, 200, 52), paleGreen)
+  expectColor(await designPixel(page, size, 200, 150), [157, 173, 254])
 })
 
 test('outlines and lines can be dashed or dotted, and stay that way in a project file', async ({ page }) => {

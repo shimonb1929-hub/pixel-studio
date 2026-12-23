@@ -8,7 +8,7 @@ import { intersectRect, polygonBounds, snapRect, type Rect } from './geometry.ts
 import { canvasGradient } from './gradient.ts'
 import { photoPlacement } from './photoFill.ts'
 import { patternPath, type Pattern } from './pattern.ts'
-import { thickThinOutline, thicknessAt, outlineCap, outlineIsPlain, outlineJoin } from './outlineStyle.ts'
+import { thickThinOutline, thicknessAt, outlineCap, outlineIsPlain, outlineJoin, MITER_LIMIT, sharpestPoint } from './outlineStyle.ts'
 import { cornerNode, endDirection, mapPath, reversePath, segmentCount, trimForArrow, trimPathStart, tracePath, type ShapePath } from './path.ts'
 import { layerVersion } from './pixelVersion.ts'
 import { drawSharp, sharpMisses } from './sharp.ts'
@@ -34,9 +34,13 @@ export function isTextLayer(layer: Layer | null | undefined): layer is TextLayer
 
 // How far a shape's outline (and an arrow head) reaches past its box.
 function shapeReach(layer: ShapeLayer): number {
-  const width = layer.outline?.width ?? 0
-  const outside = layer.outline && outlinePlace(layer.geometry, layer.outline) === 'outside'
-  return (outside ? width : width / 2) + (hasArrow(layer.geometry) ? arrowLength(width, layer.geometry) * 0.6 : 0) + 1
+  const { geometry, outline, box } = layer
+  if (!outline || outline.width <= 0) return 1
+  const half = outlinePlace(geometry, outline) === 'outside' ? outline.width : outline.width / 2
+  // Sharp corners come to a point further out than the line is thick, and square ends stick out.
+  const pointed = outlineJoin(outline) === 'miter' ? sharpestPoint(warpedPaths(geometry, Math.abs(box.width), Math.abs(box.height), polygonPoints(geometry, Math.abs(box.width), Math.abs(box.height))), Math.abs(box.width), Math.abs(box.height)) : 1
+  const ends = outlineCap(outline, isLineShape(geometry)) === 'square' ? Math.SQRT2 : 1
+  return half * Math.max(pointed, ends) + (hasArrow(geometry) ? Math.max(outline.width * 2.5, arrowLength(outline.width, geometry) * 0.7) : 0) + 1
 }
 
 // The area a layer covers, in whole design pixels.
@@ -220,7 +224,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, layer: ShapeLayer): voi
       ctx.lineWidth = place === 'middle' ? outline.width : outline.width * 2
       ctx.strokeStyle = paint
       ctx.lineJoin = outlineJoin(outline)
-      ctx.miterLimit = 10
+      ctx.miterLimit = MITER_LIMIT
       ctx.lineCap = outlineCap(outline, isLineShape(geometry))
       const dash = outlineDash(outline)
       if (dash) ctx.setLineDash(dash.pattern)
@@ -423,6 +427,18 @@ export function drawLayerContent(ctx: CanvasRenderingContext2D, layer: Layer): v
   drawOwnContent(ctx, layer)
 }
 
+// Whether parts of a layer lie over each other: an outline over its fill, a line under its arrow
+// head, a pattern over its background, or words over a table's colors.
+export function partsOverlap(layer: Layer): boolean {
+  if (layer.kind === 'table') return true
+  if (layer.kind !== 'shape') return false
+  const { geometry, fill, outline } = layer
+  const filled = canFill(geometry) && fill.kind !== 'none'
+  if (filled && fill.kind === 'pattern' && fill.pattern.background) return true
+  if (!outline || outline.width <= 0) return false
+  return hasArrow(geometry) || (filled && outlinePlace(geometry, outline) !== 'outside')
+}
+
 // Everything on a layer, hidden parts too.
 export function drawOwnContent(ctx: CanvasRenderingContext2D, layer: Layer): void {
   if (layer.kind === 'shape') {
@@ -498,9 +514,16 @@ function toPixels(layer: Layer, all = false): { canvas: HTMLCanvasElement; x: nu
 // Hidden parts stay hidden in the same places. Round corners become part of the pixels.
 export function settleLayer(layer: PixelLayer): PixelLayer {
   if (!layer.box) return layer
+  const { canvas, x, y } = toPixels(layer, true)
+  return withPixels(layer, canvas, x, y)
+}
+
+// A picture with its pixels put on another canvas (a bigger one, or one trimmed to what's drawn), at
+// x, y. Hidden parts stay hidden in the same places on the design.
+export function withPixels(layer: PixelLayer, canvas: HTMLCanvasElement, x: number, y: number): PixelLayer {
   const { round: _, ...rest } = layer
-  const settled: PixelLayer = { ...rest, ...toPixels(layer, true), box: null }
-  return layer.hide ? { ...settled, hide: refitHide(layer.hide, layerFrame(layer), layerFrame(settled)) } : settled
+  const next: PixelLayer = { ...rest, canvas, x, y, box: null }
+  return layer.hide ? { ...next, hide: refitHide(layer.hide, layerFrame(layer), layerFrame(next)) } : next
 }
 
 // Hidden parts kept in one frame, moved into another without moving in the design: a pixel layer
@@ -516,6 +539,8 @@ export function refitHide(hide: LayerHide, from: Affine, to: Affine): LayerHide 
     { x: rect.x + rect.width, y: rect.y + rect.height },
   ].map((p) => applyAffine(map, p))
   const next = polygonBounds(corners)!
+  // Only slid or stretched: the same picture of hidden parts fits, just placed differently.
+  if (Math.abs(map.b) < 1e-9 && Math.abs(map.c) < 1e-9 && map.a > 0 && map.d > 0) return { canvas, rect: next }
   // Same detail as before, about.
   const detail = Math.sqrt((canvas.width * canvas.height) / Math.max(1e-12, rect.width * rect.height * Math.abs(map.a * map.d - map.b * map.c)))
   const width = Math.max(1, Math.min(MAX_HIDE_SIDE, Math.round(next.width * detail)))

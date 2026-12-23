@@ -237,3 +237,70 @@ test('a photo on the design goes inside the shape under it with one click, right
   expect((await designPixel(page, size, 105, 55)).slice(0, 3)).toEqual([255, 255, 255])
   await expect(page.getByRole('region', { name: 'Shape' }).getByRole('slider', { name: 'Photo size' })).toBeVisible()
 })
+
+test('what is faded stays with a drawing that is resized', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.getByRole('button', { name: 'Blue', exact: true }).click()
+  await page.keyboard.press('m')
+  await drag(page, size, [
+    [100, 100],
+    [300, 200],
+  ])
+  await page.keyboard.press('Alt+Backspace')
+  await page.keyboard.press('Control+d')
+  const red = async (x: number, y = 150) => (await designPixel(page, size, x, y))[0]
+
+  // The fade runs over the drawing, not over the empty paper around it.
+  await page.keyboard.press('f')
+  await fadePanel(page).getByRole('button', { name: 'Fade right' }).click()
+  await expect.poll(() => red(290)).toBeGreaterThan(235)
+  expect(await red(110)).toBe(BLUE[0])
+  const middle = await red(250)
+
+  // Resized to twice as wide, it fades at the same place in the drawing.
+  await page.keyboard.press('v')
+  await clickAt(page, size, 150, 150)
+  await drag(page, size, [
+    [300, 150],
+    [380, 150],
+  ])
+  await expect.poll(async () => Math.abs((await red(310)) - middle)).toBeLessThan(12)
+  expect(await red(110)).toBe(BLUE[0])
+  expect(await red(372)).toBeGreaterThan(235)
+})
+
+test('painting on a faded picture smaller than the page leaves the fade where it was', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.getByRole('button', { name: 'Blue', exact: true }).click()
+  await page.keyboard.press('m')
+  await drag(page, size, [
+    [100, 100],
+    [200, 200],
+  ])
+  await page.keyboard.press('Alt+Backspace')
+  // A copy only as big as the block, so painting next to it makes it grow.
+  await page.keyboard.press('Control+j')
+  await page.getByRole('button', { name: 'Delete Drawing 1', exact: true }).click()
+  await page.keyboard.press('f')
+  await fadePanel(page).getByRole('button', { name: 'Fade right' }).click()
+  const red = async (x: number, y = 150) => (await designPixel(page, size, x, y))[0]
+  await expect.poll(() => red(195)).toBeGreaterThan(235)
+  const middle = await red(170)
+
+  await page.keyboard.press('b')
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await drag(page, size, [
+    [300, 100],
+    [300, 200],
+  ])
+  expect((await designPixel(page, size, 300, 150)).slice(0, 3)).toEqual(GREEN)
+  expect(Math.abs((await red(170)) - middle)).toBeLessThan(4)
+  expect(await red(110)).toBe(BLUE[0])
+  // The newly painted part can be faded too.
+  await page.keyboard.press('f')
+  await drag(page, size, [
+    [300, 100],
+    [300, 200],
+  ])
+  expect(await red(300)).toBeGreaterThan(220)
+})

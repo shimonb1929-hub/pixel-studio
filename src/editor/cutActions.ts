@@ -39,7 +39,7 @@ function replace(doc: EditorDocument, pieces: Map<string, ShapeLayer[]>): { doc:
 }
 
 // Cut: a click cuts the line under it (the top one), a line dragged across cuts the picked shape,
-// or every shape it crosses when no shape is picked.
+// or every shape it crosses when no shape is picked or the picked one is somewhere else.
 export function cutDesign(doc: EditorDocument, from: { x: number; y: number }, to: { x: number; y: number }, click: boolean, reach: number): CutResult {
   const shapes = doc.layers.filter(editable)
   if (click) {
@@ -56,13 +56,13 @@ export function cutDesign(doc: EditorDocument, from: { x: number; y: number }, t
     }
     return { problem: t('Click right on the line of a shape to cut it there, or drag a line across a shape to cut it in two.') }
   }
-  const active = doc.layers.find((l) => l.id === doc.activeLayerId)
-  const targets = active && editable(active) ? [active] : shapes
   const pieces = new Map<string, ShapeLayer[]>()
-  for (const layer of targets) {
+  for (const layer of shapes) {
     const cut = knife(layer, from, to)
     if (cut) pieces.set(layer.id, cut.map((paths) => piece(layer, paths)))
   }
+  const picked = pieces.get(doc.activeLayerId)
+  if (picked) return replace(doc, new Map([[doc.activeLayerId, picked]]))
   if (!pieces.size) return { problem: t('Drag the line all the way across a shape to cut it in two.') }
   return replace(doc, pieces)
 }

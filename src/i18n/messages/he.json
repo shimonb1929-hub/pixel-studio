@@ -4499,5 +4499,7 @@
  "Notes at the bottom": "הערות בתחתית",
  "Puts a small number in the text where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves, in digits or in letters (א ב ג).": "שם מספר קטן בטקסט במקום הסמן, והערה עם אותו מספר בתחתית העמוד. המספרים נספרים לבד, בספרות או באותיות (א ב ג).",
  "Puts a small number where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves.": "שם מספר קטן במקום הסמן, והערה עם אותו מספר בתחתית העמוד. המספרים נספרים לבד.",
- "Type some words first. The number of the note goes after them.": "הקלד קודם כמה מילים. מספר ההערה בא אחריהן."
+ "Type some words first. The number of the note goes after them.": "הקלד קודם כמה מילים. מספר ההערה בא אחריהן.",
+ "Move to {place}": "הזזה אל {place}",
+ "\"{name}\" is not a picture or a Pixel Studio project.": "“{name}” אינו תמונה או פרויקט של Pixel Studio."
 }

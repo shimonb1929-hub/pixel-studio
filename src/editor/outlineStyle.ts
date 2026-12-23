@@ -15,6 +15,36 @@ export function outlineJoin(outline: ShapeOutline): CanvasLineJoin {
   return outline.corners === 'sharp' ? 'miter' : outline.corners === 'cut' ? 'bevel' : 'round'
 }
 
+// Corners sharper than this are cut off instead of coming to a very long point, like in other programs.
+export const MITER_LIMIT = 10
+
+// How far the sharpest corner of an outline with sharp corners reaches, counted in half thicknesses:
+// 1 along a straight line, about 1.4 at a square corner, more where two sides meet in a narrow point.
+// The paths are in a box from -0.5 to 0.5, stretched to w × h.
+export function sharpestPoint(paths: ShapePath[], w: number, h: number): number {
+  let most = 1
+  const way = (from: Point, to: Point) => {
+    const x = (to.x - from.x) * w
+    const y = (to.y - from.y) * h
+    const length = Math.hypot(x, y)
+    return length > 1e-6 ? { x: x / length, y: y / length } : null
+  }
+  for (const { nodes, closed } of paths) {
+    nodes.forEach((node, i) => {
+      if (!closed && (i === 0 || i === nodes.length - 1)) return
+      const before = nodes[(i - 1 + nodes.length) % nodes.length]
+      const after = nodes[(i + 1) % nodes.length]
+      const back = way(node, node.in) ?? way(node, before.out) ?? way(node, before)
+      const on = way(node, node.out) ?? way(node, after.in) ?? way(node, after)
+      if (!back || !on) return
+      // Half the angle between the two sides decides how long the point is.
+      const reach = 1 / Math.sqrt(Math.max(1e-9, (1 - (back.x * on.x + back.y * on.y)) / 2))
+      if (reach <= MITER_LIMIT) most = Math.max(most, reach)
+    })
+  }
+  return most
+}
+
 // Whether an outline is one plain stroke along the path: one color, one thickness, centered on the
 // edge. Its ends and corners can still be chosen (any vector format can say those).
 export function outlineIsPlain(outline: ShapeOutline | null | undefined): boolean {

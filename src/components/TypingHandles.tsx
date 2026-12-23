@@ -1,4 +1,4 @@
-import { useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { boxPoint, dragHandle, HANDLE_SIGNS, rotationKnob, type Handle, type TransformBox } from '../editor/transform.ts'
 import type { Point, TextLayer, Viewport } from '../editor/types.ts'
 import { textInBox } from '../text/textLayer.ts'
@@ -30,6 +30,14 @@ interface Drag {
   start: Point
   startBox: TransformBox
   startLayer: TextLayer
+}
+
+// A finger can miss a handle by a bit away from the words, never over them: there it puts the cursor.
+function fingerReach(sx: number, sy: number): CSSProperties {
+  const side = (away: boolean, along: boolean) => (away ? '-14px' : along ? '-6px' : '0px')
+  const up = side(sy < 0, sy === 0)
+  const down = side(sy > 0, sy === 0)
+  return { '--reach': `${up} ${side(sx > 0, false)} ${down} ${side(sx < 0, false)}` } as CSSProperties
 }
 
 export function TypingHandles({ layer, viewport, onPlace }: { layer: TextLayer; viewport: Viewport; onPlace: (layer: TextLayer) => void }) {
@@ -125,8 +133,8 @@ export function TypingHandles({ layer, viewport, onPlace }: { layer: TextLayer; 
             role="button"
             aria-label={label}
             data-handle={handle}
-            className="pointer-events-auto absolute flex h-[18px] w-[18px] touch-none items-center justify-center"
-            style={{ left: p.x - 9, top: p.y - 9, cursor: CURSORS[handle], transform: `rotate(${degrees}deg)` }}
+            className="finger-reach pointer-events-auto absolute flex h-[18px] w-[18px] touch-none items-center justify-center"
+            style={{ left: p.x - 9, top: p.y - 9, cursor: CURSORS[handle], transform: `rotate(${degrees}deg)`, ...fingerReach(sx, sy) }}
             {...events(handle)}
           >
             <span className="h-[9px] w-[9px] rounded-[2px] border-[1.5px] border-[#3366ff] bg-white" />
@@ -137,7 +145,7 @@ export function TypingHandles({ layer, viewport, onPlace }: { layer: TextLayer; 
         role="button"
         aria-label={t('Drag the round handle to turn the text')}
         data-handle="rotate"
-        className="pointer-events-auto absolute flex h-[20px] w-[20px] touch-none items-center justify-center"
+        className="finger-reach pointer-events-auto absolute flex h-[20px] w-[20px] touch-none items-center justify-center"
         style={{ left: knob.x - 10, top: knob.y - 10, cursor: CURSORS.rotate }}
         {...events('rotate')}
       >

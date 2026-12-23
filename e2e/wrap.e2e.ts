@@ -147,6 +147,31 @@ test('a numbered list flows around a shape too, exactly as shown while typing', 
   expect(await inkIn(page, size, 40, 90, 130, 80)).toBe(0)
 })
 
+test('a line right above a picture stays there while typing, also when lines are not a whole number of pixels tall', async ({ page }) => {
+  const size = await newDesign(page, 500, 500)
+  await drawShape(page, size, 'Rectangle', [40, 90], [460, 150])
+  await wrapAround(page, 'Above and below')
+  await page.keyboard.press('t')
+  await drag(page, size, [
+    [40, 40],
+    [460, 80],
+  ])
+  const field = page.getByRole('region', { name: 'Text' }).getByLabel('Text size in pixels')
+  await field.fill('26')
+  const box = typingBox(page)
+  await box.focus()
+  await page.keyboard.insertText('One')
+  // Lines 31.2 px tall: the first one fits above, and used to jump below the picture while typing.
+  const top = await box.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return range.getBoundingClientRect().top - el.getBoundingClientRect().top
+  })
+  expect(top).toBeLessThan(10)
+  await page.keyboard.press('Escape')
+  expect(await inkIn(page, size, 40, 40, 100, 34)).toBeGreaterThan(50)
+})
+
 test('text with a bigger word flows around a circle in even rows, exactly as shown while typing', async ({ page }) => {
   const size = await newDesign(page, 500, 500)
   await page.addStyleTag({ content: '[aria-label="Type your text"] { caret-color: transparent !important; } [data-typing-handles] { display: none; }' })

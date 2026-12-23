@@ -83,7 +83,8 @@ export function useCorners(editor: Editor, onProblem: (message: string) => void)
   const changes = !!live && (live.mode === 'front' || moved)
 
   function apply(): void {
-    if (live && changes) {
+    // Not if it was already kept a moment ago, by the same click.
+    if (live && changes && editor.getDoc()?.layers.includes(live.layer)) {
       const { boxed, mode, dots } = live
       const next = mode === 'fit' ? fitToCorners(boxed, dots.fit) : faceFront(boxed, dots.front)
       editor.change(mode === 'fit' ? t('Fit to a place') : t('Face front'), (d) => replaceLayer(d, next), { bytes: next.canvas.width * next.canvas.height * 4 })

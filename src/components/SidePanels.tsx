@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp, Layers, PanelsTopLeft, RotateCcw, X, type LucideIcon } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEscape } from '../hooks/useEscape.ts'
 import { t } from '../i18n/i18n.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Button, ScrollRegion } from './ui.tsx'
@@ -294,6 +295,7 @@ function YourPanels({ layout, onChange, onPutBack, canPutBack }: YourPanelsProps
     window.addEventListener('pointerdown', away)
     return () => window.removeEventListener('pointerdown', away)
   }, [open])
+  useEscape(open, () => setOpen(false))
 
   const iconButton =
     'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-subtle hover:text-ink disabled:pointer-events-none disabled:opacity-30'
@@ -308,9 +310,8 @@ function YourPanels({ layout, onChange, onPutBack, canPutBack }: YourPanelsProps
       ref={boxRef}
       className="relative mt-2 flex shrink-0 justify-center"
       onKeyDown={(event) => {
-        // Keys pressed here stay here, so they never change the design.
-        event.stopPropagation()
-        if (event.key === 'Escape') setOpen(false)
+        // Keys pressed in the open list stay in it, so they never change the design.
+        if (open) event.stopPropagation()
       }}
     >
       <Tooltip side="top" title={t('Your panels')} description={t('Choose which panels you see here, their order, and how wide they are.')}>
@@ -422,7 +423,10 @@ function PanelSheet({ panels, layers, settingsName, settingsIcon: SettingsIcon, 
     <aside
       aria-label={t('Panels')}
       className={`fixed z-30 flex flex-col gap-2 border border-line bg-shell p-2 shadow-float ${
-        phone ? 'inset-x-0 bottom-0 h-[min(68vh,560px)] rounded-t-3xl pt-1' : 'bottom-3 end-3 top-[130px] w-[320px] rounded-[20px]'
+        phone
+          ? 'inset-x-0 bottom-0 h-[min(68vh,560px)] rounded-t-3xl pt-1'
+          : // A phone on its side is so short that the panel takes all of its height.
+            'bottom-3 end-3 top-[130px] w-[320px] rounded-[20px] [@media(max-height:560px)]:bottom-2 [@media(max-height:560px)]:top-2'
       }`}
     >
       {phone && <span aria-hidden className="mx-auto mt-1 h-1 w-10 shrink-0 rounded-full bg-line" />}

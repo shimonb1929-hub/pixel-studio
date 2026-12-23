@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { designPixel, drag, expectColor, newDesign, WHITE, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, newDesign, WHITE, type Size } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -112,4 +112,43 @@ test('pages come back from a project file', async ({ page }) => {
   await pageButtons(page).nth(1).click()
   await expectPixel(page, size, 200, 100, WHITE)
   await expectPixel(page, size, 200, 200, RED)
+})
+
+test('printing and PDFs wait for the letters of pages not opened yet', async ({ page }) => {
+  const size = await newDesign(page)
+  await pagesBar(page).getByRole('button', { name: 'Add page' }).click()
+  await page.keyboard.press('t')
+  await clickAt(page, size, 200, 100)
+  await page.keyboard.type('שלום')
+  await pageButtons(page).nth(0).click()
+  await expect(page.locator('header').getByText('Saved', { exact: true })).toBeVisible()
+
+  // Opened again on page 1, over a slow connection: the Hebrew letters of page 2 take their time.
+  await page.reload()
+  let arrive = () => {}
+  const arrived = new Promise<void>((resolve) => (arrive = resolve))
+  await page.route(/\/fonts\/.*hebrew-wght.*\.woff2/, async (route) => {
+    await arrived
+    await route.continue()
+  })
+  await page.evaluate(() => {
+    const w = window as unknown as { printed: boolean; print: () => void }
+    w.printed = false
+    w.print = () => (w.printed = true)
+  })
+  const printed = () => page.evaluate(() => (window as unknown as { printed: boolean }).printed)
+  let downloaded = false
+  page.on('download', () => (downloaded = true))
+  await page.getByRole('region', { name: 'Your designs' }).getByRole('button', { name: 'Open My design 1' }).click()
+  await expect(pageButtons(page)).toHaveCount(2)
+  await page.keyboard.press('Control+p')
+  await page.keyboard.press('Control+s')
+  const dialog = page.getByRole('dialog', { name: 'Download your design' })
+  await dialog.getByRole('radio', { name: /PDF/ }).click()
+  await dialog.getByRole('radio', { name: /^Screen/ }).click()
+  await dialog.getByRole('button', { name: 'Download' }).click()
+  await page.waitForTimeout(1500)
+  expect([await printed(), downloaded]).toEqual([false, false])
+  arrive()
+  await expect.poll(async () => [await printed(), downloaded]).toEqual([true, true])
 })

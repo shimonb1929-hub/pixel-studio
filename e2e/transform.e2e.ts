@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, expectDesignSize, expectPickedAngle, expectPickedSize, INK, newDesign, WHITE, type Size, tinyCorner } from './helpers.ts'
+import { addPlainPhoto, clickAt, designPixel, drag, expectColor, expectDesignSize, expectPickedAngle, expectPickedSize, INK, newDesign, WHITE, type Size, tinyCorner } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -183,6 +183,25 @@ test('cropping from the left moves the design so the kept part stays put', async
   expectColor(await designPixel(page, cropped, 150, 150), RED)
 })
 
+test('adding a photo with a crop frame still open crops once, and the photo stays whole', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('c')
+  await drag(page, size, [
+    [0, 0],
+    [150, 100],
+  ])
+  await addPlainPhoto(page, 'plain', 100, 50, 'rgb(239, 68, 68)')
+  await expectDesignSize(page, 250, 200)
+  const cropped = { width: 250, height: 200 }
+  expect(await undoLabel(page)).toContain('Undo add photo')
+  // The photo is in the middle of what is left.
+  await page.keyboard.press('Control+0')
+  await page.keyboard.press('Control+Alt+0')
+  expectColor(await designPixel(page, cropped, 100, 95), RED)
+  expectColor(await designPixel(page, cropped, 150, 105), RED)
+  expectColor(await designPixel(page, cropped, 210, 160), WHITE)
+})
+
 test('crop shapes and crop to selection', async ({ page }) => {
   const size = await newDesign(page)
   await page.keyboard.press('c')
@@ -267,6 +286,35 @@ test('the fill bucket colors inside an outline', async ({ page }) => {
   expect(await undoLabel(page)).toContain('Undo fill area')
   await page.keyboard.press('Control+z')
   expectColor(await designPixel(page, size, 200, 150), WHITE)
+})
+
+test('the fill bucket colors a page and letters that had a gradient', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('v')
+  await page.getByRole('button', { name: 'Page', exact: true }).click()
+  await page.getByRole('region', { name: 'Page' }).getByRole('radio', { name: 'Gradient' }).click()
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 150)
+  await page.keyboard.type('IIIIII')
+  await page.keyboard.press('Escape')
+  const textPanel = page.getByRole('region', { name: 'Text' })
+  await textPanel.getByLabel('Text size in pixels').fill('90')
+  await textPanel.getByLabel('Text size in pixels').press('Enter')
+  await textPanel.getByRole('radio', { name: 'Gradient' }).click()
+
+  await page.keyboard.press('g')
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await clickAt(page, size, 380, 20)
+  expectColor(await designPixel(page, size, 380, 20), RED)
+  expectColor(await designPixel(page, size, 380, 280), RED)
+
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await clickAt(page, size, 80, 150)
+  await expect(page.getByRole('button', { name: /^Layer: IIIIII/ })).toHaveAttribute('aria-pressed', 'true')
+  const row = await Promise.all(Array.from({ length: 60 }, (_, i) => designPixel(page, size, 60 + i, 185)))
+  expect(row.some((c) => GREEN.every((v, k) => Math.abs(v - c[k]) < 12))).toBe(true)
+  // Only green letters on red paper, nothing in between.
+  expect(row.every((c) => c[2] < 120)).toBe(true)
 })
 
 test('the fill bucket stays inside the selection', async ({ page }) => {

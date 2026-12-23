@@ -191,3 +191,23 @@ export async function compareShots(page: Page, a: string, b: string) {
     [a, b] as const,
   )
 }
+
+// Adds a photo of one plain color from the menu, on its own layer in the middle.
+export async function addPlainPhoto(page: Page, name: string, width: number, height: number, color: string) {
+  const base64 = await page.evaluate(
+    async ([w, h, fill]) => {
+      const canvas = new OffscreenCanvas(w as number, h as number)
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = fill as string
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
+      return btoa(String.fromCharCode(...bytes))
+    },
+    [width, height, color],
+  )
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await (await chooser).setFiles({ name: `${name}.png`, mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
+  await expect(page.getByRole('button', { name: `Layer: ${name}` })).toBeVisible()
+}

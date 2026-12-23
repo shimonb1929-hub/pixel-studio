@@ -7,6 +7,9 @@ export const test = base.extend<{ watchErrors: void }>({
       const errors: string[] = []
       page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
       page.on('pageerror', (error) => errors.push(String(error)))
+      // Listening from the start: when a test first listens right before a key opens a file window, the
+      // window can open before the browser is told about it.
+      page.on('filechooser', () => {})
       await page.goto('/')
       await use()
       expect(errors, 'console errors').toEqual([])

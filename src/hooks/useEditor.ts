@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { coverRect, getContext2d } from '../editor/document.ts'
+import { coverRect, plainContext2d } from '../editor/document.ts'
 import type { Rect } from '../editor/geometry.ts'
 import { History } from '../editor/history.ts'
 import { insertLayerAboveActive, selectLayer, updatePixelLayer } from '../editor/layers.ts'
@@ -127,7 +127,7 @@ export function useEditor(): Editor {
     const current = docRef.current
     const layer = current?.layers.find((l) => l.id === layerId)
     if (!current || !layer || layer === grown) return null
-    const next = updatePixelLayer(current, layerId, { canvas: grown.canvas, x: grown.x, y: grown.y, box: grown.box })
+    const next = updatePixelLayer(current, layerId, { canvas: grown.canvas, x: grown.x, y: grown.y, box: grown.box, hide: grown.hide })
     setDoc(next)
     return { kind: 'structure', before: docState(current), after: docState(next) }
   }
@@ -268,7 +268,7 @@ export function useEditor(): Editor {
       local.height = Math.min(layer.canvas.height, Math.ceil(area.y + area.height - layer.y)) - local.y
       if (local.width <= 0 || local.height <= 0) return
       const before = copyRegion(layer.canvas, local)
-      const ctx = getContext2d(layer.canvas)
+      const ctx = plainContext2d(layer.canvas)
       ctx.save()
       draw(ctx, layer)
       ctx.restore()

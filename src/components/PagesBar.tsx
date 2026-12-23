@@ -8,6 +8,7 @@ import type { DesignPage, EditorDocument } from '../editor/types.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { unitShort } from './unitWords.ts'
 import { documentPpi, formatInUnit, useUnit } from '../editor/units.ts'
+import { useEscape } from '../hooks/useEscape.ts'
 import { t } from '../i18n/i18n.ts'
 
 const THUMB_HEIGHT = 36
@@ -71,6 +72,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
   const current = pageIndex(doc)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const rowRef = useRef<HTMLOListElement>(null)
 
   useEffect(() => {
     if (!menuOpen) return
@@ -80,10 +82,15 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
     window.addEventListener('pointerdown', close)
     return () => window.removeEventListener('pointerdown', close)
   }, [menuOpen])
+  useEscape(menuOpen, () => setMenuOpen(false))
+
+  // With more pages than fit in the row, the page being worked on is always one you can see.
+  useEffect(() => {
+    rowRef.current?.children[current]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [current, pages.length])
 
   // Dragging a page along the row: which one, and the gap it would land in (0 is before the first).
   const [drag, setDrag] = useState<{ from: number; gap: number } | null>(null)
-  const rowRef = useRef<HTMLOListElement>(null)
   // Set right after a drag, so letting go isn't also taken as a click.
   const draggedRef = useRef(false)
 
@@ -165,7 +172,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
   const sizes = new Set(pages.map((page) => `${page.width}x${page.height}`)).size > 1
   const [unit] = useUnit()
   const ppi = documentPpi(doc)
-  const items: { label: string; run: () => void; disabled?: boolean }[] = [
+  const items: { label: string; run: () => void; disabled?: boolean; phone?: boolean }[] = [
     { label: t('Copy this page'), run: onCopy },
     { label: t('Add pages from a file…'), run: onFromFile },
     { label: t('Move page earlier'), run: () => onMove(-1), disabled: current === 0 },
@@ -174,13 +181,14 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
     { label: pageNumbers.label, run: pageNumbers.run },
     ...(several ? [{ label: contentsList.label, run: contentsList.run }] : []),
     ...(pages.length > 2 || spreads.on ? [{ label: spreads.on ? t('See one page at a time') : t('See pages side by side'), run: spreads.run }] : []),
+    { label: t('Make other sizes'), run: onOtherSizes, phone: true },
     { label: t('Delete this page'), run: onDelete },
   ]
 
   return (
     <nav
       aria-label={t('Pages')}
-      className="absolute bottom-3 end-3 z-10 flex max-w-[40%] items-center gap-1 rounded-xl border border-line bg-surface/95 p-1 shadow-card backdrop-blur"
+      className={`absolute bottom-3 end-3 flex max-w-[40%] items-center gap-1 rounded-xl border border-line bg-surface/95 p-1 shadow-card backdrop-blur lg:max-w-[min(40%,calc(50%-8rem))] ${menuOpen ? 'z-30' : 'z-10'}`}
     >
       {several && (
         <ol
@@ -188,7 +196,8 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
           onClickCapture={(event) => {
             if (draggedRef.current) event.stopPropagation()
           }}
-          className="flex min-w-0 select-none items-center gap-1 overflow-x-auto">
+          className="flex min-w-0 select-none items-center gap-1 overflow-x-auto"
+        >
           {pages.map((page, i) => (
             // Side by side, each pair of pages that face each other sits together.
             <li key={page.id} onPointerDown={(event) => startDrag(event, i)} className={`relative shrink-0 ${spreads.on && i > 0 && i % 2 === 1 ? 'ms-2' : ''} ${drag?.from === i ? 'opacity-50' : ''}`}>
@@ -237,6 +246,8 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
         side="top"
         title={t('Make other sizes')}
         description={t('Make this page again at other sizes, like a phone story, a post and a banner. Everything is moved to fit each size. Pro programs call this alternate layouts or magic resize.')}
+        // On a phone the row of pages needs the room, so this is in the page options there.
+        className={several ? 'hidden md:inline-flex' : 'inline-flex'}
       >
         <button
           type="button"
@@ -262,7 +273,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
             </button>
           </Tooltip>
           {menuOpen && (
-            <div role="menu" className="absolute bottom-10 end-0 w-56 rounded-xl border border-line bg-surface p-1 shadow-float">
+            <div role="menu" className="absolute bottom-10 end-0 max-h-[calc(100vh-14rem)] w-56 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-float">
               {items.map((item) => (
                 <button
                   key={item.label}
@@ -274,7 +285,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
                     setMenuOpen(false)
                     item.run()
                   }}
-                  className="block w-full rounded-lg px-3 py-2 text-start text-[13px] text-ink hover:bg-subtle aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-transparent"
+                  className={`block w-full rounded-lg px-3 py-2 text-start text-[13px] text-ink hover:bg-subtle aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-transparent ${item.phone ? 'md:hidden' : ''}`}
                 >
                   {item.label}
                 </button>

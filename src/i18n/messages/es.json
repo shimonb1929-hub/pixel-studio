@@ -4499,5 +4499,7 @@
  "Notes at the bottom": "Notas al pie",
  "Puts a small number in the text where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves, in digits or in letters (א ב ג).": "Pone un numerito en el texto donde está el cursor, y una nota con el mismo número al pie de la página. Los números se cuentan solos, con cifras o con letras (א ב ג).",
  "Puts a small number where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves.": "Pone un numerito donde está el cursor, y una nota con el mismo número al pie de la página. Los números se cuentan solos.",
- "Type some words first. The number of the note goes after them.": "Escribe primero unas palabras. El número de la nota va después."
+ "Type some words first. The number of the note goes after them.": "Escribe primero unas palabras. El número de la nota va después.",
+ "Move to {place}": "Mover a: {place}",
+ "\"{name}\" is not a picture or a Pixel Studio project.": "“{name}” no es una imagen ni un proyecto de Pixel Studio."
 }

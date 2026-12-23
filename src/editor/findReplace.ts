@@ -19,10 +19,38 @@ export interface FindOptions {
 // A letter, a vowel point or a number: what words are made of, in every language.
 const WORD = '[\\p{L}\\p{M}\\p{N}]'
 
+const plainly = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// Yiddish and pointed Hebrew letters that some keyboards write as one sign and others as a letter
+// with its points (פֿ, אַ, שׁ), found whichever way they were typed.
+const JOINED = new Map<string, string>()
+for (let code = 0xfb1d; code <= 0xfb4e; code++) {
+  const sign = String.fromCharCode(code)
+  const apart = sign.normalize('NFD')
+  if (apart !== sign) JOINED.set(apart, sign)
+}
+
+// Points on one letter can come in any order.
+const orders = (marks: string[]): string[][] => (marks.length < 2 || marks.length > 3 ? [marks] : marks.flatMap((mark, i) => orders(marks.filter((_, at) => at !== i)).map((rest) => [mark, ...rest])))
+
+// One letter with its points or accents, in every way it can be written.
+function anyWriting(letter: string): string {
+  const [base, ...marks] = letter
+  const ways = new Set([letter.normalize('NFC')])
+  for (const order of orders(marks)) {
+    for (let n = 0; n <= order.length; n++) {
+      const start = base + order.slice(0, n).join('')
+      const sign = n ? JOINED.get(start.normalize('NFD')) : base
+      if (sign) ways.add(sign + order.slice(n).join(''))
+    }
+  }
+  return ways.size > 1 ? `(?:${[...ways].map(plainly).join('|')})` : plainly(letter)
+}
+
 // The pattern that finds the words, or null when there is nothing to find.
 export function findPattern(query: string, options: FindOptions): RegExp | null {
   if (!query) return null
-  const plain = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const plain = (query.normalize('NFD').match(/\P{M}\p{M}*|\p{M}+/gu) ?? []).map(anyWriting).join('')
   const source = options.wholeWords ? `(?<!${WORD})${plain}(?!${WORD})` : plain
   return new RegExp(source, options.matchCase ? 'gu' : 'giu')
 }

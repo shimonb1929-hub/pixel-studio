@@ -4499,5 +4499,7 @@
  "Notes at the bottom": "הערות אונטן",
  "Puts a small number in the text where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves, in digits or in letters (א ב ג).": "לייגט א קליינעם נומער אינעם טעקסט וואו דער קורסאר איז, און א הערה מיטן זעלבן נומער אונטן אויפן בלאט. די נומערן ציילן זיך אליין, מיט ציפערן אדער מיט אותיות (א ב ג).",
  "Puts a small number where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves.": "לייגט א קליינעם נומער וואו דער קורסאר איז, און א הערה מיטן זעלבן נומער אונטן אויפן בלאט. די נומערן ציילן זיך אליין.",
- "Type some words first. The number of the note goes after them.": "שרייבט קודם עטלעכע ווערטער. דער נומער פון די הערה גייט נאך זיי."
+ "Type some words first. The number of the note goes after them.": "שרייבט קודם עטלעכע ווערטער. דער נומער פון די הערה גייט נאך זיי.",
+ "Move to {place}": "רוק צו {place}",
+ "\"{name}\" is not a picture or a Pixel Studio project.": "“{name}” איז נישט קיין בילד אדער א Pixel Studio פראיעקט."
 }

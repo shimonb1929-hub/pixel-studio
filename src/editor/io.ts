@@ -145,7 +145,7 @@ export async function openDesignFileWithNote(file: File): Promise<{ doc: EditorD
     return { ...(await wordToDocument(file, files, imageFileToCanvas)), skipped: 0 }
   }
   if (file.type && !file.type.startsWith('image/') && !looksLikeTiff(file) && !(await isHeic(file))) {
-    throw new Error(`"${file.name}" is not a picture or a Pixel Studio project.`)
+    throw new Error(t('"{name}" is not a picture or a Pixel Studio project.', { name: file.name }))
   }
   const canvas = await imageFileToCanvas(file)
   if (isSvg(file)) {
@@ -221,7 +221,10 @@ export async function exportDocument(design: EditorDocument, format: ExportForma
   const doc = extras.only ? pickedDocument(design, extras.only) : design
   if (!doc) throw new Error(t('Nothing that shows is picked. Click something with Arrange first.'))
   await loadDesignFonts(doc)
-  if (format === 'pdf') return exportPdf(doc, pdf ?? { purpose: 'print', widthInches: 0, bleed: false, cropMarks: false })
+  if (format === 'pdf') {
+    for (const page of pageDocuments(doc)) await loadDesignFonts(page)
+    return exportPdf(doc, pdf ?? { purpose: 'print', widthInches: 0, bleed: false, cropMarks: false })
+  }
   if (format === 'svg') return exportSvg(doc)
   if (format === 'psd') return exportPsd(doc)
   if (format === 'gif') {

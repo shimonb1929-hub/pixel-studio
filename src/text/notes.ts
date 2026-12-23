@@ -200,7 +200,8 @@ function countAgain(doc: EditorDocument): EditorDocument {
   })
 }
 
-function withLetters({ letters: _, ...rest }: NoteOf, on: boolean): NoteOf {
+function withLetters(note: NoteOf, on: boolean): NoteOf {
+  const { letters: _, ...rest } = note
   return on ? { ...rest, letters: true } : rest
 }
 

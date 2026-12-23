@@ -155,7 +155,7 @@ export function TablePanel(props: TablePanelProps) {
   const span = props.cell && cellSpan(table, props.cell.row, props.cell.column)
   const cellColor = props.cell ? (table.cellColors?.[props.cell.row]?.[props.cell.column] ?? null) : null
   return (
-    <section aria-label={t('Table')} className="shrink-0 rounded-card border border-line bg-surface p-4 shadow-card">
+    <section data-keeps-typing="" aria-label={t('Table')} className="shrink-0 rounded-card border border-line bg-surface p-4 shadow-card">
       <div className="mb-3 flex items-center justify-between gap-2">
         <Tooltip
           title={t('Table (rows and columns)')}

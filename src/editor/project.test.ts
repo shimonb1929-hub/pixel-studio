@@ -414,6 +414,12 @@ describe('project files', () => {
     expect(() => validateManifest(manifest({ layers: [pixels({ group: { id: 3 } as never })], activeLayer: 0 }))).toThrow(ProjectError)
   })
 
+  it('opens a design with a page for every name on a long list again', () => {
+    const page = { background: '#ffffff', activeLayer: 0, layers: [words(), words(), words()] }
+    const guests = manifest({ layers: [], activeLayer: -1, pages: Array.from({ length: 600 }, () => page), page: 0 })
+    expect(validateManifest(guests).pages).toHaveLength(600)
+  })
+
   it('treats an empty selection as no selection', () => {
     expect(validateManifest({ ...manifest(), selection: { ops: [] } }).selection).toBeNull()
     expect(validateManifest({ ...manifest(), selection: undefined }).selection).toBeNull()

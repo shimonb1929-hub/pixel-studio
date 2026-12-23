@@ -53,3 +53,26 @@ test('a bar next to the picked thing has the everyday choices, and More has the 
   await clickAt(page, size, 20, 280)
   await expect(bar(page)).toHaveCount(0)
 })
+
+test('the bar keeps off the round handle, and shows on top of something that fills the page', async ({ page }) => {
+  const size = await newDesign(page, 780, 620)
+  await page.keyboard.press('u')
+  // Near the bottom there is only room above it, where the round handle is.
+  await drag(page, size, [
+    [300, 500],
+    [420, 610],
+  ])
+  const design = (await page.locator('main canvas').first().boundingBox())!
+  const knob = design.y + (design.height - size.height) / 2 + 500 - 28
+  const above = (await bar(page).boundingBox())!
+  expect(above.y + above.height).toBeLessThan(knob)
+
+  await page.keyboard.press('u')
+  await drag(page, size, [
+    [1, 1],
+    [779, 619],
+  ])
+  const hint = (await page.getByRole('status').filter({ hasText: 'Arrange' }).boundingBox())!
+  const onIt = (await bar(page).boundingBox())!
+  expect(onIt.y).toBeGreaterThan(hint.y + hint.height)
+})

@@ -116,6 +116,21 @@ test('Straighten finds a leaning horizon, shows it level, and keeps it with one 
   await expect.poll(() => lean(page, size)).toBeGreaterThan(17)
 })
 
+test('adding a photo while one is shown straightened keeps it in one undo step', async ({ page }) => {
+  const size = await newDesign(page)
+  await addPhoto(page, 'horizon')
+  await page.keyboard.press('v')
+  await clickAt(page, size, 200, 150)
+  await photoTool(page, 'Straighten')
+  await expect(panel(page)).toContainText('Turned')
+  await addPhoto(page, 'ball')
+  await page.keyboard.press('Control+z')
+  await expect(page.getByRole('button', { name: 'Layer: ball' })).toHaveCount(0)
+  await expect.poll(async () => Math.abs(await lean(page, size))).toBeLessThanOrEqual(2)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => lean(page, size)).toBeGreaterThan(17)
+})
+
 test('Esc leaves the photo as it was; search finds Straighten', async ({ page }) => {
   const size = await newDesign(page)
   await addPhoto(page, 'horizon')
