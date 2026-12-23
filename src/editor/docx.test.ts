@@ -65,13 +65,15 @@ describe('reading a Word document', () => {
     expect(looks[2]).toMatchObject({ font: 'Georgia', size: 11, align: 'right' })
   })
 
-  it('writes the dots and numbers of lists', async () => {
+  it('reads lists as lists, and writes out the markers our lists do not have', async () => {
     const list = (n: number, level = 0) => `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${n}"/></w:numPr>`
     const level = (i: number, kind: string, text: string) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${kind}"/><w:lvlText w:val="${text}"/></w:lvl>`
     const numbering = `<w:numbering ${W}><w:abstractNum w:abstractNumId="7">${level(0, 'decimal', '%1.')}${level(1, 'lowerLetter', '%1%2)')}</w:abstractNum><w:abstractNum w:abstractNumId="8">${level(0, 'bullet', '')}</w:abstractNum><w:abstractNum w:abstractNumId="9">${level(0, 'hebrew1', '%1.')}</w:abstractNum>
       <w:num w:numId="1"><w:abstractNumId w:val="7"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="8"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="9"/></w:num></w:numbering>`
     const file = await word(p('One', list(1)) + p('Inside', list(1, 1)) + p('Two', list(1)) + p('Again', list(1, 1)) + p('Dot', list(2)) + p('אחד', list(3)) + p('שתיים', list(3)), { 'numbering.xml': numbering })
-    expect(words(file.blocks[0])).toBe('1. One\n\u20031a) Inside\n2. Two\n\u20032a) Again\n• Dot\nא. אחד\nב. שתיים')
+    expect(words(file.blocks[0])).toBe('One\n\u20031a) Inside\nTwo\n\u20032a) Again\nDot\nאחד\nשתיים')
+    const looks = file.blocks[0].kind === 'text' ? file.blocks[0].runs.map((r) => [r.look.list, r.look.countOn]) : []
+    expect(looks).toEqual([['number', false], [null, false], ['number', true], [null, false], ['bullet', false], ['letter', false]])
   })
 
   it('keeps tables in their place, with joined cells, colors and a heading row', async () => {

@@ -4075,5 +4075,13 @@
  "Move in": "Mover hacia dentro",
  "Moves whole paragraphs in from the side they start from, like words someone said. Pick words while typing to move only their paragraphs.": "Mueve párrafos enteros hacia dentro desde el lado en que empiezan, como las palabras que alguien dijo. Selecciona palabras mientras escribes para mover solo sus párrafos.",
  "Slide right and the first line of each paragraph starts further in, like in a book. Slide left and it sticks out, with the other lines further in.": "Desliza a la derecha y la primera línea de cada párrafo empieza más adentro, como en un libro. Desliza a la izquierda y sobresale, con las demás líneas más adentro.",
- "Start each paragraph a little further in, like in a book": "Empezar cada párrafo un poco más adentro, como en un libro"
+ "Start each paragraph a little further in, like in a book": "Empezar cada párrafo un poco más adentro, como en un libro",
+ "Bring out": "Sacar",
+ "Brings this point back out, next to the bigger ones. Shift and Tab does the same.": "Devuelve este punto hacia fuera, junto a los más grandes. Mayús y Tab hace lo mismo.",
+ "Keep counting": "Seguir contando",
+ "Makes this a smaller point under the one before it. Pressing Tab at its start does the same.": "Lo convierte en un punto más pequeño debajo del anterior. Pulsar Tab al principio hace lo mismo.",
+ "Put under": "Poner debajo",
+ "The numbers go on from the list before this one, instead of starting again from 1.": "Los números siguen desde la lista anterior, en lugar de empezar otra vez desde 1.",
+ "Double-click the text, pick the lines and choose dots, numbers or letters beside List in the Text panel. Press Tab to put a point under the one before it.": "Haz doble clic en el texto, elige las líneas y escoge puntos, números o letras junto a Lista en el panel Texto. Pulsa Tab para poner un punto debajo del anterior.",
+ "Make a list with dots or numbers": "Hacer una lista con puntos o números"
 }

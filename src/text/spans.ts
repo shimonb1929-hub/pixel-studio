@@ -6,10 +6,10 @@ import type { SpanStyle, TextSpan, TextStyle } from '../editor/types.ts'
 
 // Letter spacing on a few letters is the space after each of them: on one letter, it's the room
 // between it and the next (pro: Kerning).
-export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'highlight', 'raise', 'letterSpacing', 'smallCaps', 'scale', 'align', 'firstLine', 'stepIn'] as const
+export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'highlight', 'raise', 'letterSpacing', 'smallCaps', 'scale', 'align', 'firstLine', 'stepIn', 'list', 'level', 'countOn'] as const
 
 // The ones that belong to a whole paragraph.
-export const PARAGRAPH_KEYS = ['align', 'firstLine', 'stepIn'] as const
+export const PARAGRAPH_KEYS = ['align', 'firstLine', 'stepIn', 'list', 'level', 'countOn'] as const
 
 // Raised and lowered letters are this much of the text's size.
 export const RAISE_SIZE = 0.62
@@ -91,10 +91,20 @@ export function editSpans(spans: TextSpan[] | undefined, base: TextStyle, before
   while (tail < before.length - head && tail < after.length - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++
   const letters = perLetter(spans, before.length)
   const inserted = after.length - head - tail
-  // A new letter at the very start takes the first letter's look.
-  const like = typed ?? (head > 0 ? letters[head - 1] : (letters[head + (before.length - head - tail)] ?? {}))
+  // New letters look like the one before them. At the very start they take the first letter's look,
+  // and at the start of any paragraph they line up and are moved in like that paragraph.
+  const behind = letters[head + (before.length - head - tail)]
+  // (A new line starts like the one it was made from.)
+  const starts = head > 0 && before[head - 1] === '\n' && after[head] !== '\n' ? letters[head] : undefined
+  const paragraph = starts ? PARAGRAPH_KEYS.map((key) => [key, starts[key]] as const) : []
+  const like = typed ?? (head > 0 ? { ...letters[head - 1], ...Object.fromEntries(paragraph) } : (behind ?? {}))
   const next = [...letters.slice(0, head), ...Array.from({ length: inserted }, () => ({ ...like })), ...letters.slice(before.length - tail)]
   return fromLetters(next, base)
+}
+
+// How one letter differs from the rest of its text.
+export function lookAt(spans: TextSpan[] | undefined, index: number): SpanStyle {
+  return spans?.find((span) => index >= span.start && index < span.end)?.style ?? {}
 }
 
 // The full look of one letter.
@@ -136,7 +146,8 @@ export function raiseShift(style: TextStyle): number {
 
 // How the paragraph starting at `start` lines up and is moved in: its first letter decides (an empty
 // last paragraph goes on like the one before it).
-export function paragraphLook(spans: TextSpan[] | undefined, base: TextStyle, text: string, start: number): Pick<TextStyle, (typeof PARAGRAPH_KEYS)[number]> {
+export function paragraphLook(spans: TextSpan[] | undefined, base: TextStyle, text: string, start: number, emptyEnd?: SpanStyle): Pick<TextStyle, (typeof PARAGRAPH_KEYS)[number]> {
+  if (emptyEnd && start === text.length) return fullLook({ ...lookAt(spans, start - 1), ...emptyEnd }, base)
   if (!spans?.length) return base
   return styleAt(spans, base, Math.min(start, text.length - 1))
 }

@@ -13,7 +13,7 @@ import { wholePhoto } from './wholePhoto.ts'
 import { MAX_EDGE_CHANGE, type Selection, type SelectionOp } from './selection.ts'
 import type { TransformBox } from './transform.ts'
 import type { CharacterSettings } from '../video/lips.ts'
-import type { ListKind, TextAlign, TextDirection } from '../text/layout.ts'
+import { MAX_LEVEL, type ListKind, type TextAlign, type TextDirection } from '../text/layout.ts'
 import { loadDesignFonts } from '../text/textLayer.ts'
 import { addFontsFromDesign, FONT_FORMATS, MAX_FONT_BYTES, OWN_FONT_ID, ownFontData, type FontFormat, type OwnFont } from '../text/ownFonts.ts'
 import { tidySpans } from '../text/spans.ts'
@@ -597,14 +597,17 @@ function readFlow(value: unknown): TextFlow {
   return { story: flow.story as string, index: flow.index as number, full, start: flow.start as number, end: flow.end as number, height: flow.height as number }
 }
 
+const isLevel = (value: unknown): value is number => Number.isInteger(value) && isBetween(value, 0, MAX_LEVEL)
+
 function readTextStyle(value: unknown): TextStyle {
   if (!isRecord(value)) damaged()
-  const { font, size, weight, italic, color, align, direction, letterSpacing, lineHeight, paragraphSpace, firstLine, stepIn, dropCap, gradient, list, bend, underline, strike, highlight, smallCaps, tabLeader, hyphenate } = value
+  const { font, size, weight, italic, color, align, direction, letterSpacing, lineHeight, paragraphSpace, firstLine, stepIn, dropCap, gradient, list, level, countOn, bend, underline, strike, highlight, smallCaps, tabLeader, hyphenate } = value
   if (typeof font !== 'string' || font.length === 0 || font.length > 100) damaged()
   if (!isBetween(size, 0.1, 100000) || !isBetween(weight, 1, 1000) || typeof italic !== 'boolean') damaged()
   if (!TEXT_ALIGNS.includes(align as TextAlign) || !TEXT_DIRECTIONS.includes(direction as TextDirection)) damaged()
   if (!isBetween(letterSpacing, -1, 5) || !isBetween(lineHeight, 0.3, 10)) damaged()
   if (list !== undefined && list !== null && !LIST_KINDS.includes(list as ListKind)) damaged()
+  if ((level !== undefined && !isLevel(level)) || (countOn !== undefined && typeof countOn !== 'boolean')) damaged()
   if (bend !== undefined && !isBetween(bend, -1, 1)) damaged()
   if (paragraphSpace !== undefined && !isBetween(paragraphSpace, 0, 10)) damaged()
   if ((firstLine !== undefined && !isBetween(firstLine, -20, 20)) || (stepIn !== undefined && !isBetween(stepIn, 0, 50))) damaged()
@@ -628,6 +631,8 @@ function readTextStyle(value: unknown): TextStyle {
     ...(dropCap ? { dropCap: dropCap as number } : {}),
     ...(gradient === undefined || gradient === null ? {} : { gradient: readGradient(gradient) }),
     ...(list ? { list: list as ListKind } : {}),
+    ...(level ? { level: level as number } : {}),
+    ...(countOn ? { countOn: true } : {}),
     ...(bend ? { bend: bend as number } : {}),
     ...(underline ? { underline: true } : {}),
     ...(strike ? { strike: true } : {}),
@@ -714,9 +719,9 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
   if (!Array.isArray(value) || value.length > MAX_TEXT_LENGTH) damaged()
   const spans = value.map((span): TextSpan => {
     if (!isRecord(span) || !Number.isInteger(span.start) || !Number.isInteger(span.end) || !isRecord(span.style)) damaged()
-    const { font, weight, italic, color, underline, strike, highlight, raise, letterSpacing, smallCaps, scale, align, firstLine, stepIn } = span.style
+    const { font, weight, italic, color, underline, strike, highlight, raise, letterSpacing, smallCaps, scale, align, firstLine, stepIn, list, level, countOn } = span.style
     const style: SpanStyle = {}
-    for (const [key, flag] of [['underline', underline], ['strike', strike], ['smallCaps', smallCaps]] as const) {
+    for (const [key, flag] of [['underline', underline], ['strike', strike], ['smallCaps', smallCaps], ['countOn', countOn]] as const) {
       if (flag === undefined) continue
       if (typeof flag !== 'boolean') damaged()
       style[key] = flag
@@ -758,6 +763,14 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
     if (stepIn !== undefined) {
       if (!isBetween(stepIn, 0, 50)) damaged()
       style.stepIn = stepIn
+    }
+    if (list !== undefined) {
+      if (list !== null && !LIST_KINDS.includes(list as ListKind)) damaged()
+      style.list = list as ListKind | null
+    }
+    if (level !== undefined) {
+      if (!isLevel(level)) damaged()
+      style.level = level
     }
     return { start: span.start as number, end: span.end as number, style }
   })
@@ -957,7 +970,7 @@ export function storiesOnce(pages: ProjectPage[]): ProjectPage[] {
     ...page,
     layers: page.layers.map((layer) => {
       if (layer.kind !== 'text' || !layer.flow) return layer
-      const { looks: _, ...flow } = layer.flow
+      const { looks: _, count: ___, ...flow } = layer.flow
       if (!seen.has(flow.story)) {
         seen.add(flow.story)
         return { ...layer, flow }

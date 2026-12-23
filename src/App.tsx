@@ -1,5 +1,5 @@
 import { unlockVoice } from './tour/voice.ts'
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import type { Action } from './actions.ts'
 import { ContextMenu } from './components/ContextMenu.tsx'
 import { buildActions, type AppCommands } from './appActions.ts'
@@ -171,7 +171,7 @@ import { colorMaskAt, paintedMaskAt } from './editor/colorSelect.ts'
 import type { StrokeResult } from './editor/stroke.ts'
 import { boxCorners, boxFromRect, describeChange, flipBox, isIdentity, normalizeAngle, rotateBox90, type TransformBox } from './editor/transform.ts'
 import { commitTransform, startTransform, transformParts, type TransformSession } from './editor/transformSession.ts'
-import type { EditorDocument, Layer, LayerGroup, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
+import type { EditorDocument, Layer, LayerGroup, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, SpanStyle, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
 import { screenToDocument } from './editor/viewport.ts'
 import { centeredViewport, fitViewport, nextZoomLevel, panBy, zoomAtPoint } from './editor/viewport.ts'
 import { useAutosave } from './hooks/useAutosave.ts'
@@ -213,6 +213,7 @@ import { fillPages, runsOffPage } from './text/fillPages.ts'
 import { changeTexts, continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
 import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textName } from './text/textLayer.ts'
 import { straighten, textAlongShape } from './text/textAlong.ts'
+import { countOn, countsOn, hasList, listKey, listRange, movePoints, paragraphAt, styleParagraphs } from './text/listPoints.ts'
 import { KEYS as SPAN_KEYS, PARAGRAPH_KEYS, sharedStyle, styleAt, styleRange, wholeParagraphs } from './text/spans.ts'
 import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
@@ -1535,7 +1536,10 @@ export default function App() {
     // Only picked words show anywhere; the typing point moving on with each letter changes nothing on
     // screen, so it doesn't draw the app again.
     const words = (pick: { start: number; end: number } | null) => !!pick && pick.end > pick.start
-    if (!words(before) && !words(next) && !!before === !!next) return
+    // Moving to another line of a text with a list in it does: the list buttons are for that line.
+    const layer = textEditRef.current?.layer
+    const otherLine = !!layer && !!before && !!next && hasList(layer) && layer.text.lastIndexOf('\n', before.start - 1) !== layer.text.lastIndexOf('\n', next.start - 1)
+    if (!words(before) && !words(next) && !!before === !!next && !otherLine) return
     setTextPickState(next)
   }
 
@@ -1802,7 +1806,8 @@ export default function App() {
       return
     }
     setTextEdit(null)
-    const { layer, original } = edit
+    const { original } = edit
+    const { emptyEnd: _, ...layer } = edit.layer
     const empty = !layer.text.trim()
     // Names follow the words, unless the text was given a name of its own.
     const autoNamed = !original || original.name === textName(original.text)
@@ -1855,6 +1860,10 @@ export default function App() {
           return changeText(layer, { spans })
         })
       } else {
+        // A list chosen with just a cursor can be for some of the lines.
+        if ('list' in patch) setTextPickState(pick)
+        const lines = 'list' in patch && pick ? listRange(textEditRef.current.layer, pick.start) : null
+        if (lines) return updateTextEdit((layer) => fitText(styleParagraphs(layer, lines, patch as SpanStyle)))
         updateTextEdit((layer) => changeText(layer, { style: patch }))
       }
       return
@@ -1872,6 +1881,22 @@ export default function App() {
       })
     } else {
       setTextDefaults((t) => ({ ...t, ...patch }))
+    }
+  }
+
+  // For a list being typed: moving its points under each other, and counting on from the list before.
+  function pointControls(): ComponentProps<typeof TextPanel>['points'] {
+    const layer = textEdit && !textEdit.cell ? textEdit.layer : null
+    if (!layer || !textPick) return undefined
+    const { start, end } = textPick
+    const under = movePoints(layer, start, end, 1)
+    const out = movePoints(layer, start, end, -1)
+    if (!listKey(layer, 'back-tab', start, end)) return undefined
+    return {
+      onUnder: under === layer ? undefined : () => updateTextEdit((l) => fitText(movePoints(l, start, end, 1))),
+      onOut: out === layer ? undefined : () => updateTextEdit((l) => fitText(movePoints(l, start, end, -1))),
+      countsOn: countsOn(layer, start),
+      onCountOn: (on) => updateTextEdit((l) => fitText(countOn(l, start, on))),
     }
   }
 
@@ -4706,7 +4731,9 @@ export default function App() {
           const cell = textEditRef.current?.cell
           if (cell) return setTextEdit(typeInCell(withCell(cell.table, cell.row, cell.column, text), cell.row, cell.column, textEdit.caret, cell.original))
           updateTextEdit((layer) => {
-            const changed = changeText(layer, { text, spans })
+            // An empty last point keeps its look only until something is typed.
+            const { emptyEnd: _, ...typed } = layer
+            const changed = changeText(typed, { text, spans })
             return textEdit.isNew && doc ? keepOnPage(changed, doc.width) : changed
           })
         },
@@ -4721,6 +4748,13 @@ export default function App() {
             }
           : undefined,
         onTab: textEdit.cell ? (back) => nextCell(back ? -1 : 1) : undefined,
+        onListKey: textEdit.cell
+          ? undefined
+          : (key, start, end) => {
+              const next = textEditRef.current && listKey(textEditRef.current.layer, key, start, end)
+              if (next) updateTextEdit(() => fitText(next))
+              return !!next
+            },
         onPlace: textEdit.cell ? undefined : (layer) => updateTextEdit(() => layer),
       }
     : null
@@ -4732,6 +4766,8 @@ export default function App() {
     : textTarget
     ? pickedWords
       ? wordsLook(textTarget, pickedWords)
+      : textEdit && !textEdit.cell && textPick
+      ? { ...textTarget.style, list: paragraphAt(textTarget, Math.min(textPick.start, textTarget.text.length)).list ?? null }
       : textTarget.style
     : null
 
@@ -5306,6 +5342,7 @@ export default function App() {
                         />
                       ) : undefined
                     }
+                    points={pointControls()}
                     onLetterCase={pickedText && !tableTarget && !pickedText.pageNumber && hasCase(pickedText.flow?.full ?? pickedText.text) ? changeLetterCase : undefined}
                     onContinue={!tableTarget && pickedText && !pickedText.everyPage && !textEdit && pickedTexts <= 1 && !pickedText.along && !pickedText.style.bend ? continueInAnotherBox : undefined}
                     onFillPages={doc && !tableTarget && pickedText && !textEdit && pickedTexts <= 1 && runsOffPage(doc, pickedText) ? goOnOverPages : undefined}

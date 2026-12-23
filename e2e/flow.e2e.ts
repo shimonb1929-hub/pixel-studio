@@ -144,3 +144,24 @@ test('a long text goes on over as many new pages as it needs, and keeps running 
   await page.keyboard.press('ControlOrMeta+z')
   await expect(pageButtons(page)).toHaveCount(0)
 })
+
+test('a numbered list that runs on into another box keeps counting there', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  await page.keyboard.press('t')
+  await drag(page, size, [
+    [20, 20],
+    [180, 40],
+  ])
+  await page.keyboard.insertText(Array.from({ length: 6 }, (_, i) => `point ${i + 1}`).join('\n'))
+  await textPanel(page).getByRole('radiogroup', { name: 'List' }).getByRole('radio', { name: 'Numbers' }).click()
+  await page.keyboard.press('Escape')
+  await textPanel(page).getByRole('button', { name: 'Continue in another box' }).click()
+  await expect(textPanel(page).getByRole('note')).toContainText('Box 2 of 2')
+
+  // Typing in the second box shows the numbers it has on the page.
+  await page.keyboard.press('Enter')
+  const editor = page.getByRole('textbox', { name: 'Type your text' })
+  const first = Number((await editor.innerText()).match(/point (\d)/)![1])
+  expect(first).toBeGreaterThan(1)
+  await expect(page.locator('[data-markers] > span').first()).toHaveText(`${first}.`)
+})

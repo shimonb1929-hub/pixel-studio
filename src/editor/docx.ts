@@ -1,4 +1,4 @@
-import { hebrewNumber, type TextAlign } from '../text/layout.ts'
+import { countPoint, firstStrongDirection, hebrewNumber, kindAt, MAX_LEVEL, pointMarker, type ListCount, type ListKind, type TextAlign } from '../text/layout.ts'
 import { romanNumber } from './pageNumbers.ts'
 import type { TableJoin, TextRaise } from './types.ts'
 import { nodeIn, nodesIn, nodesUnder, parseXml, textIn, type XmlNode } from './xml.ts'
@@ -21,6 +21,10 @@ export interface WordLook {
   align: TextAlign
   stepIn: number
   firstLine: number
+  // For a point of a list.
+  list: ListKind | null
+  level: number
+  countOn: boolean
 }
 
 export interface WordRun {
@@ -74,8 +78,8 @@ interface Letters {
 }
 
 // How a paragraph lines up and is moved in, in points.
-type Place = Pick<WordLook, 'align' | 'stepIn' | 'firstLine'>
-const PLAIN: Place = { align: 'auto', stepIn: 0, firstLine: 0 }
+type Place = Pick<WordLook, 'align' | 'stepIn' | 'firstLine' | 'list' | 'level' | 'countOn'>
+const PLAIN: Place = { align: 'auto', stepIn: 0, firstLine: 0, list: null, level: 0, countOn: false }
 
 interface Lines {
   align?: string
@@ -312,6 +316,30 @@ class Reader {
     return said ? `${step}${said} ` : ''
   }
 
+  // The point of a list that shows as Word's marker does, counted together with the points before it
+  // in this text. Null for plain words, and for markers our lists don't make: those stay words.
+  private points: ListCount = { points: [], ended: false }
+  private pointLike(marker: string, { list, level = 0, bidi }: Lines, node: XmlNode): Pick<Place, 'list' | 'level' | 'countOn'> | null {
+    const words = textIn(node)
+    if (!words.trim()) return null
+    const format = marker && level <= MAX_LEVEL ? this.lists.get(list!)?.[level]?.kind : undefined
+    const shown: ListKind | null = format === 'bullet' ? 'bullet' : format === 'decimal' ? 'number' : format === 'lowerLetter' || format === 'hebrew1' ? 'letter' : null
+    // A line break inside a point would start another one.
+    const broken = nodesUnder(node, 'br').length + nodesUnder(node, 'cr').length > 0
+    if (shown && !broken) {
+      const kind = kindAt(shown, level)
+      for (const countOn of [false, true]) {
+        const count = structuredClone(this.points)
+        const number = countPoint(count, { list: kind, level, countOn })!
+        if (shown !== 'bullet' && pointMarker(kind, level, number, firstStrongDirection(words) ?? (bidi ? 'rtl' : 'ltr')) !== marker.trim().replace(/\)$/, '.')) continue
+        this.points = count
+        return { list: kind, level, countOn }
+      }
+    }
+    countPoint(this.points, {})
+    return null
+  }
+
   private put(text: string, letters: Letters, place: Place) {
     const before = this.runs[this.runs.length - 1]
     // The end of a line looks like the words before it.
@@ -350,6 +378,8 @@ class Reader {
     }
     if (this.runs.some((run) => run.text.trim())) this.blocks.push({ kind: 'text', runs: this.runs })
     this.runs = []
+    // Words after a table, a picture or a new page are a text of their own, whose lists count afresh.
+    this.points = { points: [], ended: false }
   }
 
   private picture(drawing: XmlNode, align: TextAlign) {
@@ -464,7 +494,7 @@ class Reader {
     // Points of lists already have room for their numbers, and cells are too narrow to move words in.
     const hanging = Math.max(0, -(lines.firstLine ?? 0))
     const listed = !!lines.list && lines.list !== '0'
-    const place: Place = inTable || listed ? { align, stepIn: 0, firstLine: 0 } : { align, stepIn: Math.max(0, (lines.stepIn ?? 0) - hanging), firstLine: lines.firstLine ?? 0 }
+    const place: Place = inTable || listed ? { ...PLAIN, align } : { ...PLAIN, align, stepIn: Math.max(0, (lines.stepIn ?? 0) - hanging), firstLine: lines.firstLine ?? 0 }
     return { letters, lines, place }
   }
 
@@ -476,7 +506,10 @@ class Reader {
     }
     const before = this.blocks.length
     const length = this.runs.reduce((sum, run) => sum + run.text.length, 0)
-    this.put(this.marker(lines), letters, place)
+    const marker = this.marker(lines)
+    const point = this.pointLike(marker, lines, node)
+    Object.assign(place, point)
+    if (!point) this.put(marker, letters, place)
     this.readRuns(node, letters, place)
     const nothing = before === this.blocks.length && length === this.runs.reduce((sum, run) => sum + run.text.length, 0)
     // A paragraph holding only a picture leaves no empty line behind.
@@ -615,7 +648,8 @@ class Reader {
 export function mostUsed(runs: WordRun[]): WordLook | null {
   const votes = new Map<string, { look: WordLook; count: number }>()
   for (const { text, look } of runs) {
-    const key = JSON.stringify(look)
+    // Where a paragraph starts and which list it is in say nothing about its letters.
+    const key = JSON.stringify({ ...look, stepIn: 0, firstLine: 0, list: null, level: 0, countOn: false })
     const vote = votes.get(key) ?? { look, count: 0 }
     vote.count += text.replace(/\s/g, '').length
     votes.set(key, vote)

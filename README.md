@@ -161,7 +161,9 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
 - **Lists.** The Text panel's List row puts dots, numbers or letters before each paragraph: א ב ג
   on the right for Hebrew and Yiddish, a b c on the left for English. They count by themselves, an
   empty line gets none, wrapped lines stay lined up beside them, and text that runs on into another
-  box keeps counting.
+  box keeps counting. One text can hold a title, points and plain words together: pick lines to make
+  only them points. Tab puts a point under the one before, Shift+Tab brings it out, and Keep counting
+  goes on from the number before after a line of plain words.
 - **Try first, then decide.** Cropping and adjusting colors show the result live. Nothing changes
   until you press Apply (or Enter); Esc puts it back. While adjusting, press and hold on the design
   to compare with how it was. Arranging shows the exact size and angle while you drag, and Undo

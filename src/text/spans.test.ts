@@ -34,6 +34,13 @@ describe('words with their own look', () => {
     // Taking letters out shrinks it, and taking it all out leaves nothing.
     expect(editSpans(red, base, 'Hello world', 'Hello wd')).toEqual([{ start: 6, end: 8, style: { color: '#ff0000' } }])
     expect(editSpans(red, base, 'Hello world', 'Hello ')).toBeUndefined()
+    // At the start of a paragraph, new letters line up like it, and a new line like the one before.
+    const lined = [{ start: 3, end: 5, style: { align: 'center' as const, color: '#ff0000' } }]
+    expect(editSpans(lined, base, 'ab\ncd\nef', 'ab\nXcd\nef')).toEqual([
+      { start: 3, end: 4, style: { align: 'center' } },
+      { start: 4, end: 6, style: { align: 'center', color: '#ff0000' } },
+    ])
+    expect(editSpans(lined, base, 'ab\ncd\nef', 'ab\n\ncd\nef')).toEqual([{ start: 4, end: 6, style: { align: 'center', color: '#ff0000' } }])
     // A look picked with nothing selected goes to what is typed next.
     expect(editSpans(undefined, base, 'Hi', 'Hi!', { weight: 700 })).toEqual([{ start: 2, end: 3, style: { weight: 700 } }])
   })

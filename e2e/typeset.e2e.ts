@@ -228,6 +228,46 @@ test('only the picked paragraph moves in, and beside a big first letter and in c
   )
 })
 
+test('a title, a list with points under points and plain words after it, in one text, as shown while typing', async ({ page }) => {
+  await typedMatchesDrawn(page, 400, async () => {
+    const panel = textPanel(page)
+    await page.keyboard.insertText('To buy')
+    await page.keyboard.press('Enter')
+    // On a new line, a list starts there and the title stays as it is.
+    await panel.getByRole('radio', { name: 'Numbers' }).click()
+    await expect(panel.getByRole('radio', { name: 'Numbers' })).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.insertText('Milk from the small shop near the old wooden bridge')
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('Bread')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
+    await page.keyboard.insertText('Rye')
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('Wheat')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.insertText('Eggs')
+    // Enter twice ends the list.
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('And for the table:')
+    await page.keyboard.press('Enter')
+    await panel.getByRole('radio', { name: 'Numbers' }).click()
+    await page.keyboard.insertText('כוסות ל-12 איש')
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('צלחות')
+    const markers = page.locator('[data-markers] > span')
+    await expect(markers).toHaveText(['1.', '2.', 'a.', 'b.', '3.', '1.', '2.'])
+    await panel.getByRole('button', { name: 'Keep counting' }).click()
+    await expect(markers).toHaveText(['1.', '2.', 'a.', 'b.', '3.', '4.', '5.'])
+    await expect.poll(() => typingBox(page).evaluate((el) => el.textContent)).toBe(
+      'To buy\nMilk from the small shop near the old wooden bridge\nBread\nRye\nWheat\nEggs\nAnd for the table:\nכוסות ל-12 איש\nצלחות',
+    )
+  })
+  // Kept in the design, and undone in one step like any typing.
+  await page.keyboard.press('v')
+})
+
 test('a color behind picked words sits in the same place while typing and afterwards, and stays in the file', async ({ page }) => {
   await typedMatchesDrawn(
     page,

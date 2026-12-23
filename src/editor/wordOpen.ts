@@ -132,8 +132,6 @@ class Pages {
       italic: !!usual?.italic,
       color: usual?.color ?? '#000000',
       align: usual?.align ?? 'auto',
-      ...(usual?.stepIn ? { stepIn: this.ems(usual.stepIn) } : {}),
-      ...(usual?.firstLine ? { firstLine: this.ems(usual.firstLine) } : {}),
       lineHeight: Math.round(Math.min(3, Math.max(0.9, word.lineHeight)) * 100) / 100,
       paragraphSpace: Math.round(Math.min(3, (word.paragraphSpace * this.k) / size) * 100) / 100,
     }
@@ -170,8 +168,11 @@ class Pages {
     if (look.smallCaps) style.smallCaps = true
     if (look.size !== base.size) style.scale = Math.round((look.size / base.size) * 1000) / 1000
     if (look.align !== base.align) style.align = look.align
-    if (look.stepIn !== base.stepIn) style.stepIn = this.ems(look.stepIn)
-    if (look.firstLine !== base.firstLine) style.firstLine = this.ems(look.firstLine)
+    if (look.stepIn) style.stepIn = this.ems(look.stepIn)
+    if (look.firstLine) style.firstLine = this.ems(look.firstLine)
+    if (look.list) style.list = look.list
+    if (look.level) style.level = look.level
+    if (look.countOn) style.countOn = true
     return style
   }
 

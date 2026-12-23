@@ -1,6 +1,6 @@
 import type { Made } from './made.ts'
 import type { Warp } from './warp.ts'
-import type { ListKind, TextAlign, TextDirection } from '../text/layout.ts'
+import type { ListCount, ListKind, TextAlign, TextDirection } from '../text/layout.ts'
 import type { Adjustments } from './adjust.ts'
 import type { BlendMode, LayerEffects } from './effects.ts'
 import type { Gradient } from './gradient.ts'
@@ -244,6 +244,10 @@ export interface TextStyle {
   gradient?: Gradient | null
   // Each paragraph is a point of a list, with a dot, number or letter before it. Missing: no list.
   list?: ListKind | null
+  // For points of a list: how deep under other points (0 to 5, missing: 0), and whether the list goes
+  // on counting from the list before it, after plain words in between. Missing: it starts from 1.
+  level?: number
+  countOn?: boolean
   // Bends the text into an arc: up like a rainbow when above 0, down like a smile below 0, and a
   // full circle at 1 or -1. Missing or 0 means straight.
   bend?: number
@@ -275,9 +279,12 @@ export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | '
   scale?: number
   // How the paragraph these letters are in lines up. Its first letter decides.
   align?: TextAlign
-  // How that paragraph's lines are moved in, decided the same way.
+  // How that paragraph's lines are moved in, and whether it's a point of a list, decided the same way.
   firstLine?: number
   stepIn?: number
+  list?: ListKind | null
+  level?: number
+  countOn?: boolean
 }
 
 // Letters from `start` up to `end` that look different. Spans never overlap and are in order.
@@ -296,6 +303,8 @@ export interface TextLayer extends LayerBase {
   style: TextStyle
   // Words that have their own font, boldness, slant or color (a bold word, a red name).
   spans?: TextSpan[]
+  // Only while typing: the look of an empty last paragraph, which has no letters yet to keep it on.
+  emptyEnd?: SpanStyle
   // A paragraph box wraps its lines to its width; otherwise lines only break where Enter was pressed.
   wrap: boolean
   // Set when the text runs on from box to box: what doesn't fit in one box continues in the next.
@@ -330,6 +339,8 @@ export interface PageNumbering {
 }
 
 export interface TextFlow {
+  // How the lists before this box counted, worked out when the story is shared out. Missing: none.
+  count?: ListCount
   // Boxes with the same story share one text, shown in order of `index`.
   story: string
   index: number

@@ -498,6 +498,14 @@ export const GOALS: Goal[] = [
     keywords: ['find', 'replace', 'search', 'typo', 'name', 'date', 'everywhere'],
   },
   {
+    id: 'lists',
+    goal: msg('Make a list with dots or numbers'),
+    how: msg('Double-click the text, pick the lines and choose dots, numbers or letters beside List in the Text panel. Press Tab to put a point under the one before it.'),
+    tool: 'text',
+    pro: 'Bulleted List, Numbered List, Nested List, Outline',
+    keywords: ['list', 'bullets', 'bullet points', 'numbered', 'numbers', 'dots', 'points', 'outline', 'nested', 'sub-list', 'checklist', 'indent'],
+  },
+  {
     id: 'fonts',
     goal: msg('Find the right font'),
     how: msg('Click the text, open the font list in the Text panel and press See all fonts big. Every font writes your words side by side; click the one you like.'),

@@ -4,8 +4,8 @@ import { mapPath } from '../editor/path.ts'
 import { boxPoint, type TransformBox } from '../editor/transform.ts'
 import type { EditorDocument, Point, TextLayer, TextStyle } from '../editor/types.ts'
 import { cssFont, fontReady, fontStack, fontsVersion, loadFont } from './fonts.ts'
-import { firstStrongDirection, indexAt, layoutText, type LayoutSettings, type DropCap, type LineLooks, type TabGap, listStartAt, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
-import { paragraphLook, raiseShift, styleAt, styledPieces, tidySpans } from './spans.ts'
+import { firstStrongDirection, indexAt, layoutText, type LayoutSettings, type DropCap, type LineLooks, type ListKind, type TabGap, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
+import { PARAGRAPH_KEYS, paragraphLook, raiseShift, styleAt, styledPieces, tidySpans } from './spans.ts'
 import { avoidSlots } from './avoid.ts'
 import { curvedIndexAt, curvedText, isCurved, type CurvedText } from './textCurve.ts'
 import { t } from '../i18n/i18n.ts'
@@ -128,11 +128,16 @@ function textWidth(layer: TextLayer): RangeWidth {
 export function eachFont(layer: TextLayer): { style: TextStyle; text: string }[] {
   const fonts = [{ style: layer.style, text: layer.text }, ...(layer.spans ?? []).map((span) => ({ style: { ...layer.style, ...span.style }, text: layer.text.slice(span.start, span.end) }))]
   // A list's markers are letters too.
-  if (layer.style.list) fonts.push({ style: layer.style, text: LIST_LETTERS[layer.style.list] })
+  for (const list of listKinds(layer)) fonts.push({ style: layer.style, text: LIST_LETTERS[list] })
   return fonts
 }
 
-const LIST_LETTERS = { bullet: '•', number: '0123456789.', letter: 'abcdefghijklmnopqrstuvwxyzאבגדהוזחטיכלמנסעפצקרשת.' }
+const MARKER_LETTERS = '0123456789.abcdefghijklmnopqrstuvwxyzאבגדהוזחטיכלמנסעפצקרשת'
+const LIST_LETTERS = { bullet: '•–', number: MARKER_LETTERS, letter: MARKER_LETTERS }
+
+function listKinds({ style, spans }: TextLayer): Set<ListKind> {
+  return new Set([style.list, ...(spans ?? []).map((span) => span.style.list)].filter((list) => !!list) as ListKind[])
+}
 
 // How tall each row is where text flows around things: even rows, tall enough for its biggest words.
 export function textRowHeight(layer: TextLayer): number {
@@ -143,8 +148,8 @@ export function textRowHeight(layer: TextLayer): number {
 // How bigger words make their lines taller (the way the typing box's lines grow around them), and
 // how paragraphs lined up their own way do.
 function lineLooks(layer: TextLayer): LineLooks | undefined {
-  const { spans, style, text } = layer
-  if (!spans?.some((span) => span.style.scale !== undefined || span.style.align || span.style.firstLine !== undefined || span.style.stepIn !== undefined)) return undefined
+  const { spans = [], style, text, emptyEnd } = layer
+  if (!emptyEnd && !spans.some((span) => span.style.scale !== undefined || PARAGRAPH_KEYS.some((key) => span.style[key] !== undefined))) return undefined
   return {
     tall: (start, end) => {
       let above = 0
@@ -159,8 +164,8 @@ function lineLooks(layer: TextLayer): LineLooks | undefined {
       }
       return above ? { above, below } : null
     },
-    align: (start) => paragraphLook(spans, style, text, start).align,
-    steps: (start) => paragraphLook(spans, style, text, start),
+    align: (start) => paragraphLook(spans, style, text, start, emptyEnd).align,
+    paragraph: (start) => paragraphLook(spans, style, text, start, emptyEnd),
   }
 }
 
@@ -186,15 +191,13 @@ export function textLayout(layer: TextLayer): TextLayout {
   const version = fontsVersion()
   const cached = layouts.get(layer)
   if (cached && cached.version === version) return cached.layout
-  // A list in a box the text runs on into keeps counting from the boxes before.
-  const listStart = layer.style.list && layer.flow ? listStartAt(layer.flow.full, layer.flow.start) : undefined
   const width = Math.abs(layer.box.width)
   // A paragraph box keeps out of the pictures and shapes it flows around.
   const rowHeight = textRowHeight(layer)
   const rows = layer.wrap && !isCurved(layer) && layer.avoid?.length ? avoidSlots(layer.avoid, width, rowHeight, layer.style.size) : undefined
   // A big first letter only starts a story, never a box it runs on into.
   const settings = { ...layer.style, rowHeight, ...(layer.flow && layer.flow.start > 0 ? { dropCap: 0 } : {}), ...flowEdges(layer) }
-  const layout = layoutText(layer.text, settings, layer.wrap && !isCurved(layer) ? width : null, textMeasure(layer.style), textWidth(layer), listStart, rows, lineLooks(layer))
+  const layout = layoutText(layer.text, settings, layer.wrap && !isCurved(layer) ? width : null, textMeasure(layer.style), textWidth(layer), layer.flow?.count, rows, lineLooks(layer))
   layouts.set(layer, { version, layout })
   return layout
 }

@@ -1,4 +1,4 @@
-import { AlignCenter, AlignJustify, CaseUpper, AlignLeft, AlignRight, ChevronDown, Bold, BookCopy, CircleHelp, Columns2, FlipVertical2, Highlighter, Italic, LayoutGrid, List, ListOrdered, Minus, Plus, Search, Shapes, Spline, Strikethrough, Subscript, Superscript, Underline, WrapText, X, type LucideIcon } from 'lucide-react'
+import { AlignCenter, AlignJustify, CaseUpper, AlignLeft, AlignRight, ChevronDown, Bold, BookCopy, CircleHelp, Columns2, FlipVertical2, Highlighter, Italic, LayoutGrid, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Minus, Plus, Search, Shapes, Spline, Strikethrough, Subscript, Superscript, Underline, WrapText, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { shortcut } from '../keys.ts'
 import type { Gradient } from '../editor/gradient.ts'
@@ -618,6 +618,9 @@ export interface TextPanelProps {
   // Adds a box for the text to continue in. Missing while typing or with several things picked.
   onContinue?: () => void
   // Lets a text that runs off its page go on over new pages.
+  // While typing in a list: its points go under the one before (or back out), and its numbers go on
+  // from the list before it (null: there is none).
+  points?: { onUnder?: () => void; onOut?: () => void; countsOn: boolean | null; onCountOn: (on: boolean) => void }
   onFillPages?: () => void
   // Turns the letters into shapes. Missing while typing or with several things picked.
   onIntoShapes?: () => void
@@ -793,6 +796,48 @@ function TextMarks({ style, words, curved, onStyle }: { style: TextStyle; words:
   )
 }
 
+// Points under other points, and numbers that go on from the list before, while typing in a list.
+function PointButtons({ points }: { points: NonNullable<TextPanelProps['points']> }) {
+  const buttons = [
+    { label: t('Put under'), description: t('Makes this a smaller point under the one before it. Pressing Tab at its start does the same.'), icon: ListIndentIncrease, press: points.onUnder },
+    { label: t('Bring out'), description: t('Brings this point back out, next to the bigger ones. Shift and Tab does the same.'), icon: ListIndentDecrease, press: points.onOut },
+  ]
+  return (
+    <div className="-mt-1 flex flex-wrap gap-1">
+      {buttons.map((button) => (
+        <Tooltip key={button.label} title={button.label} description={button.description} className="flex">
+          <button
+            type="button"
+            aria-label={button.label}
+            aria-disabled={!button.press}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={button.press}
+            className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${button.press ? 'text-ink-2 hover:bg-subtle hover:text-ink' : 'cursor-default text-ink-3'}`}
+          >
+            <button.icon size={15} className="rtl:-scale-x-100" />
+            {button.label}
+          </button>
+        </Tooltip>
+      ))}
+      {points.countsOn !== null && (
+        <Tooltip title={t('Keep counting')} description={t('The numbers go on from the list before this one, instead of starting again from 1.')} className="flex">
+          <button
+            type="button"
+            aria-label={t('Keep counting')}
+            aria-pressed={points.countsOn}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => points.onCountOn(!points.countsOn)}
+            className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${points.countsOn ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}
+          >
+            <ListOrdered size={15} />
+            {t('Keep counting')}
+          </button>
+        </Tooltip>
+      )}
+    </div>
+  )
+}
+
 // How text looks: font, size, boldness, lining up, which way it reads and spacing.
 export function TextPanel(props: TextPanelProps) {
   const { style } = props
@@ -934,9 +979,10 @@ export function TextPanel(props: TextPanelProps) {
             label={t('List')}
             value={style.list ?? 'none'}
             choices={listChoices(props.hasRtl)}
-            onChange={(list) => props.onStyle({ list: list === 'none' ? null : list }, list === 'none' ? t('No list') : t('Make a list'))}
+            onChange={(list) => props.onStyle(list === 'none' ? { list: null, level: 0, countOn: false } : { list }, list === 'none' ? t('No list') : t('Make a list'))}
           />
         )}
+        {props.points && <PointButtons points={props.points} />}
         {props.hasRtl && <ChoiceRow label={t("Reading direction")} value={style.direction} choices={DIRECTIONS} onChange={(direction) => props.onStyle({ direction, align: style.align === 'left' || style.align === 'right' ? 'auto' : style.align }, t('Reading direction'))} />}
 
         {!props.flow && !props.table && (

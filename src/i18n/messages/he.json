@@ -4075,5 +4075,13 @@
  "Move in": "הזזה פנימה",
  "Moves whole paragraphs in from the side they start from, like words someone said. Pick words while typing to move only their paragraphs.": "מזיז פסקאות שלמות פנימה מהצד שבו הן מתחילות, כמו דברים שמישהו אמר. סמן מילים בזמן ההקלדה כדי להזיז רק את הפסקאות שלהן.",
  "Slide right and the first line of each paragraph starts further in, like in a book. Slide left and it sticks out, with the other lines further in.": "הגדל, והשורה הראשונה של כל פסקה תתחיל יותר פנימה, כמו בספר. הקטן, והיא תבלוט החוצה ושאר השורות יהיו יותר פנימה.",
- "Start each paragraph a little further in, like in a book": "פתיחת כל פסקה קצת יותר פנימה, כמו בספר"
+ "Start each paragraph a little further in, like in a book": "פתיחת כל פסקה קצת יותר פנימה, כמו בספר",
+ "Bring out": "החזרה החוצה",
+ "Brings this point back out, next to the bigger ones. Shift and Tab does the same.": "מחזיר את הסעיף החוצה, ליד הסעיפים הגדולים. Shift עם Tab עושה אותו דבר.",
+ "Keep counting": "המשך הספירה",
+ "Makes this a smaller point under the one before it. Pressing Tab at its start does the same.": "הופך את זה לסעיף קטן תחת הסעיף שלפניו. לחיצה על Tab בתחילתו עושה אותו דבר.",
+ "Put under": "הכנסה תחת הקודם",
+ "The numbers go on from the list before this one, instead of starting again from 1.": "המספרים ממשיכים מהרשימה הקודמת, במקום להתחיל שוב מ-1.",
+ "Double-click the text, pick the lines and choose dots, numbers or letters beside List in the Text panel. Press Tab to put a point under the one before it.": "לחץ לחיצה כפולה על הטקסט, בחר את השורות ובחר נקודות, מספרים או אותיות ליד רשימה בלוח הטקסט. לחץ Tab כדי להכניס סעיף מתחת לסעיף שלפניו.",
+ "Make a list with dots or numbers": "יצירת רשימה עם נקודות או מספרים"
 }

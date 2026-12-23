@@ -4075,5 +4075,13 @@
  "Move in": "אריינרוקן",
  "Moves whole paragraphs in from the side they start from, like words someone said. Pick words while typing to move only their paragraphs.": "רוקט גאנצע פאראגראפן אריין פון דער זייט וואו זיי הייבן זיך אן, ווי ווערטער וואס איינער האט געזאגט. קלייבט אויס ווערטער ביים טייפן צו רוקן נאר זייערע פאראגראפן.",
  "Slide right and the first line of each paragraph starts further in, like in a book. Slide left and it sticks out, with the other lines further in.": "מאכט גרעסער, און די ערשטע שורה פון יעדן פאראגראף הייבט זיך אן מער אינעווייניג, ווי אין א ספר. מאכט קלענער, און זי שטעקט ארויס און די אנדערע שורות זענען מער אינעווייניג.",
- "Start each paragraph a little further in, like in a book": "אנהייבן יעדן פאראגראף אביסל מער אינעווייניג, ווי אין א ספר"
+ "Start each paragraph a little further in, like in a book": "אנהייבן יעדן פאראגראף אביסל מער אינעווייניג, ווי אין א ספר",
+ "Bring out": "צוריק ארויס",
+ "Brings this point back out, next to the bigger ones. Shift and Tab does the same.": "ברענגט דעם פונקט צוריק ארויס, נעבן די גרעסערע. Shift מיט Tab טוט דאס זעלבע.",
+ "Keep counting": "ווייטער ציילן",
+ "Makes this a smaller point under the one before it. Pressing Tab at its start does the same.": "מאכט דאס פאר א קלענערן פונקט אונטערן פריערדיגן. דרוקן Tab אנהייב פונקט טוט דאס זעלבע.",
+ "Put under": "אונטערן פריערדיגן",
+ "The numbers go on from the list before this one, instead of starting again from 1.": "די נומערן גייען ווייטער פון די פריערדיגע ליסטע, אנשטאט צו אנהייבן נאכאמאל פון 1.",
+ "Double-click the text, pick the lines and choose dots, numbers or letters beside List in the Text panel. Press Tab to put a point under the one before it.": "קליקט צוויי מאל אויפן טעקסט, קלייבט אויס די שורות און קלייבט פינטלעך, נומערן אדער אותיות נעבן ליסטע אינעם טעקסט פאנעל. דרוקט Tab צו לייגן א פונקט אונטער דעם פריערדיגן.",
+ "Make a list with dots or numbers": "מאכן א ליסטע מיט פינטלעך אדער נומערן"
 }

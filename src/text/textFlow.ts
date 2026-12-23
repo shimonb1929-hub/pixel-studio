@@ -2,8 +2,8 @@ import { createId } from '../editor/document.ts'
 import type { EditorDocument, Layer, TextFlow, TextLayer, TextSpan } from '../editor/types.ts'
 import { allPages, mapPages } from '../editor/pages.ts'
 import { fontsVersion } from './fonts.ts'
-import { hasRtlLetters, type LayoutLine } from './layout.ts'
-import { tidySpans } from './spans.ts'
+import { countPoint, hasRtlLetters, type LayoutLine, type ListCount } from './layout.ts'
+import { paragraphLook, tidySpans } from './spans.ts'
 import { fitText, textLayout, textName } from './textLayer.ts'
 
 // Text that runs on from box to box, like a story in a newspaper: what doesn't fit in one box
@@ -103,6 +103,20 @@ export function fitInBox(box: TextLayer, full: string, looks: TextSpan[], start:
   }
 }
 
+// How the lists count after the paragraphs that start between `start` and `end`.
+function countOver(count: ListCount, full: string, looks: TextSpan[], style: TextLayer['style'], start: number, end: number): ListCount {
+  const next = structuredClone(count)
+  let at = start === 0 || full[start - 1] === '\n' ? start : full.indexOf('\n', start) + 1
+  while (at < end && (at > 0 || start === 0)) {
+    const close = full.indexOf('\n', at)
+    const stop = close < 0 ? full.length : close
+    if (full.slice(at, stop).trim()) countPoint(next, paragraphLook(looks, style, full, at))
+    if (close < 0) break
+    at = stop + 1
+  }
+  return next
+}
+
 // Stories that were just split: nothing is worked out again until one of their boxes, or a font,
 // changes.
 const settled = new WeakMap<FlowBox, { boxes: FlowBox[]; fonts: number }>()
@@ -134,6 +148,8 @@ export function reflowText(doc: EditorDocument): EditorDocument {
     const before = boxes[0].flow.looks
     const kept = before && JSON.stringify(before) === JSON.stringify(looks) ? before : looks
     let start = 0
+    const lists = !!style.list || looks.some((span) => span.style.list)
+    let count: ListCount = { points: [], ended: false }
     const now = boxes.map((layer, i): FlowBox => {
       const last = i === boxes.length - 1
       // The first line that reaches past the box's height starts the next box.
@@ -142,6 +158,9 @@ export function reflowText(doc: EditorDocument): EditorDocument {
       const flow: TextFlow = { ...layer.flow, index: i, full, start, end }
       if (kept.length) flow.looks = kept
       else delete flow.looks
+      if (lists && start > 0) flow.count = count
+      else delete flow.count
+      if (lists) count = countOver(count, full, looks, style, start, end)
       // Names follow the words each box shows, unless a box was given a name of its own.
       const name = layer.name === textName(layer.text) ? textName(text) : layer.name
       const { spans: _, ...unstyled } = layer
@@ -173,7 +192,7 @@ function sameLayer(a: Layer, b: TextLayer): boolean {
   if (a.kind !== 'text') return false
   const fa = a.flow
   const fb = b.flow
-  const sameFlow = fa === fb || (!!fa && !!fb && fa.story === fb.story && fa.index === fb.index && fa.full === fb.full && fa.start === fb.start && fa.end === fb.end && fa.height === fb.height && fa.looks === fb.looks)
+  const sameFlow = fa === fb || (!!fa && !!fb && fa.story === fb.story && fa.index === fb.index && fa.full === fb.full && fa.start === fb.start && fa.end === fb.end && fa.height === fb.height && fa.looks === fb.looks && JSON.stringify(fa.count) === JSON.stringify(fb.count))
   return sameFlow && JSON.stringify(a.spans) === JSON.stringify(b.spans) && a.name === b.name && a.text === b.text && a.wrap === b.wrap && a.style === b.style && a.box.cx === b.box.cx && a.box.cy === b.box.cy && a.box.width === b.box.width && a.box.height === b.box.height
 }
 

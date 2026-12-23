@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { firstStrongDirection, graphemes, hebrewNumber, indexAt, layoutText, listMarker, listStartAt, mainDirection, readingLevels, visualRuns, wrapParagraph, wrapPieces, type LayoutSettings, type TextMeasure } from './layout.ts'
+import { firstStrongDirection, graphemes, hebrewNumber, indexAt, layoutText, listMarker, mainDirection, readingLevels, visualRuns, wrapParagraph, wrapPieces, type LayoutSettings, type ParagraphSettings, type TextMeasure } from './layout.ts'
 
 // Every letter (and space) is 10 pixels wide; the font is 8 above and 2 below the baseline.
 const measure: TextMeasure = { width: (text) => graphemes(text).length * 10, ascent: 8, descent: 2 }
@@ -114,8 +114,8 @@ describe('laying out', () => {
       ['הו זח', 30],
     ])
     expect(book.steps).toEqual([
-      { direction: 'ltr', all: 0, first: 20 },
-      { direction: 'rtl', all: 0, first: 20 },
+      { direction: 'ltr', side: 'ltr', all: 0, first: 20 },
+      { direction: 'rtl', side: 'rtl', all: 0, first: 20 },
     ])
     // Sticking out: the first line starts at the edge and the others further in.
     expect(layoutText(text, settings({ firstLine: -2 }), 80, measure).lines.map((l) => [l.text, l.x])).toEqual([
@@ -220,7 +220,7 @@ describe('lists', () => {
   it('keeps room for the markers on the left of English and puts one before each paragraph with words', () => {
     // The room is as wide as "00." (30) plus a gap of 4.5, so 34.5.
     const layout = layoutText('one two\n\nthree', settings({ list: 'number' }), 94.5, measure)
-    expect(layout.indent).toBe(34.5)
+    expect(layout.steps![0]).toEqual({ direction: 'ltr', side: 'ltr', all: 34.5, first: 0 })
     expect(layout.lines.map((l) => [l.text, l.x])).toEqual([
       ['one', 34.5],
       ['two', 34.5],
@@ -236,7 +236,7 @@ describe('lists', () => {
 
   it('puts the markers on the right of Hebrew and Yiddish, counting א ב ג', () => {
     const layout = layoutText('שלום\nװאָס', settings({ list: 'letter' }), null, measure)
-    expect(layout.width).toBe(40 + layout.indent!)
+    expect(layout.width).toBe(40 + layout.steps![0].all)
     expect(layout.lines.map((l) => l.x)).toEqual([0, 10])
     expect(layout.markers!.map((m) => [m.text, m.x, m.direction])).toEqual([
       ['א.', 44.5, 'rtl'],
@@ -245,11 +245,60 @@ describe('lists', () => {
   })
 
   it('carries on counting in the next box of a story', () => {
-    expect(listStartAt('a\nb\nc', 4)).toEqual({ number: 3, continued: false })
     // Starting in the middle of the second point: it got its number in the box before.
-    expect(listStartAt('a\nbb cc', 5)).toEqual({ number: 3, continued: true })
-    const layout = layoutText('cc\nd', settings({ list: 'number' }), null, measure, undefined, { number: 3, continued: true })
+    const count = { points: [{ kind: 'number' as const, number: 2 }], ended: false }
+    const layout = layoutText('cc\nd', settings({ list: 'number', continued: true }), null, measure, undefined, count)
     expect(layout.markers!.map((m) => [m.text, m.line])).toEqual([['3.', 1]])
+    // What was counted before isn't changed.
+    expect(count.points[0].number).toBe(2)
+  })
+
+  it('has points under points, plain words between lists, and lists that go on counting', () => {
+    const rows: [string, ParagraphSettings][] = [
+      ['Title', {}],
+      ['one', { list: 'number' }],
+      ['in', { list: 'number', level: 1 }],
+      ['in', { list: 'number', level: 1 }],
+      ['', { list: 'number' }],
+      ['two', { list: 'number' }],
+      ['in', { list: 'number', level: 1 }],
+      ['words', {}],
+      ['three', { list: 'number', countOn: true }],
+      ['words', {}],
+      ['again', { list: 'number' }],
+      ['dot', { list: 'bullet' }],
+      ['dash', { list: 'bullet', level: 1 }],
+      ['אחד', { list: 'letter' }],
+    ]
+    const text = rows.map(([words]) => words).join('\n')
+    const starts = rows.map((_, i) => rows.slice(0, i).reduce((sum, [words]) => sum + words.length + 1, 0))
+    const looks = { tall: () => null, align: () => 'auto' as const, paragraph: (start: number) => rows[starts.indexOf(start)][1] }
+    const layout = layoutText(text, settings(), 300, measure, undefined, undefined, undefined, looks)
+    expect(layout.markers!.map((m) => [m.line, m.text])).toEqual([
+      [1, '1.'],
+      [2, 'a.'],
+      [3, 'b.'],
+      [5, '2.'],
+      [6, 'a.'],
+      [8, '3.'],
+      [10, '1.'],
+      [11, '•'],
+      [12, '–'],
+      [13, 'a.'],
+    ])
+    // Plain words start at the edge, points after their marker, and deeper ones further in.
+    expect(layout.lines.slice(0, 3).map((l) => l.x)).toEqual([0, 34.5, 50.5])
+  })
+
+  it('puts the markers of a list on the side it reads from, whatever the words before it', () => {
+    const looks = { tall: () => null, align: () => 'auto' as const, paragraph: (start: number): ParagraphSettings => (start > 0 ? { list: 'letter' } : {}) }
+    const layout = layoutText('Title\nאחד\niPhone', settings(), 300, measure, undefined, undefined, undefined, looks)
+    expect(layout.markers!.map((m) => [m.text, m.direction])).toEqual([
+      ['א.', 'rtl'],
+      ['ב.', 'rtl'],
+    ])
+    expect(layout.markers![0].x).toBeGreaterThan(250)
+    expect(layout.lines[0].x).toBe(0)
   })
 })
 

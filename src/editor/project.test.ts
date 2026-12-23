@@ -98,6 +98,10 @@ describe('project files', () => {
     expect(read.fonts.map((f) => [f.id, f.name, f.format])).toEqual([['own-0123456789abcdef', 'My Hebrew', 'truetype']])
     expect(await bytes(read.fonts[0].data)).toEqual([7, 7, 7, 7])
     expect(() => validateManifest({ ...original, fonts: [{ ...fonts[0], id: 'heebo' }] })).toThrow(ProjectError)
+    // Points under points and counting on are kept too; how far a list got in an earlier box is worked out again.
+    const lined = words({ spans: [{ start: 0, end: 1, style: { list: 'number', level: 2, countOn: true } }] } as never)
+    const kept = validateManifest(manifest({ activeLayer: 0, layers: [lined] })).layers[0]
+    expect((kept as { spans?: object }).spans).toEqual([{ start: 0, end: 1, style: { list: 'number', level: 2, countOn: true } }])
     expect(() => validateManifest({ ...original, layers: [words({ style: { ...(list as { style: object }).style, list: 'stars' } as never })] })).toThrow(ProjectError)
   })
 
