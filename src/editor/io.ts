@@ -5,19 +5,21 @@ import { EXPORT_FORMATS, sanitizeFileName, type ExportFormat } from './fileNames
 import { encodeGif, type GifFrame } from './gif.ts'
 import { pageCount, pageDocuments } from './pages.ts'
 import { scaledSize } from './pictureSize.ts'
-import { makeZip } from './zip.ts'
 import { decodeHeic, isHeic } from './heic.ts'
 import { exportPdf } from './pdfExport.ts'
-import { isPdf, pdfToDocument } from './pdfImport.ts'
+import { isPdf, MAX_PDF_PAGES, pagesFromPictures, pdfToDocument } from './pdfImport.ts'
+import { isTiff, looksLikeTiff, readTiff } from './tiff.ts'
+import { isWordFile } from './docx.ts'
+import { makeZip, readZip, type ZipFiles } from './zip.ts'
 import { exportSvg } from './svgExport.ts'
 import { exportPsd, isPsd, psdPicture, psdToDocument } from './psdOpen.ts'
-import { svgToShapes } from './svgImport.ts'
+import { isSvg, svgToShapes } from './svgImport.ts'
 import type { PdfSettings } from './pdfLayout.ts'
 import { decodeProject, encodeProject, isProjectFile } from './project.ts'
 import type { EditorDocument } from './types.ts'
 import { msg, t } from '../i18n/i18n.ts'
 
-const CANNOT_OPEN = msg("This file couldn't be opened. Try a PNG, JPG, HEIC, GIF, WebP or BMP image.")
+const CANNOT_OPEN = msg("This file couldn't be opened. Try a PNG, JPG, HEIC, TIFF, GIF, WebP or BMP image.")
 
 interface DecodedImage {
   source: CanvasImageSource
@@ -64,27 +66,52 @@ async function decodeHeicImage(file: Blob): Promise<DecodedImage> {
   return { source: result, width: result.width, height: result.height, release: () => {} }
 }
 
+function tooBig(image: { width: number; height: number }): Error {
+  return new Error(
+    t('This image is {width} × {height} pixels. Pixel Studio can open images up to {max} pixels on each side.', {
+      width: image.width,
+      height: image.height,
+      max: MAX_DOCUMENT_SIDE.toLocaleString('en-US'),
+    }),
+  )
+}
+
+// The pages of a TIFF picture, from a scanner for example.
+async function tiffPages(file: Blob, most: number): Promise<{ pages: HTMLCanvasElement[]; skipped: number }> {
+  const read = await readTiff(file, MAX_DOCUMENT_SIDE, most).catch(() => null)
+  if (read?.tooBig) throw tooBig(read.tooBig)
+  if (!read?.pages.length) throw new Error(t(CANNOT_OPEN))
+  return { pages: read.pages, skipped: read.count - read.pages.length }
+}
+
 // Decodes a picture file into a canvas, checking that it's a size Pixel Studio can handle.
-export async function imageFileToCanvas(file: Blob): Promise<HTMLCanvasElement> {
+// An SVG is drawn at least `svgSide` big, as it stays sharp at any size.
+export async function imageFileToCanvas(file: Blob, svgSide = 0): Promise<HTMLCanvasElement> {
   if (await isPsd(file)) return psdPicture(file)
+  if (await isTiff(file)) return (await tiffPages(file, 1)).pages[0]
   const image = await decodeImage(file)
   try {
     if (image.width < 1 || image.height < 1) throw new Error(t(CANNOT_OPEN))
-    if (image.width > MAX_DOCUMENT_SIDE || image.height > MAX_DOCUMENT_SIDE) {
-      throw new Error(
-        t('This image is {width} × {height} pixels. Pixel Studio can open images up to {max} pixels on each side.', {
-          width: image.width,
-          height: image.height,
-          max: MAX_DOCUMENT_SIDE.toLocaleString('en-US'),
-        }),
-      )
-    }
-    const canvas = createCanvas(image.width, image.height)
-    getContext2d(canvas).drawImage(image.source, 0, 0, image.width, image.height)
+    if (image.width > MAX_DOCUMENT_SIDE || image.height > MAX_DOCUMENT_SIDE) throw tooBig(image)
+    const grow = image.source instanceof HTMLImageElement ? Math.max(1, svgSide / Math.max(image.width, image.height)) : 1
+    const canvas = createCanvas(Math.round(image.width * grow), Math.round(image.height * grow))
+    getContext2d(canvas).drawImage(image.source, 0, 0, canvas.width, canvas.height)
     return canvas
   } finally {
     image.release()
   }
+}
+
+// The files inside a Word document, or null when it's another kind of file.
+async function wordFiles(file: File): Promise<ZipFiles | null> {
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+  // Word's older files, and documents locked with a password, start like this.
+  if (head[0] === 0xd0 && head[1] === 0xcf && /\.docx?$/i.test(file.name)) {
+    throw new Error(t('This is an older kind of Word file, or it is locked with a password. Open it in Word, save it as a Word Document (.docx) without a password, and open that here.'))
+  }
+  if (head[0] !== 0x50 || head[1] !== 0x4b) return null
+  const files = await readZip(file)
+  return files && isWordFile(files) ? files : null
 }
 
 // Opens a picture as a new design, a PDF with each of its pages, or a project file with all its
@@ -106,11 +133,22 @@ export async function openDesignFileWithNote(file: File): Promise<{ doc: EditorD
       throw new Error(t("This PDF couldn't be opened. It may be locked with a password or damaged."))
     }
   }
-  if (file.type && !file.type.startsWith('image/') && !(await isHeic(file))) {
+  if (await isTiff(file)) {
+    const { pages, skipped } = await tiffPages(file, MAX_PDF_PAGES)
+    // One picture opens like any other; several open as pages, like a PDF.
+    if (pages.length === 1) return { doc: createDocumentFromImage(file.name, pages[0], pages[0].width, pages[0].height), skipped }
+    return { doc: pagesFromPictures(file.name, pages), skipped }
+  }
+  const files = await wordFiles(file)
+  if (files) {
+    const { wordToDocument } = await import('./wordOpen.ts')
+    return { ...(await wordToDocument(file, files, imageFileToCanvas)), skipped: 0 }
+  }
+  if (file.type && !file.type.startsWith('image/') && !looksLikeTiff(file) && !(await isHeic(file))) {
     throw new Error(t('"{name}" is not a picture or a Pixel Studio project.', { name: file.name }))
   }
   const canvas = await imageFileToCanvas(file)
-  if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
+  if (isSvg(file)) {
     const opened = await svgDesign(file, canvas)
     if (opened) return { doc: opened, skipped: 0 }
   }

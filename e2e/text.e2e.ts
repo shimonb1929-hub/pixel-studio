@@ -1192,3 +1192,59 @@ for (const [way, wrapped] of [['in a box', true], ['on lines of their own', fals
     expect(different / ink, `${different} of ${ink} ink pixels moved`).toBeLessThan(0.01)
   })
 }
+
+test('undo while typing takes back the last thing done, looks and lists too, and redo brings it back', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 60)
+  const box = page.getByRole('textbox', { name: 'Type your text' })
+  // New text is bold, so Ctrl+B makes the picked letters thin.
+  const looks = () => box.evaluate((el) => [...el.querySelectorAll('span')].filter((s) => Number(getComputedStyle(s).fontWeight) < 600).map((s) => s.textContent).join('|'))
+  await page.keyboard.type('Hello world')
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.keyboard.press('Control+b')
+  await expect.poll(looks).toBe('ld')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Milk')
+  await page.getByRole('radiogroup', { name: 'List' }).getByRole('radio', { name: 'Dots' }).click()
+  await expect(page.locator('[data-markers] > span')).toHaveCount(2)
+
+  // The Undo button and the keys do the same.
+  await page.getByRole('button', { name: /^Undo/ }).first().click()
+  await expect(page.locator('[data-markers] > span')).toHaveCount(0)
+  await expect(box).toHaveText('Hello world\nMilk', { useInnerText: true })
+  await page.keyboard.press('Control+z')
+  await expect(box).toHaveText('Hello world', { useInnerText: true })
+  // A new line is a step of its own.
+  await page.keyboard.press('Control+z')
+  await expect.poll(looks).toBe('ld')
+  await page.keyboard.press('Control+z')
+  expect(await looks()).toBe('')
+  // The same letters are picked as when they were made thin.
+  expect(await page.evaluate(() => String(document.getSelection()))).toBe('ld')
+  // Typing goes back a word at a time.
+  await page.keyboard.press('Control+z')
+  await expect(box).toHaveText('Hello ')
+  await page.keyboard.press('Control+z')
+  await expect(box).toHaveText('')
+
+  await page.keyboard.press('Control+Shift+z')
+  await expect(box).toHaveText('Hello ')
+  await page.keyboard.press('Control+Shift+z')
+  await expect(box).toHaveText('Hello world')
+  await page.keyboard.press('Control+y')
+  await expect.poll(looks).toBe('ld')
+  // The cursor is where it was: typing goes on at the end, and what was ahead is forgotten.
+  await page.keyboard.press('End')
+  await page.keyboard.type('!')
+  await expect(box).toHaveText('Hello world!')
+  await page.keyboard.press('Control+y')
+  await expect(box).toHaveText('Hello world!')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Layer: Hello world!' })).toBeVisible()
+  // Finished, all of it is one step of the design.
+  await page.keyboard.press('Control+z')
+  await expect(page.getByRole('button', { name: 'Layer: Hello world!' })).toHaveCount(0)
+})

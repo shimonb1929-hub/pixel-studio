@@ -6,7 +6,10 @@ import type { SpanStyle, TextSpan, TextStyle } from '../editor/types.ts'
 
 // Letter spacing on a few letters is the space after each of them: on one letter, it's the room
 // between it and the next (pro: Kerning).
-export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'raise', 'letterSpacing', 'smallCaps', 'scale', 'align'] as const
+export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'highlight', 'raise', 'letterSpacing', 'smallCaps', 'scale', 'align', 'firstLine', 'stepIn', 'list', 'level', 'countOn', 'note'] as const
+
+// The ones that belong to a whole paragraph.
+export const PARAGRAPH_KEYS = ['align', 'firstLine', 'stepIn', 'list', 'level', 'countOn'] as const
 
 // Raised and lowered letters are this much of the text's size.
 export const RAISE_SIZE = 0.62
@@ -27,7 +30,7 @@ function differences(style: SpanStyle, base: TextStyle): SpanStyle {
     const value = style[key]
     if (value === undefined) continue
     const same =
-      key === 'scale' ? Math.abs(Number(value) - 1) < 1e-3 : key === 'color' ? String(value).toLowerCase() === base.color.toLowerCase() : key === 'letterSpacing' ? Math.abs(Number(value) - base.letterSpacing) < 1e-6 : (value || false) === (base[key as Exclude<typeof key, 'scale'>] || false)
+      key === 'scale' ? Math.abs(Number(value) - 1) < 1e-3 : key === 'color' ? String(value).toLowerCase() === base.color.toLowerCase() : key === 'letterSpacing' ? Math.abs(Number(value) - base.letterSpacing) < 1e-6 : (value || false) === (base[key as Exclude<typeof key, 'scale' | 'note'>] || false)
     if (!same) (kept as Record<string, unknown>)[key] = value
   }
   return kept
@@ -53,7 +56,21 @@ function fromLetters(letters: SpanStyle[], base: TextStyle): TextSpan[] | undefi
 // span that now says the same as the main style is dropped).
 export function tidySpans(spans: TextSpan[] | undefined, base: TextStyle, length: number): TextSpan[] | undefined {
   if (!spans?.length) return undefined
-  return fromLetters(perLetter(spans, length), base)
+  // Spans in order, as they nearly always are, are tidied one by one: a story over many pages has
+  // far too many letters to go through each of them.
+  if (spans.some((span, i) => i > 0 && span.start < spans[i - 1].end)) return fromLetters(perLetter(spans, length), base)
+  const tidy: TextSpan[] = []
+  for (const span of spans) {
+    const start = Math.max(0, span.start)
+    const end = Math.min(length, span.end)
+    if (start >= end) continue
+    const style = differences(span.style, base)
+    if (Object.keys(style).length === 0) continue
+    const last = tidy[tidy.length - 1]
+    if (last && last.end === start && sameStyle(last.style, style)) last.end = end
+    else tidy.push({ start, end, style })
+  }
+  return tidy.length ? tidy : undefined
 }
 
 // Gives the letters from `start` to `end` a different look.
@@ -74,10 +91,25 @@ export function editSpans(spans: TextSpan[] | undefined, base: TextStyle, before
   while (tail < before.length - head && tail < after.length - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++
   const letters = perLetter(spans, before.length)
   const inserted = after.length - head - tail
-  // A new letter at the very start takes the first letter's look.
-  const like = typed ?? (head > 0 ? letters[head - 1] : (letters[head + (before.length - head - tail)] ?? {}))
+  // New letters look like the one before them. At the very start they take the first letter's look,
+  // and at the start of any paragraph they line up and are moved in like that paragraph.
+  const behind = letters[head + (before.length - head - tail)]
+  // (A new line starts like the one it was made from.)
+  const starts = head > 0 && before[head - 1] === '\n' && after[head] !== '\n' ? letters[head] : undefined
+  const paragraph = starts ? PARAGRAPH_KEYS.map((key) => [key, starts[key]] as const) : []
+  const like: SpanStyle = typed ? { ...typed } : (head > 0 ? { ...letters[head - 1], ...Object.fromEntries(paragraph) } : (behind ?? {}))
+  // Words typed after the number of a note are ordinary words.
+  if (like.note) {
+    delete like.note
+    delete like.raise
+  }
   const next = [...letters.slice(0, head), ...Array.from({ length: inserted }, () => ({ ...like })), ...letters.slice(before.length - tail)]
   return fromLetters(next, base)
+}
+
+// How one letter differs from the rest of its text.
+export function lookAt(spans: TextSpan[] | undefined, index: number): SpanStyle {
+  return spans?.find((span) => index >= span.start && index < span.end)?.style ?? {}
 }
 
 // The full look of one letter.
@@ -117,11 +149,12 @@ export function raiseShift(style: TextStyle): number {
   return style.raise === 'up' ? -size * 0.36 : style.raise === 'down' ? size * 0.14 : 0
 }
 
-// How the paragraph starting at `start` lines up: its first letter decides (an empty last paragraph
-// goes on like the one before it).
-export function paragraphAlign(spans: TextSpan[] | undefined, base: TextStyle, text: string, start: number): TextStyle['align'] {
-  if (!spans?.length) return base.align
-  return styleAt(spans, base, Math.min(start, text.length - 1)).align
+// How the paragraph starting at `start` lines up and is moved in: its first letter decides (an empty
+// last paragraph goes on like the one before it).
+export function paragraphLook(spans: TextSpan[] | undefined, base: TextStyle, text: string, start: number, emptyEnd?: SpanStyle): Pick<TextStyle, (typeof PARAGRAPH_KEYS)[number]> {
+  if (emptyEnd && start === text.length) return fullLook({ ...lookAt(spans, start - 1), ...emptyEnd }, base)
+  if (!spans?.length) return base
+  return styleAt(spans, base, Math.min(start, text.length - 1))
 }
 
 // The whole paragraphs that the letters from `start` to `end` are in, with their line breaks.
@@ -141,7 +174,7 @@ export function sharedStyle(spans: TextSpan[] | undefined, base: TextStyle, star
   const pieces = styledPieces(spans, base, start, Math.max(end, start + 1))
   const shared: SpanStyle = {}
   for (const key of KEYS) {
-    const values = new Set(pieces.map((p) => (key === 'scale' ? Math.round(scaleOf(p.style, base) * 1000) / 1000 : p.style[key])))
+    const values = new Set(pieces.map((p) => (key === 'scale' ? Math.round(scaleOf(p.style, base) * 1000) / 1000 : (p.style as SpanStyle)[key])))
     if (values.size === 1) (shared as Record<string, unknown>)[key] = [...values][0]
   }
   return shared

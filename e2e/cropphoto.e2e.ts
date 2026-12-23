@@ -118,3 +118,58 @@ test('a photo becomes the background, behind everything and locked in place', as
   expectColor(await designPixel(page, size, 397, 297), BLUE)
   await expect(page.getByRole('toolbar')).toContainText('is locked')
 })
+
+test('a photo gets round corners, and becomes a circle that can be cropped again', async ({ page }) => {
+  const size = await withPhoto(page)
+  const bar = page.getByRole('toolbar')
+  await bar.getByRole('button', { name: 'Round corners' }).click()
+  const menu = page.getByRole('menu', { name: 'Round corners' })
+  await expect(menu.getByRole('menuitemradio', { name: 'Square corners' })).toBeChecked()
+  await menu.getByRole('slider', { name: 'How round' }).press('End')
+  // As round as they can be: the short sides are half circles.
+  await expect.poll(async () => (await designPixel(page, size, 104, 104)).slice(0, 3)).toEqual(WHITE)
+  expectColor(await designPixel(page, size, 102, 150), RED)
+  expectColor(await designPixel(page, size, 296, 196), WHITE)
+  expectColor(await designPixel(page, size, 210, 103), BLUE)
+
+  // A circle is cut out around the middle.
+  await menu.getByRole('menuitemradio', { name: 'Circle' }).click()
+  await expectPickedSize(page, 100, 100)
+  await expect(menu.getByRole('menuitemradio', { name: 'Circle' })).toBeChecked()
+  await page.keyboard.press('Escape')
+  // Cropping shows the whole photo with square corners, and the wider crop keeps them round.
+  await page.getByRole('button', { name: 'Crop tool' }).click()
+  await expect.poll(async () => (await designPixel(page, size, 106, 106)).slice(0, 3)).not.toEqual(WHITE)
+  await page.getByRole('button', { name: 'Arrange tool' }).click()
+
+  // It's kept in the saved design, and can be taken off later.
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: /My design 1/ }).first().click()
+  await page.getByRole('button', { name: 'Arrange tool' }).click()
+  await page.getByRole('button', { name: 'Layer: flag' }).click()
+  await expectPickedSize(page, 100, 100)
+  await page.getByRole('toolbar').getByRole('button', { name: 'Round corners' }).click()
+  await expect(menu.getByRole('menuitemradio', { name: 'Circle' })).toBeChecked()
+  await menu.getByRole('menuitemradio', { name: 'Square corners' }).click()
+  // Square again: the circle's square photo, corners and all.
+  await expect.poll(async () => (await designPixel(page, size, 151, 101)).slice(0, 3)).toEqual(RED)
+  await expect(menu.getByRole('menuitemradio', { name: 'Square corners' })).toBeChecked()
+})
+
+test('several photos get round corners at once, and painting on one keeps what shows', async ({ page }) => {
+  const size = await withPhoto(page)
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('corner radius')
+  await page.getByRole('option', { name: /Round the corners of the photo/ }).first().click()
+  await expect.poll(async () => (await designPixel(page, size, 101, 101)).slice(0, 3)).toEqual(WHITE)
+  expectColor(await designPixel(page, size, 110, 110), RED)
+  await page.getByRole('button', { name: 'Brush tool' }).click()
+  await drag(page, size, [
+    [150, 150],
+    [170, 150],
+  ])
+  expectColor(await designPixel(page, size, 101, 101), WHITE)
+  expectColor(await designPixel(page, size, 298, 198), WHITE)
+  expectColor(await designPixel(page, size, 290, 150), BLUE)
+})

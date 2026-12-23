@@ -19,7 +19,7 @@ const LONGEST = 80
 const isText = (l: unknown): l is TextLayer => !!l && (l as TextLayer).kind === 'text'
 
 function texts(page: DesignPage): TextLayer[] {
-  return page.layers.filter((l): l is TextLayer => isText(l) && l.visible && !l.pageNumber && !l.contents && l.text.trim().length > 0)
+  return page.layers.filter((l): l is TextLayer => isText(l) && l.visible && !l.pageNumber && !l.contents && !l.noteOf && l.text.trim().length > 0)
 }
 
 interface Part {

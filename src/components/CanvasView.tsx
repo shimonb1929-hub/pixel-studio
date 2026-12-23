@@ -4,7 +4,8 @@ import { lightColor, type BrushSettings } from '../editor/brushes.ts'
 import { coverRect } from '../editor/document.ts'
 import { ellipsePolygon, polygonBounds, rectFromCorners, rectPolygon, squareFromCorners, type Rect } from '../editor/geometry.ts'
 import { activeLayer, pickedWith } from '../editor/layers.ts'
-import { drawShape, hitsLayer, layerAt, photoPlacement, settleLayer } from '../editor/objects.ts'
+import { wordsInside } from '../editor/roomInside.ts'
+import { canFill, drawShape, hitsLayer, layerAt, photoPlacement, settleLayer } from '../editor/objects.ts'
 import { layerPhoto, withPhoto } from '../editor/photoFill.ts'
 import { HideStroke, type HideBrush, type HideMode } from '../editor/hide.ts'
 import { onGapFilled } from '../editor/gapFill.ts'
@@ -211,6 +212,8 @@ export interface CanvasViewProps {
   // Double-clicking text with Arrange starts typing in it.
   onEditText: (layerId: string, caret: number) => void
   onEditTable: (layerId: string, point: Point) => void
+  // Double-clicking any other shape writes inside it.
+  onWriteInside: (layerId: string) => void
   // Double-clicking a pen shape with Arrange shows its points, to reshape it.
   onEditShape: (layerId: string) => void
   onCropPhoto: (layerId: string) => void
@@ -2463,6 +2466,7 @@ export function CanvasView(props: CanvasViewProps) {
           if (hit?.kind === 'text') props.onEditText(hit.id, textIndexAt(hit, point))
           else if (hit?.kind === 'table' && (!hit.group || doc.activeLayerId === hit.id)) props.onEditTable(hit.id, point)
           else if (hit?.kind === 'shape' && hit.geometry.type === 'path' && (!hit.group || doc.activeLayerId === hit.id)) props.onEditShape(hit.id)
+          else if (hit?.kind === 'shape' && canFill(hit.geometry) && !hit.locked && (!hit.group || doc.activeLayerId === hit.id || wordsInside(doc, hit))) props.onWriteInside(hit.id)
           // Double-clicking a photo crops it.
           else if (hit?.kind === 'raster' && hit.box && !hit.locked && !hit.character && (!hit.group || doc.activeLayerId === hit.id)) props.onCropPhoto(hit.id)
           // Inside something kept together, a double-click picks just the one part.

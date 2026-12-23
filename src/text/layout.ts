@@ -44,8 +44,15 @@ export interface LayoutSettings {
   direction: TextDirection
   // Each paragraph is a point in a list. Missing or null: plain paragraphs.
   list?: ListKind | null
+  // How deep under other points it is, and whether it goes on counting from the list before it.
+  level?: number
+  countOn?: boolean
   // Extra room after each paragraph, as a multiple of the size. Missing: none.
   paragraphSpace?: number
+  // How far each paragraph's first line starts further in (below 0: how far the others do), and how
+  // far whole paragraphs are moved in, as multiples of the size. Only for text wrapped in a box.
+  firstLine?: number
+  stepIn?: number
   // A big first letter (pro: Drop Cap) as tall as this many lines, with the first lines wrapping
   // beside it. Missing or below 2: none. Only for text wrapped in a box.
   dropCap?: number
@@ -56,7 +63,16 @@ export interface LayoutSettings {
   // How tall every row is for text that flows around things, when some words are bigger than the
   // rest. Missing: one line of the text's own size.
   rowHeight?: number
+  // For part of a longer text: which way its first paragraph reads when it began before this part,
+  // and whether its last paragraph goes on after it.
+  lead?: Direction
+  goesOn?: boolean
+  // Whether its first paragraph began before this part, so its first line isn't the paragraph's.
+  continued?: boolean
 }
+
+// What each paragraph can have of its own.
+export type ParagraphSettings = Pick<LayoutSettings, 'list' | 'level' | 'countOn' | 'firstLine' | 'stepIn'>
 
 // What words with a look of their own do to the lines and paragraphs they're in.
 export interface LineLooks {
@@ -65,6 +81,8 @@ export interface LineLooks {
   tall: (start: number, end: number) => { above: number; below: number } | null
   // How the paragraph starting here lines up.
   align: (start: number) => TextAlign
+  // Whether the paragraph starting here is a point of a list, and how far it is moved in.
+  paragraph?: (start: number) => ParagraphSettings
 }
 
 // The big first letter of a text and where it sits, from the top-left of the text.
@@ -81,13 +99,6 @@ export interface DropCap {
   room: number
   height: number
   direction: Direction
-}
-
-// Where a list starts, for text that runs on from an earlier box: the number its first point
-// gets, and whether its first paragraph began in the box before (then it has no marker here).
-export interface ListStart {
-  number: number
-  continued: boolean
 }
 
 // The dot, number or letter before a point of a list, and where it's drawn.
@@ -163,13 +174,23 @@ export interface TextLayout {
   lines: LayoutLine[]
   // The direction of the text as a whole: the first paragraph with letters decides.
   direction: Direction
-  // For a list: the room kept for the markers at the start side of every line, and the markers.
-  indent?: number
+  // The dots, numbers and letters of lists.
   markers?: ListMarker[]
   // The room after each paragraph, in design pixels, when there is any.
   paragraphGap?: number
   // The big first letter, when there is one.
   dropCap?: DropCap
+  // How far each paragraph is moved in, in design pixels, when any is: all its lines, from the side
+  // given (with room for the markers of a list), and its first line on top of that (below 0 when the
+  // first line sticks out).
+  steps?: ParagraphSteps[]
+}
+
+export interface ParagraphSteps {
+  direction: Direction
+  side: Direction
+  all: number
+  first: number
 }
 
 // Letters of scripts written right to left.
@@ -507,52 +528,43 @@ function listGap(size: number): number {
   return size * 0.45
 }
 
-// A list: the text is laid out in the room left beside the markers, and every paragraph with words
-// gets the next marker in front of its first line. Empty paragraphs get none, so a blank line can
-// space out the points.
-function layoutList(text: string, settings: LayoutSettings, wrapWidth: number | null, measure: TextMeasure, rangeWidth: RangeWidth, start: ListStart, rows?: RowSlots, looks?: LineLooks): TextLayout {
-  const kind = settings.list!
-  const direction = mainDirection(text, settings.direction)
-  const indent = listIndent(kind, direction, measure, settings.size)
-  const shift = direction === 'ltr' ? indent : 0
-  const innerWidth = wrapWidth === null ? null : Math.max(1, wrapWidth - indent)
-  // Beside things the text flows around, each row keeps room for the markers inside the room it has.
-  const innerRows: RowSlots | undefined =
-    rows && innerWidth !== null
-      ? (row) => {
-          const slot = rows(row)
-          return slot && slot.width > indent ? { x: slot.x, width: slot.width - indent, narrowed: slot.narrowed } : null
-        }
-      : undefined
-  const inner = layoutText(text, { ...settings, list: null, dropCap: 0 }, innerWidth, measure, rangeWidth, undefined, innerRows, looks)
-  const markers: ListMarker[] = []
-  let number = start.number
-  const lines = inner.lines.map((line, i) => {
-    const first = i === 0 ? !start.continued : text[line.start - 1] === '\n'
-    const close = text.indexOf('\n', line.start)
-    if (first && text.slice(line.start, close === -1 ? text.length : close).trim()) {
-      const marker = listMarker(kind, number++, direction)
-      const width = measure.width(marker, direction)
-      // Next to the room its row has, when the text flows around something.
-      const room = innerRows?.(line.row) ?? { x: 0, width: inner.width }
-      const x = direction === 'ltr' ? room.x + indent - listGap(settings.size) - width : room.x + room.width + listGap(settings.size)
-      markers.push({ text: marker, x, baseline: line.baseline, line: i, width, direction })
-    }
-    return { ...line, x: line.x + shift }
-  })
-  return { ...inner, width: inner.width + indent, lines, indent, markers }
+// How the points of a list count so far: the kind and last number of the point at each depth, and
+// whether plain words came after them (then the next list starts again from 1).
+export interface ListCount {
+  points: { kind: ListKind; number: number }[]
+  ended: boolean
 }
 
-// How many points of a list come before `index` in the text, and whether `index` is in the middle
-// of a paragraph: where the part of a story shown in a later box starts counting.
-export function listStartAt(text: string, index: number): ListStart {
-  const before = text.slice(0, index).split('\n')
-  const started = before.pop()!
-  const continued = index > 0 && text[index - 1] !== '\n'
-  // A paragraph that began in the box before got its number there.
-  const number = 1 + before.filter((paragraph) => paragraph.trim()).length + (continued && started.trim() ? 1 : 0)
-  return { number, continued }
+// Counts the next paragraph, which has words. Gives the number of its point, or null for plain words.
+export function countPoint(count: ListCount, { list, level = 0, countOn }: ParagraphSettings): number | null {
+  if (!list) {
+    count.ended = true
+    return null
+  }
+  if (count.ended && !countOn) count.points = []
+  count.ended = false
+  // Points under other points start again after the next point above them.
+  count.points.length = Math.min(count.points.length, level + 1)
+  while (count.points.length < level) count.points.push({ kind: list, number: 0 })
+  const last = count.points[level]
+  const number = last?.kind === list ? last.number + 1 : 1
+  count.points[level] = { kind: list, number }
+  return number
 }
+
+// What a point looks like at each depth: numbers and letters take turns, and so do dots and dashes.
+export function kindAt(kind: ListKind, level: number): ListKind {
+  return level % 2 === 0 || kind === 'bullet' ? kind : kind === 'number' ? 'letter' : 'number'
+}
+
+export function pointMarker(kind: ListKind, level: number, number: number, direction: Direction): string {
+  return kind === 'bullet' && level % 2 === 1 ? '–' : listMarker(kindAt(kind, level), number, direction)
+}
+
+// How deep points can go under other points, and how much further in each depth starts, as a
+// multiple of the size.
+export const MAX_LEVEL = 5
+const LEVEL_STEP = 1.6
 
 // Lays text out. With `wrapWidth`, paragraphs wrap to fit that width (or the room `rows` leaves in
 // each row, for text that flows around things); without it, lines only break where Enter was
@@ -563,11 +575,11 @@ export function layoutText(
   wrapWidth: number | null,
   measure: TextMeasure,
   rangeWidth = plainWidth(text, measure),
-  listStart: ListStart = { number: 1, continued: false },
+  // For part of a longer text: how the lists before it counted.
+  listCount?: ListCount,
   rows?: RowSlots,
   looks?: LineLooks,
 ): TextLayout {
-  if (settings.list) return layoutList(text, settings, wrapWidth, measure, rangeWidth, listStart, rows, looks)
   const direction = mainDirection(text, settings.direction)
   const lineHeight = (rows && settings.rowHeight) || settings.size * settings.lineHeight
   // Room after each paragraph. Text that flows around things keeps even rows, so it has none.
@@ -578,11 +590,10 @@ export function layoutText(
   // Room for a hyphen of the biggest words, so one always fits.
   const biggest = settings.rowHeight ? settings.rowHeight / (settings.size * settings.lineHeight) : 1
   const hyphenWidth = settings.hyphenate && wrapWidth !== null ? measure.width('-', 'ltr') : 0
-  const raw: { start: number; full: string; direction: Direction; last: boolean; runs: TextRun[]; row: number; slot: LineSlot | null; paragraph: number; hyphen: boolean; split: boolean; align: TextAlign; top: number; height: number; baseline: number }[] = []
+  const raw: { start: number; full: string; direction: Direction; last: boolean; runs: TextRun[]; row: number; slot: LineSlot | null; paragraph: number; hyphen: boolean; split: boolean; align: TextAlign; step: ParagraphSteps; marker: string | null; top: number; height: number; baseline: number }[] = []
   const fullWidth = wrapWidth === null ? null : { x: 0, width: wrapWidth, narrowed: false }
   const slots: RowSlots | null = wrapWidth === null ? null : (rows ?? (() => fullWidth))
   const ascentOffset = measure.baseline?.(lineHeight) ?? (lineHeight - (measure.ascent + measure.descent)) / 2 + measure.ascent
-  const cap = wrapWidth !== null && !rows ? dropCapFor(text, settings, wrapWidth, lineHeight, ascentOffset, measure) : null
   // Lines with bigger words are taller, which moves everything after them down by this much. Text
   // that flows around things keeps even rows.
   let pushed = 0
@@ -592,30 +603,81 @@ export function layoutText(
     const baseline = Math.max(ascentOffset, tall.above)
     return { height: baseline + Math.max(lineHeight - ascentOffset, tall.below), baseline }
   }
+  // How far a paragraph is moved in. A box too narrow for it keeps room for some words.
+  const stepsOf = ({ firstLine = 0, stepIn = 0, list, level = 0 }: ParagraphSettings, side: Direction, continued: boolean): { all: number; first: number } => {
+    const points = list ? listIndent(kindAt(list, level), side, measure, settings.size) + level * LEVEL_STEP * settings.size : 0
+    if (wrapWidth === null) return { all: points, first: 0 }
+    const most = wrapWidth * 0.7
+    const more = list ? 0 : firstLine
+    const all = Math.min(most, points + (stepIn + Math.max(0, -more)) * settings.size)
+    return { all, first: continued ? 0 : Math.max(-all, Math.min(most - all, more * settings.size)) }
+  }
+  const paragraphs = text.split('\n')
+  const starts: number[] = []
+  for (let i = 0, at = 0; i < paragraphs.length; at += paragraphs[i++].length + 1) starts.push(at)
+  const wants = paragraphs.map((_, i): ParagraphSettings => looks?.paragraph?.(starts[i]) ?? settings)
+  // The points of one list all have their markers on the same side: where its first letter starts.
+  const sides: (Direction | null)[] = wants.map(() => null)
+  for (let i = 0; i < wants.length; i++) {
+    if (!wants[i].list) continue
+    let end = i + 1
+    while (end < wants.length && wants[end].list) end++
+    const side = settings.direction !== 'auto' ? settings.direction : (firstStrongDirection(paragraphs.slice(i, end).join('\n')) ?? direction)
+    sides.fill(side, i, end)
+    i = end
+  }
+  const count: ListCount = structuredClone(listCount) ?? { points: [], ended: false }
+  const cap = wrapWidth !== null && !rows ? dropCapFor(text, { ...settings, list: wants[0].list }, wrapWidth, lineHeight, ascentOffset, measure) : null
+  const steps: ParagraphSteps[] = []
   let offset = 0
   let row = 0
-  let count = 0
-  for (const whole of text.split('\n')) {
-    const paragraphIndex = count++
+  const lastParagraph = settings.goesOn ? paragraphs.length - 1 : -1
+  for (const [paragraphIndex, whole] of paragraphs.entries()) {
     // The big first letter stands beside the first lines, so the first paragraph starts after it.
     const skip = paragraphIndex === 0 && cap ? cap.end : 0
     const paragraph = whole.slice(skip)
     offset += skip
     // A paragraph with no letters reads like the text as a whole.
-    const paragraphDirection = settings.direction === 'auto' ? (firstStrongDirection(paragraph) ?? (skip ? cap!.direction : direction)) : settings.direction
+    const paragraphDirection = settings.direction === 'auto' ? ((paragraphIndex === 0 && settings.lead) || (firstStrongDirection(paragraph) ?? (skip ? cap!.direction : direction))) : settings.direction
     const levels = readingLevels(paragraph, paragraphDirection)
     const at = offset
     // Rows beside the big first letter have less room: those whose top is above its bottom, as
     // browsers wrap lines beside something floating at their side.
+    const besideCap = (r: number) => !!cap && r * lineHeight + paragraphIndex * gap + pushed < cap.height - 0.5
     const capSlots: RowSlots | null =
       cap && slots
-        ? (r) => (r * lineHeight + paragraphIndex * gap + pushed < cap.height - 0.5 ? { x: cap.direction === 'ltr' ? cap.room : 0, width: wrapWidth! - cap.room, narrowed: true } : slots(r))
+        ? (r) => (besideCap(r) ? { x: cap.direction === 'ltr' ? steps[0].all + cap.room : 0, width: wrapWidth! - steps[0].all - cap.room, narrowed: true } : slots(r))
         : slots
     // Only English words break, in paragraphs that read left to right.
     const breaks: WordBreaks | undefined = hyphenWidth && paragraphDirection === 'ltr' ? { points: hyphenPoints, hyphenWidth: hyphenWidth * biggest } : undefined
+    // Moved in from the side the paragraph starts from, and its first line more (or less) than that.
+    const side = sides[paragraphIndex] ?? paragraphDirection
+    const goesOnHere = paragraphIndex === 0 && !!settings.continued
+    const step: ParagraphSteps = { direction: paragraphDirection, side, ...stepsOf(wants[paragraphIndex], side, goesOnHere || skip > 0) }
+    steps.push(step)
+    const point = goesOnHere || !paragraph.trim() ? null : countPoint(count, wants[paragraphIndex])
+    if (skip) {
+      cap!.x += side === 'ltr' ? step.all : -step.all
+    }
+    let first = true
+    const stepped: RowSlots | null =
+      capSlots && (step.all || step.first)
+        ? (r) => {
+            const slot = capSlots(r)
+            if (!slot) return null
+            const more = first ? step.first : 0
+            // Beside the big first letter, the lines are already in as far as it is wide.
+            const from = !besideCap(r) ? 0 : side === 'ltr' ? slot.x : wrapWidth! - slot.x - slot.width
+            const by = Math.max(0, step.all - from) + more
+            // Beside things the text flows around, a row too narrow for the paragraph stays empty.
+            if (rows && slot.width <= by) return null
+            return { ...slot, x: side === 'ltr' ? slot.x + by : slot.x, width: Math.max(1, slot.width - by) }
+          }
+        : capSlots
     const before = pushed
     const lines: { text: string; row: number; slot: LineSlot | null; hyphen?: boolean; split?: boolean }[] =
-      capSlots === null ? [{ text: paragraph, row, slot: null }] : wrapInRows(paragraph, row, capSlots, (t, from) => widthOf(at + from, at + from + t.length, paragraphDirection), breaks, measure.wordBreaks, (from, to) => {
+      stepped === null ? [{ text: paragraph, row, slot: null }] : wrapInRows(paragraph, row, stepped, (t, from) => widthOf(at + from, at + from + t.length, paragraphDirection), breaks, measure.wordBreaks, (from, to) => {
+            first = false
             pushed += lineReach(at + from, at + to).height - lineHeight
           })
     pushed = before
@@ -637,7 +699,7 @@ export function layoutText(
       const reach = lineReach(offset + start, offset + start + full.length + (last ? 1 : 0))
       const top = line.row * lineHeight + paragraphIndex * gap + pushed
       pushed += reach.height - lineHeight
-      raw.push({ start: offset + start, full, direction: paragraphDirection, last, runs, row: line.row, slot: line.slot, paragraph: paragraphIndex, hyphen: !!line.hyphen, split: !!line.split, align, top, ...reach })
+      raw.push({ start: offset + start, full, direction: paragraphDirection, last: last && paragraphIndex !== lastParagraph, runs, row: line.row, slot: line.slot, paragraph: paragraphIndex, hyphen: !!line.hyphen, split: !!line.split, align, step, marker: i === 0 && point !== null ? pointMarker(wants[paragraphIndex].list!, wants[paragraphIndex].level ?? 0, point, side) : null, top, ...reach })
       start += full.length
       row = line.row + 1
     })
@@ -648,11 +710,18 @@ export function layoutText(
     const drawn = trimEnd(line.full)
     return { ...line, text: drawn, width: line.runs.reduce((sum, run) => sum + run.width, 0) + (line.hyphen ? hyphenWidth : 0) }
   })
-  const width = wrapWidth ?? Math.max(1, ...measured.map((line) => line.width))
+  const width = wrapWidth ?? Math.max(1, ...measured.map((line) => line.width + line.step.all))
+  const markers: ListMarker[] = []
 
-  const lines = measured.map((line): LayoutLine => {
+  const lines = measured.map((line, lineIndex): LayoutLine => {
     // Each line lines up inside the room its row has.
-    const room = line.slot ?? { x: 0, width }
+    const { side, all } = line.step
+    const room = line.slot ?? { x: side === 'ltr' ? all : 0, width: width - all }
+    if (line.marker) {
+      const markerWidth = measure.width(line.marker, side)
+      const markerX = side === 'ltr' ? room.x - listGap(settings.size) - markerWidth : room.x + room.width + listGap(settings.size)
+      markers.push({ text: line.marker, x: markerX, baseline: line.top + line.baseline, line: lineIndex, width: markerWidth, direction: side })
+    }
     // The words after a line's last Tab go to the far edge (a hair inside it, so the typing box,
     // which measures on its own, never has to wrap them).
     const tabs = line.runs.filter((run) => run.tab)
@@ -677,11 +746,11 @@ export function layoutText(
       runs: line.runs,
       ...(line.hyphen ? { hyphen: true } : {}),
       ...(line.split ? { split: true } : {}),
-      ...(tabs.length ? { tabStops: tabStops(line.runs, x, line.width, line.direction, room, wrapWidth ?? width) } : {}),
+      ...(tabs.length ? { tabStops: tabStops(line.runs, x, line.width, line.direction, room, wrapWidth ?? width, side === line.direction ? all : 0) } : {}),
     }
   })
   const bottom = Math.max(lines.length ? lines[lines.length - 1].top + lines[lines.length - 1].height : lineHeight, cap?.height ?? 0)
-  return { width, height: Math.max(lineHeight, bottom), lineHeight, baseline: ascentOffset, lines, direction, ...(gap ? { paragraphGap: gap } : {}), ...(cap ? { dropCap: cap } : {}) }
+  return { width, height: Math.max(lineHeight, bottom), lineHeight, baseline: ascentOffset, lines, direction, ...(gap ? { paragraphGap: gap } : {}), ...(cap ? { dropCap: cap } : {}), ...(markers.length ? { markers } : {}), ...(steps.some((s) => s.all || s.first) ? { steps } : {}) }
 }
 
 // The smallest gap a Tab makes, as a share of the size, and how far inside the edge the words
@@ -753,8 +822,9 @@ function placeLeaders(runs: TextRun[], x: number, measure: TextMeasure): void {
 }
 
 // Where each Tab of a line ends, counted the way a browser counts tab stops: from the line's start
-// edge, moved over by however the line is lined up but not by things the text flows around.
-function tabStops(runs: TextRun[], x: number, width: number, direction: Direction, room: { x: number; width: number }, boxWidth: number): number[] {
+// edge, moved over by however the line is lined up but not by things the text flows around. A paragraph
+// moved in counts from where it is moved to (`inset`).
+function tabStops(runs: TextRun[], x: number, width: number, direction: Direction, room: { x: number; width: number }, boxWidth: number, inset: number): number[] {
   const stops: { start: number; stop: number }[] = []
   let left = x
   for (const run of runs) {
@@ -762,7 +832,7 @@ function tabStops(runs: TextRun[], x: number, width: number, direction: Directio
       // Left to right: from the left edge to the Tab's right end. Right to left: from the right
       // edge to its left end.
       const stop = direction === 'ltr' ? room.x + (left + run.width - x) : boxWidth - (room.x + room.width) + (width - (left - x))
-      stops.push({ start: run.start, stop })
+      stops.push({ start: run.start, stop: stop - inset })
     }
     left += run.width
   }

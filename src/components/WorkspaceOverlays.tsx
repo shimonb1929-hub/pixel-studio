@@ -15,8 +15,9 @@ const PILL = 'absolute z-10 items-center border border-line bg-surface/95 shadow
 
 // Always says what the current tool will do, right where you're looking. `below` sits just under
 // it (the bar that says something is selected). On a narrow screen it sits under the buttons that
-// open the panels, or `beside` them where there is hardly any height.
-export function ToolHint({ tool, extra, below, panelButtons, lesson }: { tool: ToolId; extra?: string; below?: ReactNode; panelButtons?: 'above' | 'beside'; lesson?: boolean }) {
+// open the panels, or `beside` them where there is hardly any height. `hint` takes the place of the
+// tool's own when it works another way.
+export function ToolHint({ tool, hint, extra, below, panelButtons, lesson }: { tool: ToolId; hint?: string; extra?: string; below?: ReactNode; panelButtons?: 'above' | 'beside'; lesson?: boolean }) {
   const info = TOOLS.find((t) => t.id === tool)!
   const Icon = info.icon
   // During a lesson only what is under the hint shows, lower down, clear of the lesson's own words.
@@ -33,7 +34,7 @@ export function ToolHint({ tool, extra, below, panelButtons, lesson }: { tool: T
         <span className="shrink-0 whitespace-nowrap font-semibold text-ink">{info.name}</span>
         {/* Wraps rather than cutting the end off, so the whole hint can always be read. */}
         <span className="line-clamp-2 text-ink-2">
-          {info.hint}
+          {hint ?? info.hint}
           {extra && <span className="font-medium text-accent"> {extra}</span>}
         </span>
       </div>

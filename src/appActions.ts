@@ -1,3 +1,4 @@
+import { canFill } from './editor/objects.ts'
 import { canLink } from './editor/linked.ts'
 import { stepPair } from './editor/blend.ts'
 import { canBeShapes } from './editor/wordShapes.ts'
@@ -14,6 +15,7 @@ import { canPickLike, type LikeBy } from './editor/similar.ts'
 import type { EditorDocument, ToolId } from './editor/types.ts'
 import { shortcut } from './keys.ts'
 import { TEXT_KINDS, type TextKind } from './text/presets.ts'
+import { runsOffPage } from './text/fillPages.ts'
 import { TOOLS } from './tools.ts'
 import { hasGuides } from './editor/guides.ts'
 import { inSentence, msg, t } from './i18n/i18n.ts'
@@ -27,7 +29,10 @@ export interface AppCommands {
   addPhoto: () => void
   addText: (kind: TextKind) => void
   addTable: () => void
+  writeInside: () => void
+  addNote: () => void
   addChart: () => void
+  addCalendar: () => void
   addCode: (kind: 'qr' | 'bars') => void
   changeMade: () => void
   signs: () => void
@@ -93,7 +98,9 @@ export interface AppCommands {
   addPage: () => void
   otherSizes: () => void
   pageLayout: () => void
+  fillPages: () => void
   copyPage: () => void
+  pagesFromFile: () => void
   everyPage: () => void
   pageNumbers: () => void
   contentsList: () => void
@@ -143,6 +150,7 @@ export interface AppCommands {
   // Opens the Effects panel for what is picked.
   showEffects: () => void
   cropPhoto: () => void
+  roundPhotos: (round: number | 'circle') => void
   swapPhoto: () => void
   fillPage: () => void
   removeBackground: () => void
@@ -163,6 +171,7 @@ export interface AppCommands {
   // Open Bigger and sharper, or Words from a picture, for the picked photo.
   upscale: () => void
   findWords: () => void
+  fixRedEyes: () => void
   // Copies of what is picked in a row, a grid, around a circle or mirrored, shown first.
   makeCopies: () => void
   // Find words in every text and table and change them.
@@ -174,6 +183,7 @@ export interface AppCommands {
   wordsIntoShapes: () => void
   // Shapes in between the two picked shapes, shown first.
   stepsBetween: () => void
+  collage: () => void
   // What is picked becomes a brush tip.
   makeBrush: () => void
 }
@@ -246,8 +256,8 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       id: 'open',
       group: 'Design',
       title: t('Open…'),
-      description: t('Pick a picture or a Pixel Studio project from your computer to edit it. You can also drop a file onto the window.'),
-      keywords: ['open', 'photo', 'picture', 'image', 'upload', 'import', 'load', 'file', 'project', 'continue', 'svg', 'pdf'],
+      description: t('Pick a picture, a PDF, a Word document or a Pixel Studio project from your computer to edit it. You can also drop a file onto the window.'),
+      keywords: ['open', 'photo', 'picture', 'image', 'upload', 'import', 'load', 'file', 'project', 'continue', 'svg', 'pdf', 'word', 'docx', 'document', 'google docs'],
       shortcut: shortcut('mod', 'O'),
       run: c.open,
     },
@@ -281,6 +291,16 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       run: () => c.addText(kind),
     })),
     {
+      id: 'write-inside',
+      group: 'Design',
+      title: t('Write inside the shape'),
+      description: t('Puts words in the middle of the picked shape, like on a button or a sign. They stay with the shape when it moves. Double-clicking a shape does the same.'),
+      keywords: ['text in shape', 'words in a shape', 'button', 'label', 'area type', 'sticker', 'badge', 'speech bubble words', 'type inside'],
+      needsDocument: true,
+      disabledReason: doc && !(active?.kind === 'shape' && canFill(active.geometry) && !active.locked) ? t('Pick a shape first: click it on your design.') : undefined,
+      run: c.writeInside,
+    },
+    {
       id: 'add-table',
       group: 'Design',
       title: t('Add a table'),
@@ -288,6 +308,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['table', 'grid', 'rows', 'columns', 'cells', 'menu', 'price list', 'timetable', 'schedule', 'spreadsheet'],
       needsDocument: true,
       run: c.addTable,
+    },
+    {
+      id: 'add-calendar',
+      group: 'Design',
+      title: t('Add a calendar'),
+      description: t('A month or a whole year, with everyday or Hebrew dates and the Jewish holidays. Double-click a day to write in it.'),
+      keywords: ['calendar', 'luach', 'month', 'year', 'planner', 'schedule', 'dates', 'hebrew date', 'jewish calendar', 'holidays', 'yom tov', 'wall calendar'],
+      needsDocument: true,
+      run: c.addCalendar,
     },
     {
       id: 'add-chart',
@@ -980,6 +1009,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       run: c.takeApart,
     },
     {
+      id: 'collage',
+      group: 'Photo',
+      title: t('Photo collage…'),
+      description: t('Lays photos out neatly together on the page, each cropped around its main thing. Takes the picked photos, or every photo on the page, or lets you choose some.'),
+      keywords: ['collage', 'photo grid', 'grid', 'mosaic', 'album', 'photos together', 'several photos', 'contact sheet', 'picture package', 'gallery', 'scrapbook', 'lay out photos', 'gridify'],
+      needsDocument: true,
+      run: c.collage,
+    },
+    {
       id: 'tidy-up',
       group: 'Layers',
       title: t('Tidy up'),
@@ -1131,6 +1169,16 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       run: c.addPage,
     },
     {
+      id: 'fill-pages',
+      group: 'Pages',
+      title: t('Go on over new pages'),
+      description: t('Ends a long text at the bottom of its page and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.'),
+      keywords: ['autoflow', 'auto flow', 'smart text reflow', 'long text', 'story', 'overflow', 'overset', 'more pages', 'book', 'chapter', 'fill pages', 'thread'],
+      needsDocument: true,
+      disabledReason: noLayerPicked ?? (active?.kind !== 'text' ? t('Pick a text first.') : doc && runsOffPage(doc, active) ? undefined : t('This text fits on its page.')),
+      run: c.fillPages,
+    },
+    {
       id: 'other-sizes',
       group: 'Pages',
       title: t('Make other sizes…'),
@@ -1157,8 +1205,18 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
         : t('Put the picked thing on every page, like a logo or a heading at the top. Change it on any page and it changes on all of them.'),
       keywords: ['every page', 'all pages', 'master', 'master page', 'parent page', 'repeat', 'header', 'footer', 'logo', 'same on every page', 'template'],
       needsDocument: true,
-      disabledReason: noLayerPicked ?? (active?.kind === 'text' && active.flow ? t('Text that runs on from box to box stays on its own page.') : undefined),
+      disabledReason: noLayerPicked ?? (active?.kind === 'text' && active.flow ? t('Text that runs on from box to box can’t be the same on every page.') : undefined),
       run: c.everyPage,
+    },
+    {
+      id: 'add-note',
+      group: 'Pages',
+      title: t('Add a note at the bottom of the page'),
+      description: t('Puts a small number in the text where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves, in digits or in letters (א ב ג).'),
+      keywords: ['footnote', 'foot note', 'endnote', 'reference', 'citation', 'source', 'annotation', 'small number', 'mareh makom', 'haoros'],
+      needsDocument: true,
+      disabledReason: doc && active?.kind !== 'text' ? t('Click in a text first, where the number of the note should go.') : undefined,
+      run: c.addNote,
     },
     {
       id: 'page-numbers',
@@ -1190,6 +1248,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: doc && pageCount(doc) < 3 && !doc.spreads ? t('Add pages first: pages face each other from the second page on.') : undefined,
       run: c.spreads,
+    },
+    {
+      id: 'pages-from-file',
+      group: 'Pages',
+      title: t('Add pages from a file…'),
+      description: t('Adds the pages of another design, a PDF, a Word document or photos after this page. Pick several files to join them all.'),
+      keywords: ['pages', 'add pages', 'insert pages', 'place', 'import', 'merge pdf', 'join pdf', 'combine', 'join files', 'word', 'pdf', 'another design', 'append', 'put together'],
+      needsDocument: true,
+      run: c.pagesFromFile,
     },
     {
       id: 'copy-page',
@@ -1395,6 +1462,26 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       run: c.cropPhoto,
     },
     {
+      id: 'round-photo',
+      group: 'Photo',
+      title: t('Round the corners of the photo'),
+      description: t('Softly rounds the corners of the picked photos. Choose how round with Round corners in the bar at the top.'),
+      keywords: ['round corners', 'rounded', 'corner radius', 'soft corners', 'curved edges'],
+      needsDocument: true,
+      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo first: click it on your design.') : undefined,
+      run: () => c.roundPhotos(0.2),
+    },
+    {
+      id: 'circle-photo',
+      group: 'Photo',
+      title: t('Make the photo a circle'),
+      description: t('Cuts the picked photos to circles around their main thing. Crop one again to show another part.'),
+      keywords: ['circle', 'round photo', 'circular', 'profile', 'ellipse', 'badge', 'crop to circle', 'mask'],
+      needsDocument: true,
+      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo first: click it on your design.') : undefined,
+      run: () => c.roundPhotos('circle'),
+    },
+    {
       id: 'swap-photo',
       group: 'Photo',
       title: t('Swap the photo'),
@@ -1533,6 +1620,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
       run: c.upscale,
+    },
+    {
+      id: 'red-eyes',
+      group: 'Photo',
+      title: t('Fix red eyes'),
+      description: t('Click on an eye that came out red from the flash, and it turns dark again. The little glint stays.'),
+      keywords: ['red eye', 'redeye', 'flash', 'eyes', 'pupil'],
+      needsDocument: true,
+      run: c.fixRedEyes,
     },
     {
       id: 'find-words',

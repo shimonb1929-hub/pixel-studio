@@ -146,7 +146,7 @@ export function BatchDialog({ lookFrom, designShape, decode, cutOut, onStart, on
           hidden
           multiple
           data-batch-files
-          accept="image/*,.heic,.heif,.psd"
+          accept="image/*,.heic,.heif,.tif,.tiff,.psd"
           onChange={(e) => {
             const picked = Array.from(e.target.files ?? [])
             e.target.value = ''

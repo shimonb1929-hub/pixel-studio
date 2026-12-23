@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { cssGradient } from '../editor/gradient.ts'
 import { photoPlacement } from '../editor/photoFill.ts'
 import type { Point, TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
 import { fontStack } from '../text/fonts.ts'
-import { firstStrongDirection, hasRtlLetters, type Direction, type DropCap, type TabGap, type TextLayout } from '../text/layout.ts'
-import { editSpans, paragraphAlign, raiseShift, scaleOf, styledPieces, tidySpans } from '../text/spans.ts'
-import { dropCapShift, dropCapStyle, straightBox, textLayout, textRowHeight } from '../text/textLayer.ts'
+import { firstStrongDirection, hasRtlLetters, type Direction, type DropCap, type ParagraphSteps, type TabGap, type TextLayout } from '../text/layout.ts'
+import type { ListKey } from '../text/listPoints.ts'
+import { copiedPage, pastedWords, type PastedWords } from '../text/pastedWords.ts'
+import { editSpans, lookAt, paragraphLook, raiseShift, scaleOf, styledPieces, tidySpans } from '../text/spans.ts'
+import { dropCapShift, dropCapStyle, flowEdges, highlightBars, straightBox, textLayout, textRowHeight } from '../text/textLayer.ts'
 import { avoidMargins } from '../text/avoid.ts'
 import { isCurved } from '../text/textCurve.ts'
 import { language, t } from '../i18n/i18n.ts'
@@ -26,15 +28,20 @@ export interface TextEditing {
   // again in a new look.
   onUndo: () => void
   onRedo: () => void
-  // Where the cursor goes after undo or redo: a new object each time.
+  // Where the cursor goes after undo, redo or a paste: a new object each time.
   restore?: { start: number; end: number }
   // In a table's cell, Tab goes to the next cell and Shift+Tab to the one before.
   onTab?: (back: boolean) => void
+  // Tab, Enter and Backspace in a list, with the letters picked. False: the key does what it always does.
+  onListKey?: (key: ListKey, start: number, end: number) => boolean
   // A press on the design in another cell of the same table goes on typing there. False: it wasn't.
   onPress?: (point: Point) => boolean
   // Puts the text in a new place or size while typing goes on (the handles around it). Left out
   // where the box can't be changed while typing, like a table's cell.
   onPlace?: (layer: TextLayer) => void
+  // Words copied with their looks go in place of the picked letters. Left out where words all look
+  // the same, like in a table.
+  onPaste?: (words: PastedWords, start: number, end: number) => void
 }
 
 // The box text is typed into, laid exactly over where the text sits on the design: same font, size,
@@ -53,7 +60,9 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   const height = Math.abs(box.height)
   // What the box shows, so a change from outside (a word made bold) draws it again, and typing
   // (which the browser has already shown) doesn't.
-  const shown = useRef<{ text: string; spans: string; gap: number; cap: string; marks: string; sides: string } | null>(null)
+  const shown = useRef<{ text: string; spans: string; gap: number; cap: string; marks: string; sides: string; look: string } | null>(null)
+  const { lead, goesOn } = flowEdges(layer)
+  const alone = !layer.text.includes('\n')
   const latest = useRef(editing)
   latest.current = editing
   // Letters being put together by the keyboard (accents, phone keyboards): the box isn't drawn again
@@ -72,13 +81,23 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     const gap = layout.paragraphGap ?? 0
     const cap = capKey(layout.dropCap)
     const marks = lineMarks(layout, !!layer.avoid?.length || !!layout.dropCap)
-    const marksKey = JSON.stringify([...marks.tabs, ...marks.hyphens])
+    const marksKey = JSON.stringify([...marks.tabs, ...marks.hyphens, ...marks.steps.flatMap((s) => [s.direction, s.side, s.all, s.first])])
     const sides = paragraphSides(layer.text, style, layout)
-    if (shown.current && shown.current.text === layer.text && shown.current.spans === spans && shown.current.gap === gap && shown.current.cap === cap && shown.current.marks === marksKey && shown.current.sides === sides.join()) return
+    // The looks of single words are worked out from the whole text's own.
+    const look = JSON.stringify(style)
+    if (shown.current && shown.current.look === look && shown.current.text === layer.text && shown.current.spans === spans && shown.current.gap === gap && shown.current.cap === cap && shown.current.marks === marksKey && shown.current.sides === sides.join()) return
     const focused = document.activeElement === el
     const keep = focused ? selectedRange(el) : null
     paint(el, layer.text, layer.spans, style, !!layer.photo, gap, layout.dropCap && capLook(layer, layout.dropCap), marks, sides, layer.wrap && !!layer.avoid?.length)
-    shown.current = { text: layer.text, spans, gap, cap, marks: marksKey, sides: sides.join() }
+    // A paragraph that began in the box before, or goes on in the next one, looks like it does there.
+    const paragraphs = el.querySelectorAll<HTMLElement>(`:scope > [${PARAGRAPH}]`)
+    if (lead && paragraphs.length) {
+      paragraphs[0].style.unicodeBidi = 'normal'
+      paragraphs[0].style.direction = lead
+    }
+    const last = paragraphs[paragraphs.length - 1]
+    if (goesOn && last?.style.textAlign === 'justify') last.style.textAlignLast = 'justify'
+    shown.current = { text: layer.text, spans, gap, cap, marks: marksKey, sides: sides.join(), look }
     if (keep) selectRange(el, keep.start, keep.end)
   })
 
@@ -93,7 +112,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layer.id])
 
-  // After undo or redo, the cursor (or the picked letters) is back where it was.
+  // After undo, redo or a paste, the cursor (or the picked letters) is back where it was.
   const { restore } = editing
   useLayoutEffect(() => {
     const el = ref.current
@@ -188,6 +207,21 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     }
   })
 
+  function pressedInList(key: ListKey): boolean {
+    const range = ref.current && selectedRange(ref.current)
+    return !!range && !!editing.onListKey?.(key, range.start, range.end)
+  }
+
+  // Copied words take their looks along, for Word, an email or another text here.
+  function copyWords(event: ReactClipboardEvent): boolean {
+    const range = ref.current && selectedRange(ref.current)
+    if (!range || range.start === range.end) return false
+    event.preventDefault()
+    event.clipboardData.setData('text/plain', layer.text.slice(range.start, range.end))
+    event.clipboardData.setData('text/html', copiedPage(layer, range.start, range.end))
+    return true
+  }
+
   // Reads what was typed: the letters, and which of them look different.
   function typed() {
     const el = ref.current
@@ -195,7 +229,9 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     const text = readText(el)
     const { layer } = latest.current
     if (text === layer.text) return
-    const spans = editSpans(layer.spans, layer.style, layer.text, text)
+    // Words typed into an empty last paragraph get the look chosen for it.
+    const intoEnd = layer.emptyEnd && text.startsWith(layer.text) ? { ...lookAt(layer.spans, layer.text.length - 1), ...layer.emptyEnd } : undefined
+    const spans = editSpans(layer.spans, layer.style, layer.text, text, intoEnd)
     // What the browser shows already matches, unless the looks moved or a paragraph was started
     // or joined in text with room between paragraphs (then it's drawn again).
     const keepsParagraphs = !el.querySelector(`[${PARAGRAPH}]`) || paragraphsHold(el)
@@ -208,8 +244,11 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     // Tabs and words broken at line ends are set from the layout, so they're drawn again too.
     const keepsMarks = !text.includes('\t') && !layer.text.includes('\t') && !(layer.style.hyphenate && layer.wrap)
     const sides = paragraphSides(text, layer.style, next).join()
-    shown.current = keepsParagraphs && keepsCap && keepsMarks && sides === shown.current?.sides ? { text, spans: JSON.stringify(readSpans(el, layer.style) ?? []), gap: textLayout(layer).paragraphGap ?? 0, cap: shown.current?.cap ?? '', marks: shown.current?.marks ?? '', sides } : null
+    shown.current = keepsParagraphs && keepsCap && keepsMarks && sides === shown.current?.sides ? { text, spans: JSON.stringify(readSpans(el, layer.style) ?? []), gap: textLayout(layer).paragraphGap ?? 0, cap: shown.current?.cap ?? '', marks: shown.current?.marks ?? '', sides, look: JSON.stringify(layer.style) } : null
     latest.current.onChange(text, spans)
+    // Told right away (the browser tells a moment later), so an undo knows where the cursor was.
+    const now = selectedRange(el)
+    if (now) latest.current.onSelect(now.start, now.end)
   }
 
   // From the text's own top-left corner to the screen: its box's middle, turn and flips, then the zoom.
@@ -250,19 +289,29 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   // same room free as on the design, so the lines wrap the same way while typing.
   const lineHeight = wraps && layer.avoid?.length ? textRowHeight(layer) : style.size * style.lineHeight
   const rowHeight = Math.floor(lineHeight * 64) / 64
-  // A list's markers go inside the room each row has, so a row with something beside it starts
-  // its words that much further in.
-  const indent = layout.indent ?? 0
-  const margins = (wraps && layer.avoid?.length ? avoidMargins(layer.avoid, width, lineHeight, style.size) : []).map((m) =>
-    layout.direction === 'ltr' ? { ...m, left: m.left > 0 && m.left < width ? m.left + indent : m.left } : { ...m, right: m.right > 0 ? m.right + indent : m.right },
-  )
+  // Paragraphs moved in (and the markers of lists) go inside the room each row has, so a row with
+  // something beside it starts its words that much further in.
+  const steps = rowSteps(layer.text, layout)
+  const margins = (wraps && layer.avoid?.length ? avoidMargins(layer.avoid, width, lineHeight, style.size) : []).map((m, row) => {
+    const step = steps.get(row)
+    if (!step) return m
+    return step.side === 'ltr' ? { ...m, left: m.left > 0 && m.left < width ? m.left + step.all : m.left } : { ...m, right: m.right > 0 ? m.right + step.all : m.right }
+  })
 
   return (
     <>
+    {curved ? null : (
+      // Colors behind words, just where they'll be drawn.
+      <div aria-hidden data-behind-words className="pointer-events-none absolute left-0 top-0" style={{ transformOrigin: '0 0', transform: matrix, width, height }}>
+        {highlightBars(layer, layout).map((bar, i) => (
+          <div key={i} className="absolute" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height, background: bar.color }} />
+        ))}
+      </div>
+    )}
     <TabLeaders layout={layout} style={style} matrix={matrix} width={width} height={height} />
     {layout.markers?.length ? (
       // A list's dots, numbers or letters, beside the words being typed, just where they'll be drawn.
-      <div aria-hidden className="pointer-events-none absolute left-0 top-0" style={{ transformOrigin: '0 0', transform: matrix, width, height }}>
+      <div aria-hidden data-markers className="pointer-events-none absolute left-0 top-0" style={{ transformOrigin: '0 0', transform: matrix, width, height }}>
         {layout.markers.map((marker, i) => (
           <span
             key={i}
@@ -328,10 +377,23 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
         }}
         onPaste={(event) => {
           event.preventDefault()
-          document.execCommand('insertText', false, event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n'))
+          // The words are drawn again right away, so the page couldn't tell they were pasted here.
+          event.stopPropagation()
+          const plain = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+          const range = ref.current && selectedRange(ref.current)
+          const words = editing.onPaste && range && pastedWords(event.clipboardData.getData('text/html'), plain, style)
+          if (words) editing.onPaste!(words, range.start, range.end)
+          else document.execCommand('insertText', false, plain)
+        }}
+        onCopy={copyWords}
+        onCut={(event) => {
+          if (copyWords(event)) document.execCommand('delete')
         }}
         onDrop={(event) => event.preventDefault()}
         onKeyDown={(event) => {
+          // Keys that change the picked letters (Ctrl+B) need to know which they are right now.
+          const picked = (event.ctrlKey || event.metaKey) && ref.current && selectedRange(ref.current)
+          if (picked) editing.onSelect(picked.start, picked.end)
           if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
             event.preventDefault()
             editing.onDone()
@@ -339,6 +401,8 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
             event.preventDefault()
             if (event.code === 'KeyY' || event.shiftKey) editing.onRedo()
             else editing.onUndo()
+          } else if (listKeyFor(event) && !event.nativeEvent.isComposing && pressedInList(listKeyFor(event)!)) {
+            event.preventDefault()
           } else if (event.key === 'Tab' && editing.onTab && !event.nativeEvent.isComposing) {
             event.preventDefault()
             editing.onTab(event.shiftKey)
@@ -369,24 +433,31 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
           // design; a word too long for a whole line is split where the design splits it.
           overflowWrap: layer.avoid?.length || layout.dropCap ? 'normal' : 'break-word',
           textAlign: style.align === 'auto' ? 'start' : style.align,
-          direction: layout.direction,
+          direction: alone && lead ? lead : layout.direction,
+          textAlignLast: alone && goesOn && style.align === 'justify' ? 'justify' : 'auto',
           // With no direction chosen, each paragraph reads the way its first letter does.
-          unicodeBidi: style.direction === 'auto' ? 'plaintext' : 'normal',
+          unicodeBidi: style.direction === 'auto' && !(alone && lead) ? 'plaintext' : 'normal',
           fontKerning: 'normal',
           // The language set above is only for spelling: some fonts (Frank Ruhl Libre) have other
           // numbers for text marked as Hebrew, which the design isn't.
           ...({ WebkitLocale: '"en"' } as CSSProperties),
           // A word broken at the end of a line shows a plain hyphen, as on the design.
           hyphenateCharacter: '"-"',
-          // A list keeps room for its markers at the side lines start from.
-          paddingInlineStart: room + (layout.indent ?? 0),
-          paddingInlineEnd: room,
+          paddingInline: room,
         }}
       />
     </div>
     {editing.onPlace && !curved && !layer.flow && layer.text.trim() ? <TypingHandles layer={layer} viewport={viewport} onPlace={editing.onPlace} /> : null}
     </>
   )
+}
+
+// The keys that move the points of a list.
+function listKeyFor(event: ReactKeyboardEvent): ListKey | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null
+  if (event.key === 'Tab') return event.shiftKey ? 'back-tab' : 'tab'
+  if (event.shiftKey) return null
+  return event.key === 'Enter' ? 'enter' : event.key === 'Backspace' ? 'backspace' : null
 }
 
 // Browsers round a line's height to 1/64 of a pixel, so a line can reach a hair into the row below.
@@ -465,6 +536,19 @@ interface LineMarks {
   tabs: [number, number][]
   // The sign put in at each place, if any.
   hyphens: [number, string][]
+  steps: ParagraphSteps[]
+}
+
+// How far the paragraph in each row is moved in.
+function rowSteps(text: string, layout: TextLayout): Map<number, ParagraphSteps> {
+  const rows = new Map<number, ParagraphSteps>()
+  if (!layout.steps) return rows
+  let paragraph = 0
+  for (const line of layout.lines) {
+    if (line.start > 0 && text[line.start - 1] === '\n') paragraph++
+    if (layout.steps[paragraph]) rows.set(line.row, layout.steps[paragraph])
+  }
+  return rows
 }
 
 function lineMarks(layout: TextLayout, splits: boolean): LineMarks {
@@ -477,7 +561,7 @@ function lineMarks(layout: TextLayout, splits: boolean): LineMarks {
     let i = 0
     for (let at = line.start; at < line.end; at++) if (line.text[at - line.start] === '\t') tabs.push([at, line.tabStops[i++] ?? 0])
   }
-  return { tabs, hyphens }
+  return { tabs, hyphens, steps: layout.steps ?? [] }
 }
 
 // Takes the hyphens out where words break, keeping the cursor where it was, so deleting deletes
@@ -544,25 +628,34 @@ function paragraphSides(text: string, style: TextStyle, layout: TextLayout): Dir
 }
 
 // Fills the box with the text, each different look in its own piece. With room between
-// paragraphs (`gap`) or with each paragraph reading its own way (`sides`) or lined up
-// its own way, each paragraph gets its own block. A big first letter goes first, in a box of its own.
-function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, base: TextStyle, photoInside = false, gap = 0, cap?: CapLook, marks: LineMarks = { tabs: [], hyphens: [] }, sides: Direction[] = [], evenRows = false) {
+// paragraphs (`gap`), or with paragraphs that read, line up or move in their own way (`sides`), each
+// paragraph gets its own block. A big first letter goes first, in a box of its own.
+function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, base: TextStyle, photoInside = false, gap = 0, cap?: CapLook, marks: LineMarks = { tabs: [], hyphens: [], steps: [] }, sides: Direction[] = [], evenRows = false) {
   const tabs = new Map(marks.tabs)
   const hyphens = new Map(marks.hyphens)
   el.replaceChildren()
   let into: HTMLElement = el
   let count = 0
-  const blocks = gap > 0 || sides.length > 0 || !!spans?.some((span) => span.style.align)
+  const blocks = gap > 0 || sides.length > 0 || marks.steps.length > 0 || !!spans?.some((span) => span.style.align)
   const paragraph = (start: number) => {
     const block = document.createElement('span')
     block.setAttribute(PARAGRAPH, '')
     block.style.display = 'block'
     // Each paragraph still reads the way its first letter does.
+    const step = marks.steps[count]
     const side = sides[count++]
     if (side) block.style.direction = side
     block.style.unicodeBidi = side ? 'normal' : 'inherit'
-    const align = paragraphAlign(spans, base, text, start)
+    const { align } = paragraphLook(spans, base, text, start)
     block.style.textAlign = align === 'auto' ? 'start' : align
+    if (step) {
+      // Moved in, with room for the marker of a list.
+      block.style.boxSizing = 'border-box'
+      block.style.unicodeBidi = 'normal'
+      block.style.direction = step.direction
+      block.style[step.side === 'ltr' ? 'paddingLeft' : 'paddingRight'] = `${step.all}px`
+      block.style.textIndent = `${step.first}px`
+    }
     el.appendChild(block)
     into = block
   }
@@ -630,9 +723,9 @@ function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside:
   const letters = lettersNode(text, at, tabs, hyphens)
   if (style === base) return letters
   const look = document.createElement('span')
-  const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps, align } = style
+  const { font, weight, italic, color, underline, strike, highlight, raise, letterSpacing, smallCaps, align, firstLine, stepIn, list, level, countOn } = style
   const scale = Math.round(scaleOf(style, base) * 1000) / 1000
-  look.dataset.look = JSON.stringify({ font, weight, italic, color, underline: !!underline, strike: !!strike, raise: raise ?? null, letterSpacing, smallCaps: !!smallCaps, scale, align })
+  look.dataset.look = JSON.stringify({ font, weight, italic, color, underline: !!underline, strike: !!strike, highlight: highlight ?? null, raise: raise ?? null, letterSpacing, smallCaps: !!smallCaps, scale, align, firstLine: firstLine ?? 0, stepIn: stepIn ?? 0, list: list ?? null, level: level ?? 0, countOn: !!countOn })
   look.style.fontFamily = fontStack(style.font)
   look.style.fontWeight = String(style.weight)
   look.style.fontStyle = style.italic ? 'italic' : 'normal'
@@ -660,7 +753,7 @@ function paragraphsHold(el: HTMLElement): boolean {
   const blocks = [...el.childNodes]
   return blocks.every((node, i) => {
     if (!(node instanceof HTMLElement) || !node.hasAttribute(PARAGRAPH)) return false
-    const text = readText(node)
+    const text = lettersIn(node).text
     const breaks = text.split('\n').length - 1
     return i < blocks.length - 1 ? breaks === 1 && text.endsWith('\n') : breaks === 0
   })
@@ -691,12 +784,21 @@ function isLastBreak(el: HTMLElement, br: HTMLElement): boolean {
 }
 
 function readText(el: HTMLElement): string {
+  const { text, last } = lettersIn(el)
+  // A line break at the very end only makes the empty line before it show: Enter at the end of the
+  // text puts in two.
+  return text.endsWith('\n') && last?.nodeType === Node.TEXT_NODE ? text.slice(0, -1) : text
+}
+
+function lettersIn(el: HTMLElement): { text: string; last: Node | null } {
   let text = ''
+  let last: Node | null = null
   walk(el, (node, length) => {
+    last = node
     if (length === 0) return
     text += node.nodeType === Node.TEXT_NODE ? (node as Text).data : '\n'
   })
-  return text
+  return { text, last }
 }
 
 // The looks as the box shows them, tidied like the text's own.

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expectColor, expectDesignSize } from './helpers.ts'
+import { designPixel, drag, expectColor, expectDesignSize, newDesign } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const layerNames = (page: Page) => page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: / }).allTextContents()
@@ -64,4 +64,40 @@ test('an SVG keeps its shape when its size and view box differ, and never loads 
   expectColor(await shown(page, size, 270, 250), [0, 0, 255])
   expect((await shown(page, size, 150, 250))[0]).toBeGreaterThan(150)
   expect(outside).toEqual([])
+})
+
+// Two plain parts, and nothing else.
+const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><rect width="12" height="24" fill="#ff0000"/><rect x="12" width="12" height="24" fill="#0000ff"/></svg>'
+
+test('an SVG added to a design comes in as shapes, and so does its code when pasted', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  const chooser = page.waitForEvent('filechooser')
+  await page.keyboard.press('Control+Shift+o')
+  await (await chooser).setFiles({ name: 'icon.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(ICON) })
+  // In the middle, kept together and picked together.
+  await expect.poll(async () => (await designPixel(page, size, 180, 150)).slice(0, 3)).toEqual([255, 0, 0])
+  expectColor(await designPixel(page, size, 220, 150), [0, 0, 255])
+  await drag(page, size, [[180, 150], [80, 150]])
+  await expect.poll(async () => (await designPixel(page, size, 80, 150)).slice(0, 3)).toEqual([255, 0, 0])
+  expectColor(await designPixel(page, size, 120, 150), [0, 0, 255])
+
+  await page.evaluate((code) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', `<?xml version="1.0"?>\n${code}\n`)
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, ICON.replace('#ff0000', '#00ff00'))
+  await expect.poll(async () => (await designPixel(page, size, 180, 150)).slice(0, 3)).toEqual([0, 255, 0])
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await designPixel(page, size, 180, 150)).slice(0, 3)).toEqual([255, 255, 255])
+})
+
+test('an SVG with words in it is added as a sharp picture', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  const chooser = page.waitForEvent('filechooser')
+  await page.keyboard.press('Control+Shift+o')
+  await (await chooser).setFiles({ name: 'sign.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(ICON.replace('</svg>', '<text x="2" y="10" font-size="6">Hi</text></svg>')) })
+  await expect(page.getByRole('button', { name: 'Layer: sign' })).toBeVisible()
+  // The edge between the two colors is as sharp as if it was drawn this big.
+  expectColor(await designPixel(page, size, 197, 250), [255, 0, 0])
+  expectColor(await designPixel(page, size, 203, 250), [0, 0, 255])
 })

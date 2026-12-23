@@ -1,13 +1,14 @@
 import { arrangeBox } from '../editor/arrange.ts'
 import { rings } from '../editor/combine.ts'
 import { canFill } from '../editor/objects.ts'
-import { pageIndex } from '../editor/pages.ts'
+import { mapPages } from '../editor/pages.ts'
 import { pixelVersion } from '../editor/pixelVersion.ts'
 import { fitTable } from '../editor/table.ts'
 import { applyAffine, boxCorners, boxMatrix, translateAffine, type Affine } from '../editor/transform.ts'
 import type { AvoidArea, EditorDocument, Layer, PixelLayer, Point, TextLayer, TextWrap } from '../editor/types.ts'
 import { outlineBounds } from './avoid.ts'
 import { hasRtlLetters } from './layout.ts'
+import { isNote, noteOutline, settleNotes, usesNotes } from './notes.ts'
 import { reflowText } from './textFlow.ts'
 import { fitText, textLocalPoint } from './textLayer.ts'
 
@@ -127,7 +128,7 @@ export function areasFor(text: TextLayer, things: { layer: Layer; outlines: Poin
     // Text runs down the side with more room; when both have the same, the side it starts reading from.
     const roomLeft = minX - gap
     const roomRight = width - maxX - gap
-    const side = thing.layer.textWrap?.mode === 'jump' ? 'none' : roomRight > roomLeft + 0.5 ? 'right' : roomLeft > roomRight + 0.5 ? 'left' : rtl ? 'right' : 'left'
+    const side = thing.layer.textWrap?.mode === 'jump' || isNote(thing.layer) ? 'none' : roomRight > roomLeft + 0.5 ? 'right' : roomLeft > roomRight + 0.5 ? 'left' : rtl ? 'right' : 'left'
     areas.push({ outlines, gap, side })
   }
   return areas
@@ -140,7 +141,7 @@ function sameAreas(a: AvoidArea[] | undefined, b: AvoidArea[]): boolean {
 
 // Whether a text takes part: boxes that wrap their lines, apart from text on every page.
 function flows(layer: TextLayer): boolean {
-  return layer.wrap && !layer.everyPage && !layer.pageNumber
+  return layer.wrap && !layer.everyPage && !layer.pageNumber && !layer.noteOf
 }
 
 type Thing = { layer: Layer; outlines: Point[][]; gap: number }
@@ -148,6 +149,8 @@ type Thing = { layer: Layer; outlines: Point[][]; gap: number }
 // The things on a page that text flows around.
 function wrapThings(layers: Layer[]): Thing[] {
   return layers.flatMap((layer) => {
+    // Text keeps out of the way of the notes at the bottom of the page.
+    if (isNote(layer)) return [{ layer, outlines: [boxCorners(layer.box)], gap: noteOutline(layer).gap }]
     if (!layer.visible || !layer.textWrap) return []
     const found = wrapOutlines(layer)
     return found ? [{ layer, ...found }] : []
@@ -184,8 +187,6 @@ export function wrapLayers(layers: Layer[]): Layer[] {
   return changed ? next : layers
 }
 
-// The design with text flowing around pictures and shapes on every page, and text running from box
-// to box split again. The same design when nothing changes.
 // Tables fitted to their rows again (a font that arrived can make the words taller).
 function fitTables(layers: Layer[]): Layer[] {
   let changed = false
@@ -198,20 +199,13 @@ function fitTables(layers: Layer[]): Layer[] {
   return changed ? fitted : layers
 }
 
+// The design with text flowing around pictures and shapes on every page, and text running from box
+// to box split again. The same design when nothing changes.
 export function settleText(doc: EditorDocument): EditorDocument {
-  const layers = wrapLayers(fitTables(doc.layers))
-  let next = reflowText(layers === doc.layers ? doc : { ...doc, layers })
-  const index = pageIndex(doc)
-  if (next.pages) {
-    let changed = false
-    const pages = next.pages.map((page, i) => {
-      if (i === index) return page
-      const wrapped = wrapLayers(fitTables(page.layers))
-      if (wrapped === page.layers) return page
-      changed = true
-      return { ...page, layers: reflowText({ ...next, layers: wrapped, pages: undefined, pageIndex: undefined }).layers }
-    })
-    if (changed) next = { ...next, pages }
-  }
-  return next
+  const shared = shareOut(doc)
+  return usesNotes(shared) ? settleNotes(shared, shareOut) : shared
+}
+
+function shareOut(doc: EditorDocument): EditorDocument {
+  return reflowText(mapPages(doc, (layers) => wrapLayers(fitTables(layers))))
 }

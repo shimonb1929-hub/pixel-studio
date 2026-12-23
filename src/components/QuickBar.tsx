@@ -1,4 +1,4 @@
-import { BringToFront, CopyPlus, Ellipsis, Paintbrush, Trash2, type LucideIcon } from 'lucide-react'
+import { BringToFront, CopyPlus, Ellipsis, LayoutDashboard, Paintbrush, Trash2, Type, type LucideIcon } from 'lucide-react'
 import type { Action } from '../actions.ts'
 import type { Rect } from '../editor/geometry.ts'
 import type { Point } from '../editor/types.ts'
@@ -28,17 +28,23 @@ interface QuickBarProps {
   width: number
   height: number
   actions: Action[]
+  // Just one thing is picked (or a shape with words inside it).
+  one: boolean
+  // Several photos are picked: they can be laid out together.
+  photos: boolean
   onMore: (x: number, y: number) => void
 }
 
 const ITEMS: { id: string; label: () => string; icon: LucideIcon; danger?: boolean }[] = [
+  { id: 'write-inside', label: () => t('Write inside'), icon: Type },
+  { id: 'collage', label: () => t('Photo collage'), icon: LayoutDashboard },
   { id: 'layer-duplicate', label: () => t('Make a copy'), icon: CopyPlus },
   { id: 'copy-look', label: () => t('Copy the look'), icon: Paintbrush },
   { id: 'layer-front', label: () => t('To front'), icon: BringToFront },
   { id: 'layer-delete', label: () => t('Delete'), icon: Trash2, danger: true },
 ]
 
-export function QuickBar({ around, knob, topRoom, bottomRoom, width, height, actions, onMore }: QuickBarProps) {
+export function QuickBar({ around, knob, topRoom, bottomRoom, width, height, actions, one, photos, onMore }: QuickBarProps) {
   const gap = useMediaQuery('(pointer: coarse)') ? FINGER_GAP : GAP
   // Under the thing when there is room, otherwise above it. Something that fills the view has the
   // bar on it, near the bottom.
@@ -48,7 +54,7 @@ export function QuickBar({ around, knob, topRoom, bottomRoom, width, height, act
   const top = below + BAR_HEIGHT <= height - bottomRoom ? Math.max(below, topRoom) : above >= topRoom ? Math.min(above, onIt) : onIt
   // Nothing to choose for something that is out of sight.
   if (around.x >= width || around.y >= height || around.x + around.width <= 0 || around.y + around.height <= 0) return null
-  const items = ITEMS.map((item) => ({ ...item, action: actions.find((a) => a.id === item.id) })).filter((item) => item.action && !item.action.disabledReason)
+  const items = ITEMS.filter((item) => (item.id === 'collage' ? photos : item.id === 'write-inside' ? one : true)).map((item) => ({ ...item, action: actions.find((a) => a.id === item.id) })).filter((item) => item.action && !item.action.disabledReason)
   // Half of the bar: its buttons (32 wide, 2 apart), its edge, and a little room beside it.
   const half = Math.min(((items.length + 1) * 34 + 8) / 2 + 8, width / 2)
   const middle = Math.min(Math.max(around.x + around.width / 2, half), width - half)

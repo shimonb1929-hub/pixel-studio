@@ -1,4 +1,4 @@
-import { AlignCenter, AlignJustify, CaseUpper, AlignLeft, AlignRight, ChevronDown, Bold, CircleHelp, Columns2, FlipVertical2, Italic, LayoutGrid, List, ListOrdered, Minus, Plus, Search, Shapes, Spline, Strikethrough, Subscript, Superscript, Underline, WrapText, X, type LucideIcon } from 'lucide-react'
+import { AlignCenter, AlignJustify, CaseUpper, AlignLeft, AlignRight, ChevronDown, Bold, BookCopy, CircleHelp, Columns2, FlipVertical2, Highlighter, Italic, LayoutGrid, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Minus, Plus, Search, Shapes, Spline, Strikethrough, Subscript, Superscript, Underline, WrapText, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { shortcut } from '../keys.ts'
 import type { Gradient } from '../editor/gradient.ts'
@@ -33,6 +33,9 @@ const MIN_LINE = 0.7
 const MAX_LINE = 3
 // Room after a paragraph, as a multiple of the size.
 const MAX_PARAGRAPH_SPACE = 2
+// How far lines can be moved in with the sliders, as multiples of the size.
+const MAX_FIRST_LINE = 4
+const MAX_STEP_IN = 8
 
 const WEIGHT_NAMES: Record<number, string> = live({
   100: msg('Thin'),
@@ -614,6 +617,11 @@ export interface TextPanelProps {
   flow?: { box: number; boxes: number } | null
   // Adds a box for the text to continue in. Missing while typing or with several things picked.
   onContinue?: () => void
+  // Lets a text that runs off its page go on over new pages.
+  // While typing in a list: its points go under the one before (or back out), and its numbers go on
+  // from the list before it (null: there is none).
+  points?: { onUnder?: () => void; onOut?: () => void; countsOn: boolean | null; onCountOn: (on: boolean) => void }
+  onFillPages?: () => void
   // Turns the letters into shapes. Missing while typing or with several things picked.
   onIntoShapes?: () => void
   // Changes the letters to capitals or small letters. Missing while typing, or when the words have
@@ -636,6 +644,8 @@ export interface TextPanelProps {
   pair?: PairControl | null
   // How page numbers count, while one is picked.
   pageNumbers?: ReactNode
+  // Adds a note at the bottom of the page, with its number where the cursor is.
+  onNote?: () => void
 }
 
 export interface PairControl {
@@ -664,8 +674,50 @@ function PairSpacing({ control }: { control: PairControl }) {
   )
 }
 
-// Lines under or through the letters, and small raised or lowered letters (m², H₂O).
-function TextMarks({ style, words, onStyle }: { style: TextStyle; words: boolean; onStyle: TextPanelProps['onStyle'] }) {
+// Colors of the highlighter pens to pick from. The last one used comes back next time.
+const PENS: { color: string; name: () => string }[] = [
+  { color: '#fff176', name: () => t('Yellow') },
+  { color: '#c5f0a4', name: () => t('Green') },
+  { color: '#b3e5fc', name: () => t('Light blue') },
+  { color: '#f8bbd0', name: () => t('Pink') },
+  { color: '#ffd59a', name: () => t('Orange') },
+]
+let lastPen = PENS[0].color
+
+// The color behind the words, once there is one.
+function PenColors({ color, onPick }: { color: string; onPick: (color: string) => void }) {
+  const pick = (next: string) => {
+    lastPen = next
+    onPick(next)
+  }
+  const own = !PENS.some((pen) => pen.color === color)
+  const ring = (on: boolean) => `h-7 w-7 rounded-full border transition-shadow ${on ? 'border-surface ring-2 ring-accent' : 'border-line hover:ring-2 hover:ring-line'}`
+  return (
+    <div role="radiogroup" aria-label={t('Color behind words')} className="flex items-center gap-2 px-1">
+      {PENS.map((pen) => (
+        <button
+          key={pen.color}
+          type="button"
+          role="radio"
+          aria-checked={pen.color === color}
+          aria-label={pen.name()}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => pick(pen.color)}
+          className={ring(pen.color === color)}
+          style={{ background: pen.color }}
+        />
+      ))}
+      <Tooltip title={t('Any color')} description={t('Choose any color to put behind the words.')} className="flex">
+        <span className={`relative block overflow-hidden ${ring(own)}`} style={{ background: own ? color : 'conic-gradient(#ff8a80, #ffd180, #fff176, #b9f6ca, #80d8ff, #d1a6ff, #ff8a80)' }}>
+          <input type="color" aria-label={t('Any color')} value={color.slice(0, 7)} onChange={(event) => pick(event.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+        </span>
+      </Tooltip>
+    </div>
+  )
+}
+
+// Lines under or through the letters, a color behind them, and small raised or lowered letters (m², H₂O).
+function TextMarks({ style, words, curved, onStyle }: { style: TextStyle; words: boolean; curved: boolean; onStyle: TextPanelProps['onStyle'] }) {
   const raiseNote = t('Pick some letters while typing first: double-click the text, then select them with the mouse.')
   const marks: { key: string; label: string; description: string; icon: LucideIcon; on: boolean; disabled?: string; toggle: () => void }[] = [
     {
@@ -683,6 +735,15 @@ function TextMarks({ style, words, onStyle }: { style: TextStyle; words: boolean
       icon: Strikethrough,
       on: !!style.strike,
       toggle: () => onStyle({ strike: !style.strike }, style.strike ? t('No line through') : t('Line through')),
+    },
+    {
+      key: 'highlight',
+      label: t('Color behind words'),
+      description: t('Colors the space behind the words, like a highlighter pen. Pick some words while typing to color only those.'),
+      icon: Highlighter,
+      on: !!style.highlight,
+      disabled: curved ? t('Curved words can’t have a color behind them.') : undefined,
+      toggle: () => onStyle({ highlight: style.highlight ? null : lastPen }, style.highlight ? t('No color behind words') : t('Color behind words')),
     },
     {
       key: 'small-caps',
@@ -712,6 +773,7 @@ function TextMarks({ style, words, onStyle }: { style: TextStyle; words: boolean
     },
   ]
   return (
+    <>
     <div role="group" aria-label={t('Lines and small letters')} className="flex gap-1">
       {marks.map((mark) => (
         <Tooltip key={mark.key} title={mark.label} description={mark.disabled ?? mark.description}>
@@ -730,6 +792,50 @@ function TextMarks({ style, words, onStyle }: { style: TextStyle; words: boolean
           </button>
         </Tooltip>
       ))}
+    </div>
+    {style.highlight && !curved && <PenColors color={style.highlight} onPick={(color) => onStyle({ highlight: color }, t('Color behind words'), 'text-highlight')} />}
+    </>
+  )
+}
+
+// Points under other points, and numbers that go on from the list before, while typing in a list.
+function PointButtons({ points }: { points: NonNullable<TextPanelProps['points']> }) {
+  const buttons = [
+    { label: t('Put under'), description: t('Makes this a smaller point under the one before it. Pressing Tab at its start does the same.'), icon: ListIndentIncrease, press: points.onUnder },
+    { label: t('Bring out'), description: t('Brings this point back out, next to the bigger ones. Shift and Tab does the same.'), icon: ListIndentDecrease, press: points.onOut },
+  ]
+  return (
+    <div className="-mt-1 flex flex-wrap gap-1">
+      {buttons.map((button) => (
+        <Tooltip key={button.label} title={button.label} description={button.description} className="flex">
+          <button
+            type="button"
+            aria-label={button.label}
+            aria-disabled={!button.press}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={button.press}
+            className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${button.press ? 'text-ink-2 hover:bg-subtle hover:text-ink' : 'cursor-default text-ink-3'}`}
+          >
+            <button.icon size={15} className="rtl:-scale-x-100" />
+            {button.label}
+          </button>
+        </Tooltip>
+      ))}
+      {points.countsOn !== null && (
+        <Tooltip title={t('Keep counting')} description={t('The numbers go on from the list before this one, instead of starting again from 1.')} className="flex">
+          <button
+            type="button"
+            aria-label={t('Keep counting')}
+            aria-pressed={points.countsOn}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => points.onCountOn(!points.countsOn)}
+            className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${points.countsOn ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}
+          >
+            <ListOrdered size={15} />
+            {t('Keep counting')}
+          </button>
+        </Tooltip>
+      )}
     </div>
   )
 }
@@ -869,8 +975,21 @@ export function TextPanel(props: TextPanelProps) {
           </Tooltip>
         </div>
 
-        {!props.table && <TextMarks style={props.style} words={props.scope === 'words'} onStyle={props.onStyle} />}
+        {!props.table && <TextMarks style={props.style} words={props.scope === 'words'} curved={!!props.along || !!style.bend} onStyle={props.onStyle} />}
         {props.signs && <SignsPicker {...props.signs} />}
+        {props.onNote && (
+          <Tooltip title={t('Add a note')} description={t('Puts a small number where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves.')} className="flex">
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={props.onNote}
+              className="flex h-8 w-full items-center gap-2 rounded-lg px-1.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-subtle hover:text-ink"
+            >
+              <Superscript size={15} />
+              {t('Add a note')}
+            </button>
+          </Tooltip>
+        )}
 
         <ChoiceRow label={t("Line up")} value={alignShown} choices={ALIGNS} sides onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
         {!props.table && (
@@ -878,9 +997,10 @@ export function TextPanel(props: TextPanelProps) {
             label={t('List')}
             value={style.list ?? 'none'}
             choices={listChoices(props.hasRtl)}
-            onChange={(list) => props.onStyle({ list: list === 'none' ? null : list }, list === 'none' ? t('No list') : t('Make a list'))}
+            onChange={(list) => props.onStyle(list === 'none' ? { list: null, level: 0, countOn: false } : { list }, list === 'none' ? t('No list') : t('Make a list'))}
           />
         )}
+        {props.points && <PointButtons points={props.points} />}
         {props.hasRtl && <ChoiceRow label={t("Reading direction")} value={style.direction} choices={DIRECTIONS} onChange={(direction) => props.onStyle({ direction, align: style.align === 'left' || style.align === 'right' ? 'auto' : style.align }, t('Reading direction'))} />}
 
         {!props.flow && !props.table && (
@@ -987,6 +1107,23 @@ export function TextPanel(props: TextPanelProps) {
               {t('Wrap in a box')}
             </button>
           </Tooltip>
+          )}
+          {props.onFillPages && (
+            <Tooltip
+              title={t('Go on over new pages')}
+              description={t('This text runs off the bottom of its page. This ends it there and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.')}
+              className="flex"
+            >
+              <button
+                type="button"
+                aria-label={t('Go on over new pages')}
+                onClick={props.onFillPages}
+                className="flex h-8 items-center gap-1.5 rounded-lg bg-accent-soft px-2.5 text-[12px] font-medium text-accent transition-colors hover:brightness-95"
+              >
+                <BookCopy size={15} />
+                {t('Go on over new pages')}
+              </button>
+            </Tooltip>
           )}
           {props.onContinue && (
             <Tooltip
@@ -1132,6 +1269,28 @@ export function TextPanel(props: TextPanelProps) {
               display={style.paragraphSpace ? `${style.paragraphSpace.toFixed(2)}×` : t('None')}
               onChange={(position) => props.onStyle({ paragraphSpace: Math.round(position * MAX_PARAGRAPH_SPACE * 20) / 20 }, t('Space between paragraphs'), 'text-paragraphs')}
             />
+            {props.wrap && !props.table && !style.list && !style.bend && !props.along && (
+              <>
+                <Slider
+                  label={t('First line')}
+                  help={t('Slide right and the first line of each paragraph starts further in, like in a book. Slide left and it sticks out, with the other lines further in.')}
+                  value={((style.firstLine ?? 0) + MAX_FIRST_LINE) / (2 * MAX_FIRST_LINE)}
+                  origin={0.5}
+                  display={style.firstLine ? `${style.firstLine > 0 ? '+' : '−'}${Math.abs(style.firstLine).toFixed(2)}×` : t('Even')}
+                  onChange={(position) => {
+                    const firstLine = Math.round((position * 2 - 1) * MAX_FIRST_LINE * 4) / 4
+                    props.onStyle({ firstLine: Math.abs(firstLine) < 0.3 ? 0 : firstLine }, t('First line'), 'text-first-line')
+                  }}
+                />
+                <Slider
+                  label={t('Move in')}
+                  help={t('Moves whole paragraphs in from the side they start from, like words someone said. Pick words while typing to move only their paragraphs.')}
+                  value={(style.stepIn ?? 0) / MAX_STEP_IN}
+                  display={style.stepIn ? `${style.stepIn.toFixed(2)}×` : t('None')}
+                  onChange={(position) => props.onStyle({ stepIn: Math.round(position * MAX_STEP_IN * 4) / 4 }, t('Move in'), 'text-step-in')}
+                />
+              </>
+            )}
           </div>
         )}
       </div>

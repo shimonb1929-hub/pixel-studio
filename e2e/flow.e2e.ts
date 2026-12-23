@@ -100,3 +100,68 @@ test('Hebrew runs on into a box on its left, like newspaper columns', async ({ p
   // What's left of the first box keeps the beginning: its bottom is now free.
   await expect.poll(() => hasInk(page, size, 210, 220, 190, 80)).toBe(false)
 })
+
+const pageButtons = (page: Page) => page.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name: /^Page \d+$/ })
+
+test('a long text goes on over as many new pages as it needs, and keeps running through them', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  await page.keyboard.press('t')
+  await drag(page, size, [
+    [40, 40],
+    [360, 60],
+  ])
+  const words = Array.from({ length: 220 }, (_, i) => `word${i + 1}`).join(' ')
+  await page.keyboard.insertText(words)
+  await page.keyboard.press('Escape')
+  await expect(pageButtons(page)).toHaveCount(0)
+  await textPanel(page).getByRole('button', { name: 'Go on over new pages' }).click()
+  const count = await pageButtons(page).count()
+  expect(count).toBeGreaterThan(3)
+  await expect(page.getByText(`Added ${count - 1} pages.`)).toBeVisible()
+  await expect(textPanel(page).getByRole('note')).toContainText(`Box 1 of ${count}`)
+  await expect(textPanel(page).getByRole('button', { name: 'Go on over new pages' })).toHaveCount(0)
+  // The first page keeps its bottom margin; the next has words from its top margin on.
+  expect(await hasInk(page, size, 40, 262, 320, 38)).toBe(false)
+
+  // Every word is in the story once, whichever box shows it.
+  await page.keyboard.press('ControlOrMeta+f')
+  const find = page.getByRole('dialog', { name: 'Find and change words' })
+  await find.getByLabel('Find', { exact: true }).fill('word220')
+  await expect(find).toContainText(`page ${count}`)
+  await page.keyboard.press('Escape')
+
+  // Taking a page away gives its words to the other pages.
+  await pageButtons(page).nth(1).click()
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name: 'Page options' }).click()
+  await page.getByRole('menuitem', { name: 'Delete this page' }).click()
+  await expect(pageButtons(page)).toHaveCount(count - 1)
+  await page.getByRole('button', { name: /^Layer: / }).click()
+  await expect(textPanel(page).getByRole('note')).toContainText(`Box 2 of ${count - 1}`)
+
+  // One step back for the page, one for all the new pages.
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(pageButtons(page)).toHaveCount(count)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(pageButtons(page)).toHaveCount(0)
+})
+
+test('a numbered list that runs on into another box keeps counting there', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  await page.keyboard.press('t')
+  await drag(page, size, [
+    [20, 20],
+    [180, 40],
+  ])
+  await page.keyboard.insertText(Array.from({ length: 6 }, (_, i) => `point ${i + 1}`).join('\n'))
+  await textPanel(page).getByRole('radiogroup', { name: 'List' }).getByRole('radio', { name: 'Numbers' }).click()
+  await page.keyboard.press('Escape')
+  await textPanel(page).getByRole('button', { name: 'Continue in another box' }).click()
+  await expect(textPanel(page).getByRole('note')).toContainText('Box 2 of 2')
+
+  // Typing in the second box shows the numbers it has on the page.
+  await page.keyboard.press('Enter')
+  const editor = page.getByRole('textbox', { name: 'Type your text' })
+  const first = Number((await editor.innerText()).match(/point (\d)/)![1])
+  expect(first).toBeGreaterThan(1)
+  await expect(page.locator('[data-markers] > span').first()).toHaveText(`${first}.`)
+})

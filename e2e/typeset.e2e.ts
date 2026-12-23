@@ -173,6 +173,122 @@ test('the room between two letters changes just those two, as shown while typing
   )
 })
 
+const setSlider = async (page: Page, name: string, value: string) => textPanel(page).getByRole('slider', { name, exact: true }).fill(value)
+
+for (const [kind, first, all, shown] of [
+  ['starts further in', '750', '0', '+2.00×'],
+  ['sticks out', '250', '0', '−2.00×'],
+  ['starts further in on paragraphs moved in', '625', '250', '+1.00×'],
+] as const) {
+  test(`the first line of each paragraph ${kind}, in English and Hebrew, as shown while typing`, async ({ page }) => {
+    await typedMatchesDrawn(
+      page,
+      400,
+      async () => {
+        await page.keyboard.insertText('Once upon a time there was a garden full of (12) quiet trees and one small gate.')
+        await page.keyboard.press('Enter')
+        await page.keyboard.insertText('בבוקר אחד, בשעה 7:30, נפתח השער הקטן ונכנסה רוח קלה עם ריח של לחם טרי.')
+      },
+      async () => {
+        await openMore(page)
+        await setSlider(page, 'First line', first)
+        await expect(textPanel(page).getByRole('slider', { name: 'First line' })).toHaveAttribute('aria-valuetext', shown)
+        await setSlider(page, 'Move in', all)
+        // A paragraph typed now is moved in as well, with a Tab in it.
+        await typingBox(page).focus()
+        await page.keyboard.press('Control+End')
+        await page.keyboard.press('Enter')
+        await page.keyboard.insertText('Bread')
+        await page.keyboard.press('Tab')
+        await page.keyboard.insertText('$4')
+        await expect(page.locator('[data-paragraph]')).toHaveCount(3)
+      },
+    )
+  })
+}
+
+test('only the picked paragraph moves in, and beside a big first letter and in centered text it matches too', async ({ page }) => {
+  await typedMatchesDrawn(
+    page,
+    400,
+    async () => {
+      await page.keyboard.insertText('The teacher told us about it one evening after the long walk home.')
+      await page.keyboard.press('Enter')
+      await page.keyboard.insertText('A kind word costs nothing, and it stays with a person for many years.')
+      await page.keyboard.press('Shift+Home')
+    },
+    async () => {
+      await openMore(page)
+      await setSlider(page, 'Move in', '500')
+      await textPanel(page).getByRole('radio', { name: '3 lines tall' }).click()
+      await expect(page.locator('[data-paragraph]').first()).toHaveCSS('padding-left', '0px')
+      await expect(page.locator('[data-paragraph]').last()).not.toHaveCSS('padding-left', '0px')
+      await textPanel(page).getByRole('radio', { name: 'Center' }).click()
+    },
+  )
+})
+
+test('a title, a list with points under points and plain words after it, in one text, as shown while typing', async ({ page }) => {
+  await typedMatchesDrawn(page, 400, async () => {
+    const panel = textPanel(page)
+    await page.keyboard.insertText('To buy')
+    await page.keyboard.press('Enter')
+    // On a new line, a list starts there and the title stays as it is.
+    await panel.getByRole('radio', { name: 'Numbers' }).click()
+    await expect(panel.getByRole('radio', { name: 'Numbers' })).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.insertText('Milk from the small shop near the old wooden bridge')
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('Bread')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
+    await page.keyboard.insertText('Rye')
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('Wheat')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.insertText('Eggs')
+    // Enter twice ends the list.
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('And for the table:')
+    await page.keyboard.press('Enter')
+    await panel.getByRole('radio', { name: 'Numbers' }).click()
+    await page.keyboard.insertText('כוסות ל-12 איש')
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('צלחות')
+    const markers = page.locator('[data-markers] > span')
+    await expect(markers).toHaveText(['1.', '2.', 'a.', 'b.', '3.', '1.', '2.'])
+    await panel.getByRole('button', { name: 'Keep counting' }).click()
+    await expect(markers).toHaveText(['1.', '2.', 'a.', 'b.', '3.', '4.', '5.'])
+    await expect.poll(() => typingBox(page).evaluate((el) => el.textContent)).toBe(
+      'To buy\nMilk from the small shop near the old wooden bridge\nBread\nRye\nWheat\nEggs\nAnd for the table:\nכוסות ל-12 איש\nצלחות',
+    )
+  })
+  // Kept in the design, and undone in one step like any typing.
+  await page.keyboard.press('v')
+})
+
+test('a color behind picked words sits in the same place while typing and afterwards, and stays in the file', async ({ page }) => {
+  await typedMatchesDrawn(
+    page,
+    400,
+    async () => {
+      await page.keyboard.insertText('Bring water, bread and (3) apples. ')
+      await page.keyboard.insertText('נא להביא 12 כוסות וגם מפה לבנה לשולחן.')
+      for (let i = 0; i < 60; i++) await page.keyboard.press('Shift+ArrowLeft')
+    },
+    async () => {
+      await textPanel(page).getByRole('button', { name: 'Color behind words' }).click()
+      await expect(page.locator('[data-behind-words] > div').first()).toBeVisible()
+      await textPanel(page).getByLabel('Any color').last().fill('#3050c0')
+      await page.waitForTimeout(100)
+      await page.keyboard.press('Control+End')
+    },
+  )
+  // Pressing it again takes the color away.
+  await page.keyboard.press('v')
+})
+
 // Where red shows on the whole screen of the design area, in screen points: its middle, or null.
 async function redOnScreen(page: Page) {
   return page.evaluate(async () => {

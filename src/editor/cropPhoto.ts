@@ -1,4 +1,5 @@
 import { createCanvas, getContext2d } from './document.ts'
+import type { Rect } from './geometry.ts'
 import { layerFrame, refitHide } from './objects.ts'
 import { pixelVersion } from './pixelVersion.ts'
 import { bestWindow } from './saliency.ts'
@@ -133,6 +134,24 @@ export function smartPhotoFrame(photo: Boxed, ratio: number, within: TransformBo
   return { cx: middle.x, cy: middle.y, width: width * sx, height: height * sy, rotation: full.rotation }
 }
 
+// The photo with round corners: 0 is square ones, 1 as round as they can be.
+export function withRound(layer: PixelLayer, round: number): PixelLayer {
+  const { round: _, ...square } = layer
+  if (!(round > 0)) return layer.round ? square : layer
+  const boxed = boxedLayer(square)
+  return boxed ? { ...boxed, round: Math.min(1, round) } : layer
+}
+
+// The photo as a circle: cropped to a square around its main thing, as big as fits, with the
+// roundest corners. It can be cropped again to show another part.
+export function asCircle(layer: PixelLayer): PixelLayer {
+  const place = photoFrame(layer)
+  const photo = uncropped(layer)
+  if (!place || !photo) return layer
+  const square = Math.abs(place.width - place.height) < 1 ? place : smartPhotoFrame(photo, 1, place)
+  return withRound(cropPhoto(layer, square), 1)
+}
+
 // Another picture in the photo's place: the same spot, size, turn, light and effects. It's cropped
 // around its main thing where its shape is different, and can be cropped again to show another part.
 export function swapPhoto(layer: PixelLayer, canvas: HTMLCanvasElement, name: string): PixelLayer {
@@ -144,6 +163,20 @@ export function swapPhoto(layer: PixelLayer, canvas: HTMLCanvasElement, name: st
   const frame = smartPhotoFrame(full, place.width / place.height, full.box)
   const cropped = partOf(full, framedPixels(full, frame))
   // Whole pixels can be a hair off the old shape; the photo fills exactly the same place.
+  return { ...cropped, box: place }
+}
+
+// The photo filling a place exactly, cropped around its main thing. It can be cropped again to show
+// another part.
+export function photoInPlace(layer: PixelLayer, { x, y, width, height }: Rect): PixelLayer {
+  const photo = uncropped(layer)
+  if (!photo) return layer
+  const k = Math.max(width / photo.canvas.width, height / photo.canvas.height)
+  const flip = (size: number) => (size < 0 ? -1 : 1)
+  const place: TransformBox = { cx: x + width / 2, cy: y + height / 2, width: width * flip(photo.box.width), height: height * flip(photo.box.height), rotation: 0 }
+  const full: Boxed = { ...photo, box: { ...place, width: photo.canvas.width * k * flip(photo.box.width), height: photo.canvas.height * k * flip(photo.box.height) } }
+  const cropped = cropPhoto(full, smartPhotoFrame(full, width / height, full.box))
+  // Whole pixels can be a hair off the place's shape; the photo fills it exactly.
   return { ...cropped, box: place }
 }
 

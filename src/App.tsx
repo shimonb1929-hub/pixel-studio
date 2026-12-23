@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import type { Action } from './actions.ts'
 import { ContextMenu } from './components/ContextMenu.tsx'
 import { buildActions, type AppCommands } from './appActions.ts'
@@ -18,6 +18,7 @@ import { loadDesignFonts } from './text/textLayer.ts'
 import { FullScreenShow } from './components/FullScreenShow.tsx'
 import { shareFile } from './share.ts'
 import type { SheetKind } from './editor/sheets.ts'
+import { CalendarDialog, type CalendarPlan } from './components/CalendarDialog.tsx'
 import { ChartDialog } from './components/ChartDialog.tsx'
 import { CodeDialog } from './components/CodeDialog.tsx'
 import type { CodeKind } from './editor/codes.ts'
@@ -42,10 +43,10 @@ import { ShapePanel, type ColorTarget } from './components/ShapePanel.tsx'
 import type { TextEditing } from './components/TextEditBox.tsx'
 import { TextPanel, type PairControl } from './components/TextPanel.tsx'
 import { TablePanel, type TablePart } from './components/TablePanel.tsx'
-import { addColumn, addRow, cellAt, cellSpan, colorCell, fitTable, joinCell, moveColumn, moveRow, newTable, shareColumns, splitCell, placedCell, removeColumn, removeRow, TABLE_HEADING, TABLE_STRIPES, withCell } from './editor/table.ts'
+import { addColumn, addRow, cellAt, cellSpan, colorCell, fitTable, joinCell, moveColumn, moveRow, newTable, shareColumns, splitCell, placedCell, removeColumn, removeRow, TABLE_HEADING, TABLE_STRIPES, withCell, withRowHeight } from './editor/table.ts'
 import { Toast, type Notice } from './components/Toast.tsx'
 import { ToolDock } from './components/ToolDock.tsx'
-import { ToolOptions, type ArrangeBarControls, type CropShape, type TextWrapControls } from './components/ToolOptions.tsx'
+import { ToolOptions, type ArrangeBarControls, type CropShape, type HealMode, type TextWrapControls } from './components/ToolOptions.tsx'
 import { canWrapText, defaultTextWrap, wrapTextOn } from './text/wrapAround.ts'
 import { Clapperboard, Eclipse, File, Palette, Shapes, SlidersHorizontal, Table2, Type, type LucideIcon } from 'lucide-react'
 import { OPEN_YOUR_PANELS, PanelButtons, SidePanels, type OpenPanel } from './components/SidePanels.tsx'
@@ -95,7 +96,7 @@ import { arrangeBox, changeBox, frameOf, layerInFrame, placeInBox, type BoxChang
 import { BRUSH_PRESETS, COPY_BRUSH, ERASER_PRESETS, stepBrushSize, type BrushSettings, type CopyBrush } from './editor/brushes.ts'
 import { clipboardIsOurs, getClipboard, ownCopyCheck, copyPicture, readSystemClipboard, setClipboard, type Clip, type Incoming } from './editor/clipboard.ts'
 import { columnShares, readPastedRows, rowsReadRtl } from './editor/pastedRows.ts'
-import { pasteThings, takeThings, thingsPicture, thingsText } from './editor/things.ts'
+import { pasteThings, takeThings, thingsPage, thingsPicture, thingsText } from './editor/things.ts'
 import { photoGrid } from './editor/photoGrid.ts'
 import {
   createBlankDocument,
@@ -110,16 +111,25 @@ import {
   MAX_DOCUMENT_SIDE,
 } from './editor/document.ts'
 import { cropDocument, documentBytes, flipDocument, resizeDocument, rotateDocument } from './editor/documentOps.ts'
+import { addDesignPages } from './editor/joinDesigns.ts'
 import { numberingOf } from './editor/pageNumbers.ts'
 import { matchSize, type MatchSide } from './editor/matchSize.ts'
 import { canPickLike, likeIt, type LikeBy } from './editor/similar.ts'
-import { PageNumberOptions } from './components/PageNumberOptions.tsx'
-import { addPage, allPages, changeEveryPage, facingPage, goToPage, insertPages, movePage, movePageTo, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
+import { NoteOptions, PageNumberOptions } from './components/PageNumberOptions.tsx'
+import { addPage, allPages, changeEveryPage, emptyPageLike, facingPage, goToPage, insertPages, movePage, movePageTo, pageCount, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
+import { readableOn } from './editor/readable.ts'
+import { roomBox, roomInside, wordsInside } from './editor/roomInside.ts'
+import { calendarArea, loadCalendarFonts, monthLayers, yearLayers } from './editor/calendarLayers.ts'
+import { monthTitle } from './editor/calendarWords.ts'
 import { intersectRect, polygonBounds, type Rect } from './editor/geometry.ts'
 import { EXPORT_FORMATS, nextNumberedName, uniqueName, type ExportFormat } from './editor/fileNames.ts'
 import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
 import { downloadBlob, exportDocument, imageFileToCanvas, openDesignFileWithNote } from './editor/io.ts'
+import { addNote, allNotes, canHaveNotes, changeNotes, noteWords } from './text/notes.ts'
+import { fixRedEye } from './editor/redEye.ts'
 import { isHeic } from './editor/heic.ts'
+import { isSvg, isSvgCode, placeShapes, svgToShapes } from './editor/svgImport.ts'
+import { looksLikeTiff } from './editor/tiff.ts'
 import { lookOf, withLook, type Look } from './editor/copyLook.ts'
 import { printDesign } from './editor/print.ts'
 import {
@@ -164,7 +174,7 @@ import { PictureHelper, type PictureHelperKind } from './components/PictureHelpe
 import { centerTogether, lineUp, moveTogether, spreadOut, thingCount, tidyUp, type LineUpEdge } from './editor/organize.ts'
 import { sampleColor } from './editor/sample.ts'
 import { clearSelected, copySelected, editArea, fillArea, fillSelected, isBlank, type Piece } from './editor/pixels.ts'
-import { decodeProject, designThumbnail, encodeProject } from './editor/project.ts'
+import { decodeProject, designThumbnail, encodeProject, MAX_PAGES } from './editor/project.ts'
 import { describeVersion } from './editor/time.ts'
 import type { LayerOverride } from './editor/render.ts'
 import { invertSelection, refineSelection, selectAll, selectionInfo, type Selection, type SelectionMode, type SelectionShape } from './editor/selection.ts'
@@ -172,7 +182,7 @@ import { colorMaskAt, paintedMaskAt } from './editor/colorSelect.ts'
 import type { StrokeResult } from './editor/stroke.ts'
 import { boxCorners, boxFromRect, describeChange, flipBox, frameAround, isIdentity, normalizeAngle, rotateBox90, rotationKnob, type TransformBox } from './editor/transform.ts'
 import { commitTransform, startTransform, transformParts, type TransformSession } from './editor/transformSession.ts'
-import type { EditorDocument, Layer, LayerGroup, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
+import type { EditorDocument, Layer, LayerGroup, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, SpanStyle, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
 import { screenToDocument } from './editor/viewport.ts'
 import { centeredViewport, fitViewport, nextZoomLevel, panBy, zoomAtPoint } from './editor/viewport.ts'
 import { useAutosave } from './hooks/useAutosave.ts'
@@ -182,16 +192,18 @@ import { StraightenPanel } from './components/StraightenPanel.tsx'
 import { CleanScanPanel } from './components/CleanScanPanel.tsx'
 import { useCleanScan } from './hooks/useCleanScan.ts'
 import { RepeatPanel } from './components/RepeatPanel.tsx'
+import { CollagePanel } from './components/CollagePanel.tsx'
 import { StepsPanel } from './components/StepsPanel.tsx'
 import { FindDialog } from './components/FindDialog.tsx'
 import { softTint, startingPattern, type Pattern } from './editor/pattern.ts'
 import { replaceEverywhere } from './editor/findReplace.ts'
 import { useRepeat } from './hooks/useRepeat.ts'
+import { isCollagePhoto, useCollage } from './hooks/useCollage.ts'
 import { useSteps } from './hooks/useSteps.ts'
 import { stepPair } from './editor/blend.ts'
 import { useCorners } from './hooks/useCorners.ts'
 import { CornerHandles, CornersPanel } from './components/CornersPanel.tsx'
-import { cropPhoto, fillPageBox, frameInside, photoFrame, smartPhotoFrame, swapPhoto, uncropped } from './editor/cropPhoto.ts'
+import { asCircle, cropPhoto, fillPageBox, frameInside, photoFrame, smartPhotoFrame, swapPhoto, uncropped, withRound } from './editor/cropPhoto.ts'
 import { photoOnMainThing, smartCropFrame } from './editor/smartPhoto.ts'
 import { usePen } from './hooks/usePen.ts'
 import { useInstallApp } from './hooks/useInstallApp.ts'
@@ -211,15 +223,18 @@ import { DEFAULT_PUSH, type PushSettings } from './editor/push.ts'
 import { brushShapeFrom } from './editor/brushPicture.ts'
 import { shapePreset } from './editor/brushShapes.ts'
 import { canBeShapes, placeWordShapes, traceWords, wordPictures, wordShapes } from './editor/wordShapes.ts'
-import { continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
+import { fillPages, runsOffPage } from './text/fillPages.ts'
+import { changeTexts, continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
 import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textName } from './text/textLayer.ts'
 import { straighten, textAlongShape } from './text/textAlong.ts'
-import { KEYS as SPAN_KEYS, sharedStyle, styleAt, styleRange, wholeParagraphs } from './text/spans.ts'
+import { countOn, countsOn, hasList, listKey, listRange, movePoints, paragraphAt, styleParagraphs } from './text/listPoints.ts'
+import { pastedWords, putWords, type PastedWords } from './text/pastedWords.ts'
+import { KEYS as SPAN_KEYS, PARAGRAPH_KEYS, sharedStyle, styleAt, styleRange, wholeParagraphs } from './text/spans.ts'
 import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'lessons'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
@@ -281,11 +296,14 @@ const HEAL_MIN_MARGIN = 48
 // How long the design must stay the same before the magic selection gets it ready.
 const MAGIC_PREPARE_DELAY_MS = 600
 const HEAL_MAX_MARGIN = 400
+// How much of the page an SVG takes when it is added, and how big it's drawn when it has to be a picture.
+const SVG_FIT = 0.4
+const SVG_SIDE = 1600
 
-// Phone photos (HEIC) and Photoshop files don't always count as pictures, so they're named too.
-const PICTURE_FILES = 'image/*,.heic,.heif,.psd'
+// Phone photos (HEIC), TIFFs and Photoshop files don't always count as pictures, so they're named too.
+const PICTURE_FILES = 'image/*,.heic,.heif,.tif,.tiff,.psd'
 // Opening a design also takes PDFs (each page becomes a page of the design).
-const OPEN_FILES = `${PICTURE_FILES},.pdf,application/pdf,.psd,.psb`
+const OPEN_FILES = `${PICTURE_FILES},.pdf,application/pdf,.psd,.psb,.docx,.docm,.dotx,.doc`
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
@@ -472,6 +490,8 @@ interface TextEditState {
   original: TextLayer | null
   // Typing in a table's cell: the table as it is while typing, which cell, and the table before.
   cell?: { table: TableLayer; row: number; column: number; original: TableLayer }
+  // New words inside this shape, kept together with it.
+  inside?: string
   // What undo and redo go through while typing goes on.
   steps?: TypingHistory<TypingMoment>
   // Where to put the cursor after going back or forward.
@@ -497,13 +517,19 @@ function typeInCell(table: TableLayer, row: number, column: number, caret: numbe
 
 // What keeping the typed words does to the design: new text joins it, changed text is updated, and
 // text with every letter taken out is removed. Null when nothing was changed.
-function keepTyping({ layer, original, isNew, cell }: TextEditState): { label: string; update: (d: EditorDocument) => EditorDocument } | null {
+function keepTyping({ layer: typed, original, isNew, cell, inside }: TextEditState): { label: string; update: (d: EditorDocument) => EditorDocument } | null {
   if (cell) return cell.table === cell.original ? null : { label: t('Edit table'), update: (d) => replaceLayer(d, keepingOthers(d, cell.table, cell.original)) }
-  const empty = !layer.text.trim()
+  const { emptyEnd: _, ...layer } = typed
+  const words = layer.noteOf ? noteWords(layer) : layer.text
+  const empty = !words.trim()
   // Names follow the words, unless the text was given a name of its own.
-  const autoNamed = !original || original.name === textName(original.text)
-  const named = { ...layer, name: autoNamed ? textName(layer.text) : original.name }
-  if (isNew) return empty ? null : { label: t('Add text'), update: (d) => ({ ...insertLayerAboveActive(d, named), selection: null }) }
+  const autoNamed = !original || !!layer.noteOf || original.name === textName(original.text)
+  const named = { ...layer, name: autoNamed ? textName(words) : original.name }
+  if (isNew) {
+    if (empty) return null
+    if (inside) return { label: t('Write inside a shape'), update: (d) => writtenInside(d, inside, named) }
+    return { label: t('Add text'), update: (d) => ({ ...insertLayerAboveActive(d, named), selection: null }) }
+  }
   // A box the text runs on from is never removed for being empty: the story fills it again.
   if (original?.flow) {
     if (sameText({ ...layer, box: original.box, wrap: original.wrap }, original)) return null
@@ -513,13 +539,33 @@ function keepTyping({ layer, original, isNew, cell }: TextEditState): { label: s
         const next = editFlowPart(d, layer.id, layer.text, layer.spans)
         // A look chosen for all of the text while typing goes to every box of it.
         if (layer.style === original.style) return next
-        return storyBoxes(next, layer).reduce((doc, box) => replaceLayer(doc, { ...box, style: layer.style }), next)
+        return changeTexts(next, storyBoxes(next, layer).map((l) => l.id), (box) => ({ ...box, style: layer.style }))
       },
     }
   }
-  if (empty) return { label: t('Delete text'), update: (d) => removeLayer(d, layer.id) }
+  if (empty) return { label: layer.noteOf ? t('Delete the note') : t('Delete text'), update: (d) => removeLayer(d, layer.id) }
+  // The notes of a design all look the same.
+  if (layer.noteOf && original && layer.style !== original.style) {
+    return {
+      label: t('Edit text'),
+      update: (d) => changeTexts(replaceLayer(d, keepingOthers(d, named, original)), allNotes(d).filter((l) => l.id !== layer.id).map((l) => l.id), (l) => fitText({ ...l, style: layer.style })),
+    }
+  }
   if (original && sameText(layer, original) && named.name === original.name) return null
   return { label: t('Edit text'), update: (d) => replaceLayer(d, keepingOthers(d, named, original)) }
+}
+
+// New words right above the shape they're inside, kept together with it.
+function writtenInside(doc: EditorDocument, shapeId: string, text: TextLayer): EditorDocument {
+  const shape = doc.layers.find((l) => l.id === shapeId)
+  if (!shape) return { ...insertLayerAboveActive(doc, text), selection: null }
+  const group = shape.group ?? { id: createId('group'), name: text.name }
+  return {
+    ...doc,
+    layers: doc.layers.flatMap((l): Layer[] => (l.id === shape.id ? [{ ...l, group }, { ...text, group }] : [l])),
+    activeLayerId: text.id,
+    selection: null,
+  }
 }
 
 // The color of one part of a table, and the table with that part in a new color.
@@ -559,7 +605,8 @@ function keepingOthers<T extends Layer>(doc: EditorDocument, typed: T, original:
 // True if a change while typing changed nothing worth an undo step.
 function sameTyping(a: TextEditState, b: TextEditState): boolean {
   if (a.cell || b.cell) return a.cell?.table === b.cell?.table
-  return sameText(a.layer, b.layer)
+  // A look waiting on an empty line counts too.
+  return sameText(a.layer, b.layer) && JSON.stringify(a.layer.emptyEnd) === JSON.stringify(b.layer.emptyEnd)
 }
 
 interface TransformState {
@@ -706,6 +753,8 @@ export default function App() {
   const closeContextMenu = useCallback(() => setContextMenu(null), [])
   const [fillTolerance, setFillTolerance] = useState(0.15)
   const [healSize, setHealSize] = useState(40)
+  // What the Fix brush does: take spots away, or make red eyes dark again.
+  const [healMode, setHealMode] = useState<HealMode>('spots')
   const [pushSettings, setPushSettings] = useState<PushSettings>(DEFAULT_PUSH)
   // Fade: the brush that softly hides parts, whether it hides or brings back, and the ready-made
   // fade being pointed at (shown on the design before it's chosen).
@@ -757,7 +806,7 @@ export default function App() {
   const workspaceRef = useRef<HTMLElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // What the next picked file is for: opening a design, adding a photo, or filling a shape (its id).
-  const fileModeRef = useRef<'open' | 'place' | { into: string } | { swap: string }>('open')
+  const fileModeRef = useRef<'open' | 'place' | 'pages' | 'collage' | { into: string } | { swap: string }>('open')
   // Whether something is being painted, dragged or drawn on the design right now (the canvas says).
   const busyRef = useRef(() => false)
   const pendingDiscardRef = useRef<(() => void) | null>(null)
@@ -776,10 +825,11 @@ export default function App() {
   // Make copies: copies of what is picked in a row, a grid or around a circle, shown before they're kept.
   const repeat = useRepeat(editor, problem)
   const steps = useSteps(editor, problem)
+  const collage = useCollage(editor, problem)
   // A card at the top of the view takes the place of the hint, and of the buttons that open the panels.
   // Where there is hardly any height, the cards at the bottom reach the top too.
   const topCard = !!(straightenPhoto.panel || cleanScan.panel || corners.panel)
-  const cardOpen = topCard || (short && !!(repeat.panel || steps.panel))
+  const cardOpen = topCard || (short && !!(repeat.panel || steps.panel || collage.panel))
   // Commands read the design through this, so they see changes made earlier in the same click.
   const current = () => editor.getDoc()
 
@@ -847,7 +897,8 @@ export default function App() {
   const freshCrop = useMemo((): CropState | null => {
     if (tool !== 'crop' || !doc) return null
     const start = cropPhotoOnly && cropTarget ? photoFrame(cropTarget) : null
-    const layer = start && cropTarget ? uncropped(cropTarget) : null
+    // Its corners show square meanwhile, so the whole picture can be seen.
+    const layer = start && cropTarget ? uncropped(withRound(cropTarget, 0)) : null
     return { layers: doc.layers, width: doc.width, height: doc.height, box: start ?? fullFrame(doc), shape: 'free', photo: start && layer ? { layer, start } : null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool, doc?.layers, doc?.width, doc?.height, cropPhotoOnly, cropTarget])
@@ -1020,7 +1071,7 @@ export default function App() {
   // browser and haven't been downloaded either, or while something is being tried out that only
   // becomes part of the design when it's finished.
   const tryingOut =
-    transformChanged || cropChanged || adjustChanged || pen.drawing || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending
+    transformChanged || cropChanged || adjustChanged || pen.drawing || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending
   const unsafeToLeave =
     tryingOut || autosave.status === 'unsaved' || autosave.status === 'saving' || (autosave.status === 'failed' && editor.isDirty)
   useEffect(() => {
@@ -1298,6 +1349,21 @@ export default function App() {
       return next
     }
     changeShape(label, (s) => ({ geometry: changed(s.geometry) }), (d) => ({ ...d, geometry: changed(d.geometry) }), `shape-${Object.keys(patch)[0]}`)
+  }
+
+  // Round corners on the picked photos, or 'circle' to cut them to circles.
+  function roundPhotos(ids: string[], round: number | 'circle') {
+    const change = (l: Layer) => (ids.includes(l.id) && canCropPhoto(l) ? (round === 'circle' ? asCircle(l) : withRound(l, round)) : l)
+    editor.change(round === 'circle' ? t('Circle') : t('Round corners'), (d) => ({ ...d, layers: d.layers.map(change) }), { mergeKey: round === 'circle' ? undefined : `round:${ids.join()}` })
+  }
+
+  // For the Arrange bar and for the action: nothing when something else than photos is picked.
+  function roundControls(photos: Layer[]): ArrangeBarControls['round'] {
+    if (!photos.length || !photos.every(canCropPhoto)) return undefined
+    const ids = photos.map((l) => l.id)
+    const value = photos[0].round ?? 0
+    const circle = photos.every(({ box, round }) => round === 1 && !!box && Math.abs(Math.abs(box.width) - Math.abs(box.height)) < 1.5)
+    return { value, circle, onChange: (round) => roundPhotos(ids, round), onCircle: () => roundPhotos(ids, 'circle') }
   }
 
   // Bends the picked shapes, or makes them straight again. New shapes always start straight.
@@ -1633,7 +1699,10 @@ export default function App() {
     // Only picked words show anywhere; the typing point moving on with each letter changes nothing on
     // screen, so it doesn't draw the app again.
     const words = (pick: { start: number; end: number } | null) => !!pick && pick.end > pick.start
-    if (!words(before) && !words(next) && !!before === !!next) return
+    // Moving to another line of a text with a list in it does: the list buttons are for that line.
+    const layer = textEditRef.current?.layer
+    const otherLine = !!layer && !!before && !!next && hasList(layer) && layer.text.lastIndexOf('\n', before.start - 1) !== layer.text.lastIndexOf('\n', next.start - 1)
+    if (!words(before) && !words(next) && !!before === !!next && !otherLine) return
     setTextPickState(next)
   }
 
@@ -1744,6 +1813,28 @@ export default function App() {
     setTextEdit({ layer, isNew: false, caret, original: layer })
   }
 
+  // Words inside a shape: starts typing in the middle of it, or goes on with the words that are there.
+  function writeInside(shapeId?: string) {
+    settle()
+    const d = current()
+    const shape = d && (d.layers.find((l) => l.id === (shapeId ?? d.activeLayerId)) ?? null)
+    if (!d || shape?.kind !== 'shape' || !canFill(shape.geometry)) return problem(t('Pick a shape first: click it on your design.'))
+    if (shape.locked) return problem(t('It is locked. Unlock it first.'))
+    const there = wordsInside(d, shape)
+    if (there) return editText(there.id, there.text.length)
+    const room = roomInside(shape)
+    const fill = shape.fill.kind === 'color' ? shape.fill.color : shape.fill.kind === 'gradient' ? (shape.fill.gradient.stops[0]?.color ?? '#ffffff') : null
+    const style: TextStyle = {
+      ...newTextStyle(d, 'body'),
+      size: Math.max(6, Math.round(Math.min(room.height * 0.42, room.width * 0.17))),
+      align: 'center',
+      color: fill ? readableOn(fill) : shape.fill.kind === 'photo' || !isLight(d.background ?? '#ffffff') ? '#ffffff' : '#1b1d23',
+    }
+    if (tool !== 'move') setTool('move')
+    const layer: TextLayer = { ...textObject(style, roomBox(shape, room), '', true), middle: true }
+    setTextEdit({ layer: fitText(layer), isNew: true, caret: 0, original: null, inside: shape.id })
+  }
+
   // Starts typing in the cell of a table under a design point.
   function editTable(layerId: string, point: Point) {
     settle()
@@ -1815,6 +1906,45 @@ export default function App() {
     pickMany(made.map((l) => l.id))
   }
 
+  // Puts a calendar on the design: on this page while it's empty (a single month goes on it anyway),
+  // otherwise on new pages after it. Each month's heading and table are kept together.
+  async function addCalendar({ spread, months, look }: CalendarPlan) {
+    setDialog(null)
+    const before = current()
+    if (!before) return
+    const style = madeStyle(before)
+    await loadCalendarFonts(style)
+    const d = current()
+    if (!d) return
+    const empty = d.layers.every((l) => l.everyPage || (l.kind === 'raster' && isBlank(l.canvas)))
+    const whole = calendarArea(d)
+    // Under what's there already: a photo with its month below it.
+    const area = empty || spread !== 'month' ? whole : { ...whole, y: d.height / 2, height: d.height / 2 - whole.y }
+    const together = (layers: Layer[], month: CalendarPlan['months'][number]): Layer[] => {
+      const group = { id: createId('group'), name: monthTitle(month, look.language) }
+      return layers.map((l) => ({ ...l, group }))
+    }
+    const pages: Layer[][] =
+      spread === 'year' ? [yearLayers(months, look, d, style).flatMap((layers, i) => together(layers, months[i]))] : months.map((month) => together(monthLayers(month, look, area, style), month))
+    const here = empty || spread === 'month' ? pages[0] : null
+    const added = here ? pages.slice(1) : pages
+    if (pageCount(d) + added.length > MAX_PAGES) return problem(t('A design can have up to {count} pages, and this one is full.', { count: MAX_PAGES }))
+    const template = allPages(d)[pageIndex(d)]
+    const made = added.map((layers) => {
+      const page = emptyPageLike(template)
+      return { ...page, layers: [...page.layers, ...layers], activeLayerId: layers[layers.length - 1].id }
+    })
+    editor.change(t('Add a calendar'), (doc) => {
+      const filled = here ? here.reduce(insertLayerAboveActive, { ...doc, selection: null }) : doc
+      const next = insertPages(filled, made)
+      return here && made.length ? goToPage(next, pageIndex(filled)) : next
+    })
+    setTool('move')
+    const first = pages[0][0].group!.id
+    pickMany(pages[0].filter((l) => l.group!.id === first).map((l) => l.id))
+    if (made.length > 1) inform(t('The calendar has {count} pages. Go through them at the bottom of the screen.', { count: pages.length }))
+  }
+
   // Puts a sign in the words being typed, at the end of the picked text, or in new text.
   function putSign(sign: string) {
     const d = current()
@@ -1843,6 +1973,26 @@ export default function App() {
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [textEdit])
+
+  // A note at the bottom of the page: a small number goes where the cursor is (or after the last
+  // letter), and typing goes on in the note.
+  function addNoteHere() {
+    const edit = textEditRef.current
+    const from = edit && !edit.cell ? edit.layer : pickedText
+    if (!from || !canHaveNotes(from)) return problem(t('Click in a text first, where the number of the note should go.'))
+    if (!from.text.trim()) return problem(t('Type some words first. The number of the note goes after them.'))
+    const at = Math.min(from.text.length, (edit && textPickRef.current?.end) ?? from.text.length)
+    finishText()
+    const d = current()
+    const made = d && addNote(d, from.id, at, t('Note'))
+    if (!made) return
+    editor.change(t('Add a note'), () => made.doc)
+    const page = allPages(current()!).findIndex((p) => p.layers.some((l) => l.id === made.noteId))
+    if (page < 0) return
+    if (page !== pageIndex(current()!)) editor.goToPage(page)
+    const note = current()!.layers.find((l) => l.id === made.noteId)
+    if (note?.kind === 'text') editText(note.id, note.text.length)
+  }
 
   // Changes the table being typed in, or the picked table.
   // `cell` is the cell being typed in, so rows and columns are added next to it.
@@ -1922,7 +2072,9 @@ export default function App() {
     const kept = keepTyping(edit)
     if (!kept) return
     editor.change(kept.label, kept.update)
-    if (edit.isNew) setToolState('move')
+    if (!edit.isNew) return
+    setToolState('move')
+    if (edit.inside && current()?.layers.some((l) => l.id === edit.inside)) pickOne(edit.inside)
   }
 
   function changeTextStyle(patch: Partial<TextStyle>, label: string, mergeKey?: string) {
@@ -1938,17 +2090,24 @@ export default function App() {
       // paragraphs line up; everything else (line spacing, lists) is for the whole text.
       const own = Object.keys(patch).every((key) => key === 'size' || (SPAN_KEYS as readonly string[]).includes(key))
       if (pick && pick.end > pick.start && own) {
-        const { size, align, ...look } = patch
+        const { size, ...rest } = patch
+        const isWhole = ([key]: [string, unknown]) => (PARAGRAPH_KEYS as readonly string[]).includes(key)
+        const look = Object.fromEntries(Object.entries(rest).filter((e) => !isWhole(e)))
+        const whole = Object.fromEntries(Object.entries(rest).filter(isWhole))
         updateTextEdit((layer) => {
           const { style, text } = layer
           let spans = styleRange(layer.spans, style, text.length, pick.start, pick.end, { ...look, ...(size === undefined ? {} : { scale: size / style.size }) })
-          if (align) {
+          if (Object.keys(whole).length) {
             const lines = wholeParagraphs(text, pick.start, pick.end)
-            spans = styleRange(spans, style, text.length, lines.start, lines.end, { align })
+            spans = styleRange(spans, style, text.length, lines.start, lines.end, whole)
           }
           return changeText(layer, { spans })
         }, mergeKey ?? null)
       } else {
+        // A list chosen with just a cursor can be for some of the lines.
+        if ('list' in patch) setTextPickState(pick)
+        const lines = 'list' in patch && pick ? listRange(textEditRef.current.layer, pick.start) : null
+        if (lines) return updateTextEdit((layer) => fitText(styleParagraphs(layer, lines, patch as SpanStyle)), mergeKey ?? null)
         updateTextEdit((layer) => changeText(layer, { style: patch }), mergeKey ?? null)
       }
       return
@@ -1960,12 +2119,28 @@ export default function App() {
       const many = manyIn(d)
       const chosen = many && d ? d.layers.filter((l): l is TextLayer => many.includes(l.id) && l.kind === 'text') : [layer]
       // Boxes the text runs on through all look the same.
-      const texts = [...new Map(chosen.flatMap((l) => (d ? storyBoxes(d, l) : [l])).map((l) => [l.id, l])).values()]
-      editor.change(label, (doc) => texts.reduce((next, t) => replaceLayer(next, changeText(t, { style: patch })), doc), {
+      const texts = [...new Map(chosen.flatMap((l) => (d && l.noteOf ? allNotes(d) : d ? storyBoxes(d, l) : [l])).map((l) => [l.id, l])).values()]
+      editor.change(label, (doc) => changeTexts(doc, texts.map((t) => t.id), (t) => changeText(t, { style: patch })), {
         mergeKey: mergeKey && `${mergeKey}:${texts.map((t) => t.id).join()}`,
       })
     } else {
       setTextDefaults((t) => ({ ...t, ...patch }))
+    }
+  }
+
+  // For a list being typed: moving its points under each other, and counting on from the list before.
+  function pointControls(): ComponentProps<typeof TextPanel>['points'] {
+    const layer = textEdit && !textEdit.cell ? textEdit.layer : null
+    if (!layer || !textPick) return undefined
+    const { start, end } = textPick
+    const under = movePoints(layer, start, end, 1)
+    const out = movePoints(layer, start, end, -1)
+    if (!listKey(layer, 'back-tab', start, end)) return undefined
+    return {
+      onUnder: under === layer ? undefined : () => updateTextEdit((l) => fitText(movePoints(l, start, end, 1)), null),
+      onOut: out === layer ? undefined : () => updateTextEdit((l) => fitText(movePoints(l, start, end, -1)), null),
+      countsOn: countsOn(layer, start),
+      onCountOn: (on) => updateTextEdit((l) => fitText(countOn(l, start, on)), null),
     }
   }
 
@@ -2201,6 +2376,30 @@ export default function App() {
     if (added) pickOne(added)
   }
 
+  // A long text ends at the bottom of its page and goes on over as many new pages as it needs.
+  function goOnOverPages() {
+    settle()
+    const d = current()
+    const layer = d && activeLayer(d)
+    if (layer?.kind !== 'text') return
+    let made: ReturnType<typeof fillPages> = null
+    editor.change(t('Go on over new pages'), (doc) => {
+      made = fillPages(doc, layer.id)
+      return made?.doc ?? doc
+    })
+    made = made as ReturnType<typeof fillPages>
+    if (!made) return
+    inform(
+      made.left
+        ? t('Added {count} pages, the most at once. The rest of the text is at the end of the last page: pick it there and do this again.', { count: made.added })
+        : made.added === 1
+          ? t('Added a page. The text goes on there, and keeps running from page to page when you change it.')
+          : made.added
+            ? t('Added {count} pages. The text runs on through them, and keeps running from page to page when you change it.', { count: made.added })
+            : t('The text goes on in the next column.'),
+    )
+  }
+
   // Letters can change size when their font arrives, so text running on from box to box is split again.
   const fontsVersion = useFontsVersion()
   useEffect(() => editor.reflow(), [fontsVersion])
@@ -2280,6 +2479,38 @@ export default function App() {
     if (d) pickMany(pickedWith(d, d.activeLayerId))
   }
 
+  function applyCollage() {
+    const ids = collage.apply()
+    if (ids) pickMany(ids)
+  }
+
+  // Lays photos out together: the picked ones, or every photo on the page. With fewer than two, it asks
+  // for some first.
+  function makeCollage() {
+    const d = current()
+    if (!d) return
+    const photos = (ids: string[]) => d.layers.filter((l) => ids.includes(l.id) && l.visible && isCollagePhoto(l)).map((l) => l.id)
+    const picked = photos(targets())
+    const ids = picked.length > 1 ? picked : photos(d.layers.map((l) => l.id))
+    settle()
+    if (tool !== 'move') setTool('move')
+    if (ids.length > 1) {
+      pickMany(ids)
+      collage.start(ids)
+    } else pickFile('collage')
+  }
+
+  // Photos picked for a collage: placed on the page, then laid out with any that were there.
+  async function collageFiles(files: File[]) {
+    await placePhotos(files)
+    const d = current()
+    const ids = d?.layers.filter((l) => l.visible && isCollagePhoto(l)).map((l) => l.id) ?? []
+    if (ids.length > 1) {
+      pickMany(ids)
+      collage.start(ids)
+    }
+  }
+
   // Keeps the steps between two shapes, and picks them all, kept together with the two.
   function applySteps() {
     if (!steps.apply()) return
@@ -2299,6 +2530,7 @@ export default function App() {
     if (corners.pending) corners.apply()
     if (repeat.pending) applyRepeat()
     if (steps.pending) applySteps()
+    if (collage.pending) applyCollage()
     return true
   }
 
@@ -2416,9 +2648,25 @@ export default function App() {
   }
 
   // Adds a picture to the open design as a layer of its own, keeping its original pixels.
+  // An SVG (a logo, an icon) goes on the page as shapes that stay sharp and can be recolored. One
+  // with words, pictures or shines in it can't be all shapes, so it goes on as a picture instead.
+  async function placeSvg(code: string, name: string, at?: Point): Promise<boolean> {
+    const read = await svgToShapes(code, { id: createId('group'), name })
+    settle()
+    const d = current()
+    if (!read?.whole || !d) return false
+    const shapes = placeShapes(read, { width: d.width * SVG_FIT, height: d.height * SVG_FIT }, at ?? { x: d.width / 2, y: d.height / 2 })
+    if (shapes.length === 1) shapes[0] = { ...shapes[0], name }
+    setTool('move')
+    editor.change(t('Add shapes'), (doc) => ({ ...shapes.reduce<EditorDocument>((next, shape) => insertLayerAboveActive(next, shape), doc), selection: null }))
+    pickMany(shapes.map((l) => l.id))
+    return true
+  }
+
   async function placePhoto(file: File, at?: Point) {
     try {
-      const canvas = await imageFileToCanvas(file)
+      if (isSvg(file) && (await placeSvg(await file.text(), nameFromFile(file), at))) return
+      const canvas = await imageFileToCanvas(file, SVG_SIDE)
       settle()
       const d = current()
       if (!d) return
@@ -2474,6 +2722,34 @@ export default function App() {
       showDocument(goToPage(insertPages(docs[0], pages), 0))
       if (pages.length > 0) inform(t('Each photo is on its own page. Download them together as one PDF, or add words and shapes.'))
     })
+  }
+
+  // The pages of other files (designs, PDFs, Word documents, photos) after the open page, as one step.
+  async function addFilePages(files: File[]) {
+    const opened: EditorDocument[] = []
+    let leftOut = 0
+    let said: string | undefined
+    if (files.length > 1) inform(t('Opening {count} files…', { count: files.length }))
+    for (const file of files) {
+      try {
+        const { doc: next, skipped, note } = await openDesignFileWithNote(file)
+        opened.push(next)
+        leftOut += skipped
+        said ??= note
+      } catch (e) {
+        problem(errorMessage(e))
+      }
+    }
+    settle()
+    const d = current()
+    if (!d || opened.length === 0) return
+    const { doc: next, added, left } = addDesignPages(d, opened)
+    if (added === 0) return problem(t('A design can have up to {count} pages, and this one is full.', { count: MAX_PAGES }))
+    editor.change(t('Add pages from a file'), () => next, { bytes: opened.reduce((sum, page) => sum + pageDocuments(page).reduce((all, p) => all + documentBytes(p), 0), 0) })
+    setTool('move')
+    leftOut += left
+    if (leftOut > 0) inform(t('{count} pages were added; {left} more were left out.', { count: added, left: leftOut }))
+    else inform(said ?? (added === 1 ? t('The page was added after this one.') : t('{count} pages were added after this one.', { count: added })))
   }
 
   // Files picked or dropped to open: one design, or several pictures as one design.
@@ -2600,16 +2876,16 @@ export default function App() {
 
   async function isProjectDrop(file: File): Promise<boolean> {
     if (file.name.toLowerCase().endsWith(`.${EXPORT_FORMATS.project.extension}`)) return true
-    return !file.type.startsWith('image/') && !(await isHeic(file))
+    return !file.type.startsWith('image/') && !looksLikeTiff(file) && !(await isHeic(file))
   }
 
   // Opens the computer's file picker for one of the jobs a picked file can have.
-  function pickFile(mode: 'open' | 'place' | { into: string } | { swap: string }) {
+  function pickFile(mode: 'open' | 'place' | 'pages' | 'collage' | { into: string } | { swap: string }) {
     const input = fileInputRef.current
     if (!input) return
     fileModeRef.current = mode
-    input.accept = mode === 'open' ? `${OPEN_FILES},.${EXPORT_FORMATS.project.extension}` : PICTURE_FILES
-    input.multiple = mode === 'open' || mode === 'place'
+    input.accept = mode === 'open' || mode === 'pages' ? `${OPEN_FILES},.${EXPORT_FORMATS.project.extension}` : PICTURE_FILES
+    input.multiple = mode === 'open' || mode === 'place' || mode === 'pages' || mode === 'collage'
     input.click()
   }
 
@@ -2618,6 +2894,8 @@ export default function App() {
     fileModeRef.current = 'open'
     if (mode === 'open') void openFiles(files)
     else if (mode === 'place') void placePhotos(files)
+    else if (mode === 'pages') void addFilePages(files)
+    else if (mode === 'collage') void collageFiles(files)
     else if ('swap' in mode) void swapWith(files[0], mode.swap)
     else void photoInto(files[0], mode.into)
   }
@@ -2881,6 +3159,7 @@ export default function App() {
 
   // Fix spots: what was brushed over is filled in from around it, using the picture nearby.
   function healArea(layerId: string, marks: { canvas: HTMLCanvasElement; x: number; y: number }) {
+    if (healMode === 'eyes') return fixEye(layerId, marks)
     const layer = current()?.layers.find((l) => l.id === layerId)
     if (layer?.kind !== 'raster') return
     const side = Math.max(marks.canvas.width, marks.canvas.height)
@@ -2893,6 +3172,25 @@ export default function App() {
     })
     if (!area) return
     editor.paint(t('Fix spots'), layerId, area, (ctx, l) => healRegion(ctx, l, area, marks))
+  }
+
+  // Red eyes: the red under the marks turns dark, with a little room around for marks that are too small.
+  function fixEye(layerId: string, marks: { canvas: HTMLCanvasElement; x: number; y: number }) {
+    const layer = current()?.layers.find((l) => l.id === layerId)
+    if (layer?.kind !== 'raster') return
+    const target = settleLayer(layer)
+    const margin = Math.max(12, Math.max(marks.canvas.width, marks.canvas.height))
+    const x = Math.max(0, Math.floor(marks.x - target.x - margin))
+    const y = Math.max(0, Math.floor(marks.y - target.y - margin))
+    const width = Math.min(target.canvas.width, Math.ceil(marks.x - target.x + marks.canvas.width + margin)) - x
+    const height = Math.min(target.canvas.height, Math.ceil(marks.y - target.y + marks.canvas.height + margin)) - y
+    if (width <= 0 || height <= 0) return
+    const marked = createCanvas(width, height)
+    getContext2d(marked).drawImage(marks.canvas, marks.x - target.x - x, marks.y - target.y - y)
+    const strength = getContext2d(marked).getImageData(0, 0, width, height).data.filter((_, i) => i % 4 === 3)
+    const image = getContext2d(target.canvas).getImageData(x, y, width, height)
+    if (!fixRedEye(image.data, width, height, strength)) return inform(t('No red eye was found there. Click right on the red part.'))
+    editor.paint(t('Fix red eyes'), layerId, { x: x + target.x, y: y + target.y, width, height }, (ctx) => ctx.putImageData(image, x, y))
   }
 
   // A brush stroke where nothing can be painted on (the page, a shape, text, a locked picture) goes
@@ -3362,16 +3660,29 @@ export default function App() {
     inform(t('Pasted. Drag it to put it where you want.'))
   }
 
+  // Gets the fonts of words with their own looks ready.
+  function loadWords({ text, spans }: PastedWords, base: TextStyle) {
+    for (const { start, end, style } of spans) if (style.font || style.weight || style.italic) void loadFont({ ...base, ...style }, text.slice(start, end))
+  }
+
   // Words copied anywhere else become words here that can be changed, and rows copied in a
   // spreadsheet become a table. Long words get smaller to fit the page.
   function pasteWords(incoming: string, html: string) {
     const d = current()
-    const text = incoming.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
+    let text = incoming.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
     if (!d) return problem(t('Open or make a design first, then paste the words into it.'))
     const rows = readPastedRows(incoming, html)
     // A few words stay on their own line, big enough to see; more go in a box that wraps them.
     const wrap = text.length > 40 || text.includes('\n')
     const base = rows || wrap ? newTextStyle(d, 'body') : newTextStyle(d)
+    // Bold words, headings and lists stay as they were copied.
+    const looks = rows ? null : pastedWords(html, incoming, base)
+    if (looks) {
+      text = looks.text
+      loadWords(looks, base)
+      // Paragraphs of a page have room between them.
+      if (/\n/.test(text)) base.paragraphSpace = 0.5
+    }
     void loadFont(base, text)
     if (rows) {
       const rtl = rowsReadRtl(rows)
@@ -3390,7 +3701,7 @@ export default function App() {
     const make = (size: number) => {
       const style = { ...base, size }
       const box = wrap ? { cx: d.width / 2, cy: d.height / 2, width: Math.round(d.width * 0.8), height: size, rotation: 0 } : newTextBox({ x: d.width / 2, y: d.height / 2 }, style)
-      return fitText(textObject(style, box, text, wrap))
+      return fitText({ ...textObject(style, box, text, wrap), ...(looks ? { spans: looks.spans } : {}) })
     }
     const layer = shrinkToFit(base.size, make, ({ box }) => box.height <= d.height * 0.92 && box.width <= d.width * 0.92)
     // Words taller than the page start at its top, so the beginning can be read.
@@ -3404,6 +3715,11 @@ export default function App() {
   async function pasteIncoming({ files, text, html }: Incoming) {
     const ownCopy = ownCopyCheck()
     settle()
+    if (current() && isSvgCode(text)) {
+      if (await placeSvg(text, t('Drawing'))) return
+      return placePhoto(new globalThis.File([text], `${t('Drawing')}.svg`, { type: 'image/svg+xml' }))
+    }
+    if (current() && files.length === 1 && isSvg(files[0])) return placePhoto(files[0])
     const pictures: { canvas: HTMLCanvasElement; name: string }[] = []
     let trouble: unknown
     for (const file of files) {
@@ -3443,7 +3759,7 @@ export default function App() {
     if (ids.length === 1 && layer.kind === 'raster' && !selectedPiece()) return null
     const things = takeThings(d, ids)
     const picture = thingsPicture(d, things)
-    return picture && { picture, things, text: thingsText(things) }
+    return picture && { picture, things, text: thingsText(things), html: thingsPage(things) }
   }
 
   function moveBy(dx: number, dy: number, mergeKey?: string) {
@@ -3687,12 +4003,25 @@ export default function App() {
       if (current()) addText(kind)
     },
     addChart: () => openMade('chart'),
+    addCalendar: () => {
+      settle()
+      if (current()) {
+        setMadePicked(null)
+        setDialog('calendar')
+      }
+    },
     addCode: (kind: CodeKind) => openMade(kind),
     changeMade: () => openMade('picked'),
     signs: () => {
       if (!current()) return
       if (!textEditRef.current && !pickedText) setTool('text')
       setSignsOpen(true)
+    },
+    writeInside: () => writeInside(),
+    addNote: addNoteHere,
+    fixRedEyes: () => {
+      setHealMode('eyes')
+      setTool('heal')
     },
     addTable: () => {
       if (current()) addTable()
@@ -3826,12 +4155,13 @@ export default function App() {
       if (corners.pending) return corners.cancel()
       if (repeat.pending) return repeat.cancel()
       if (steps.pending) return steps.cancel()
+      if (collage.pending) return collage.cancel()
       editor.undo()
     },
     redo: () => {
       if (pen.drawing) return
       if (stepTyping(stepForward)) return
-      if (busyRef.current() || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
+      if (busyRef.current() || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending) return
       finishText()
       editor.redo()
     },
@@ -3953,6 +4283,14 @@ export default function App() {
       setTool('crop')
       setCropPhotoOnly(true)
     },
+    roundPhotos: (round: number | 'circle') => {
+      const d = current()
+      const photos = d?.layers.filter((l) => targets().includes(l.id) && canCropPhoto(l)).map((l) => l.id) ?? []
+      if (!photos.length) return problem(t('Pick a photo first: click it on your design.'))
+      settle()
+      if (tool !== 'move') setTool('move')
+      roundPhotos(photos, round)
+    },
     swapPhoto: () => {
       settle()
       const d = current()
@@ -4042,6 +4380,7 @@ export default function App() {
       if (corners.pending) return corners.apply(), true
       if (repeat.pending) return applyRepeat(), true
       if (steps.pending) return applySteps(), true
+      if (collage.pending) return applyCollage(), true
       if (edgeShown) return applyEdge(), true
       return false
     },
@@ -4051,6 +4390,7 @@ export default function App() {
       if (transformChanged) return cancelTransform(), true
       if (photoMoving) return setPhotoMoving(false), true
       if (steps.pending) return steps.cancel(), true
+      if (collage.pending) return collage.cancel(), true
       if (picked) return pickOne(''), true
       if (tool === 'crop' && cropChanged) return setCropEdit(null), true
       if (adjustChanged) return cancelAdjust(), true
@@ -4062,6 +4402,7 @@ export default function App() {
       if (edgeShown) return setEdgeEdit(null), true
       return false
     },
+    fillPages: goOnOverPages,
     pageLayout: () => {
       settle()
       if (current()) setDialog('layout')
@@ -4114,6 +4455,7 @@ export default function App() {
         setViewport(facing.side === 'left' ? { ...both, panX: both.panX + other.width * both.zoom } : both)
       } else setViewport(fitted(d, false))
     },
+    pagesFromFile: () => pickFile('pages'),
     copyPage: () => {
       settle()
       const d = current()
@@ -4288,6 +4630,7 @@ export default function App() {
     },
     wordsIntoShapes: () => void wordsIntoShapes(),
     makeBrush: () => makeBrush(),
+    collage: makeCollage,
     stepsBetween: () => {
       settle()
       const ids = targets()
@@ -4310,11 +4653,12 @@ export default function App() {
     },
   }
 
+  const typingLabel = textEdit?.cell ? t('Edit table') : t('Edit text')
   const actions = buildActions(
     {
       doc,
-      undoLabel: editor.undoLabel,
-      redoLabel: editor.redoLabel,
+      undoLabel: textEdit?.steps?.past.length ? typingLabel : editor.undoLabel,
+      redoLabel: textEdit?.steps?.future.length ? typingLabel : editor.redoLabel,
       view: { grid: showGrid, rulers: showRulers },
       organize: { keepTogether: keepTogetherBlocker(doc), alongShape: alongPair(doc) ? null : t('Pick one text and one shape together first: click one, then hold Shift and click the other.'), takeApart: pickedGroups(doc).length === 0 ? t('Pick something kept together first.') : null, picked },
     },
@@ -4322,7 +4666,7 @@ export default function App() {
   )
 
   // The quick bar shows next to what is picked with Arrange, unless something else is going on.
-  const quickPicked = doc && tool === 'move' && !doc.selection && !pressing && !textEdit && !transformEdit && !cropEdit && !contextMenu ? (manyIn(doc) ?? (activeLayer(doc) ? [doc.activeLayerId] : [])) : []
+  const quickPicked = doc && tool === 'move' && !doc.selection && !pressing && !textEdit && !transformEdit && !cropEdit && !contextMenu && !collage.pending ? (manyIn(doc) ?? (activeLayer(doc) ? [doc.activeLayerId] : [])) : []
   const quickFrame = quickPicked.length && doc ? frameOf(doc.layers.filter((l) => quickPicked.includes(l.id) && l.visible)) : null
   // Around the frame that is drawn, so the bar never covers the handles of something tiny.
   const quickBounds = quickFrame ? polygonBounds(boxCorners(frameAround(quickFrame, viewport.zoom))) : null
@@ -4512,7 +4856,7 @@ export default function App() {
       event.preventDefault()
       const { clipboardData } = event
       commandsRef.current.pasteIncoming({
-        files: Array.from(clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/') || /\.(heic|heif|psd)$/i.test(f.name)),
+        files: Array.from(clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/') || /\.(heic|heif|tiff?|psd)$/i.test(f.name)),
         text: clipboardData?.getData('text/plain') ?? '',
         html: clipboardData?.getData('text/html') ?? '',
       })
@@ -4725,6 +5069,7 @@ export default function App() {
         combine: (mode) => combineShapes(picked, mode),
         combineBlocked: combineProblem(doc, picked),
         alongShape: alongPair(doc) ? wordsAlongShape : undefined,
+        round: roundControls(doc.layers.filter((l) => picked.includes(l.id) && l.visible)),
       }
     }
     if (!activeNow.visible) return { ...base, blocked: t('“{name}” is hidden. Click its light bulb in the Layers panel to show it.', { name: activeNow.name }) }
@@ -4759,6 +5104,7 @@ export default function App() {
       ...photoTools,
       cropPhoto: canCropPhoto(activeNow) ? commands.cropPhoto : undefined,
       swapPhoto: canSwapPhoto(activeNow) ? commands.swapPhoto : undefined,
+      round: roundControls([activeNow]),
       fillPage: activeNow.kind === 'raster' && !activeNow.character ? commands.fillPage : undefined,
       putInside: activeNow.kind === 'raster' && insideTarget(doc, activeNow) ? { name: insideTarget(doc, activeNow)!.name, put: () => putInside(activeNow.id) } : undefined,
       textWrap: canWrapText(activeNow) ? textWrapControls(doc, activeNow) : undefined,
@@ -4783,7 +5129,7 @@ export default function App() {
   }
 
   const arrangeControls: ArrangeControls | null =
-    tool === 'move' && doc && !doc.selection
+    tool === 'move' && doc && !doc.selection && !collage.pending
       ? {
           keepProportions,
           picked,
@@ -4819,7 +5165,9 @@ export default function App() {
           const key = typingKey(textEditRef.current?.layer.text ?? '', text)
           if (cell) return setTextEdit(typeInCell(withCell(cell.table, cell.row, cell.column, text), cell.row, cell.column, textEdit.caret, cell.original), key)
           updateTextEdit((layer) => {
-            const changed = changeText(layer, { text, spans })
+            // An empty last point keeps its look only until something is typed.
+            const { emptyEnd: _, ...typed } = layer
+            const changed = changeText(typed, { text, spans })
             return textEdit.isNew && doc ? keepOnPage(changed, doc.width) : changed
           }, key)
         },
@@ -4838,10 +5186,29 @@ export default function App() {
             }
           : undefined,
         onTab: textEdit.cell ? (back) => nextCell(back ? -1 : 1) : undefined,
+        onListKey: textEdit.cell
+          ? undefined
+          : (key, start, end) => {
+              const next = textEditRef.current && listKey(textEditRef.current.layer, key, start, end)
+              if (next) updateTextEdit(() => fitText(next), null)
+              return !!next
+            },
         onPlace: textEdit.cell ? undefined : (layer) => updateTextEdit(() => layer, 'place'),
+        onPaste: textEdit.cell
+          ? undefined
+          : (words, start, end) => {
+              const edit = textEditRef.current
+              if (!edit || !textEditing) return
+              loadWords(words, edit.layer.style)
+              const { text, spans, at } = putWords(edit.layer, start, end, words)
+              textEditing.onChange(text, spans)
+              // The cursor goes after the words that came in.
+              const next = { ...textEditRef.current!, restore: { start: at, end: at } }
+              textEditRef.current = next
+              setTextEditState(next)
+            },
       }
     : null
-  const typingLabel = textEdit?.cell ? t('Edit table') : t('Edit text')
   // How the picked words look, for the Text and Color panels (a setting they don't share keeps the
   // whole text's).
   const pickedWords = textEdit && textPick && textPick.end > textPick.start ? textPick : null
@@ -4850,6 +5217,8 @@ export default function App() {
     : textTarget
     ? pickedWords
       ? wordsLook(textTarget, pickedWords)
+      : textEdit && !textEdit.cell && textPick
+      ? { ...textTarget.style, list: paragraphAt(textTarget, Math.min(textPick.start, textTarget.text.length)).list ?? null }
       : textTarget.style
     : null
 
@@ -5064,6 +5433,7 @@ export default function App() {
         onAddText={commands.addText}
         onAddTable={commands.addTable}
         onAddChart={commands.addChart}
+        onAddCalendar={commands.addCalendar}
         onAddCode={() => commands.addCode('qr')}
         crop={{
           width: crop ? cropRect(crop.box).width : 0,
@@ -5099,6 +5469,8 @@ export default function App() {
         onFillToleranceChange={setFillTolerance}
         healSize={healSize}
         onHealSizeChange={setHealSize}
+        healMode={healMode}
+        onHealModeChange={setHealMode}
         push={pushSettings}
         onPushChange={setPushSettings}
         onMakeBrush={doc && activeLayer(doc) ? makeBrush : undefined}
@@ -5159,7 +5531,7 @@ export default function App() {
                   editor.goToPage(index)
                 }}
                 grid={showGrid}
-                doc={smart.shown ?? repeat.shown ?? steps.shown ?? shownDoc ?? doc}
+                doc={smart.shown ?? repeat.shown ?? steps.shown ?? collage.shown ?? shownDoc ?? doc}
                 revision={editor.revision}
                 viewport={viewport}
                 onViewportChange={setViewport}
@@ -5236,9 +5608,12 @@ export default function App() {
                 columnLines={tableTarget && !tableTarget.locked && !transformEdit ? { table: tableTarget, onWidths: (columnWidths, drag) => changeTable(t('Column widths'), (table) => fitTable({ ...table, columnWidths }), drag) } : null}
                 onEditText={editText}
                 onEditTable={editTable}
+                onWriteInside={writeInside}
               />
               {quickAround && (
                 <QuickBar
+                  one={quickPicked.length === 1 || (activeNow?.kind === 'shape' && !!wordsInside(doc, activeNow))}
+                  photos={quickPicked.length > 1 && doc.layers.every((l) => !quickPicked.includes(l.id) || isCollagePhoto(l))}
                   around={quickAround}
                   knob={quickKnob && { x: quickKnob.x * viewport.zoom + viewport.panX, y: quickKnob.y * viewport.zoom + viewport.panY }}
                   topRoom={panelButtons === 'above' ? 116 : 68}
@@ -5267,6 +5642,7 @@ export default function App() {
               {cleanScan.panel && <CleanScanPanel state={cleanScan.panel} />}
               {repeat.panel && <RepeatPanel state={{ ...repeat.panel, apply: applyRepeat }} />}
               {steps.panel && <StepsPanel state={{ ...steps.panel, apply: applySteps }} />}
+              {collage.panel && <CollagePanel state={{ ...collage.panel, apply: applyCollage }} />}
               {corners.dots && <CornerHandles state={corners.dots} viewport={viewport} />}
               {corners.panel && <CornersPanel state={corners.panel} />}
               {doc.layers.length === 0 && tool === 'move' && !textEdit && !lesson ? (
@@ -5284,6 +5660,7 @@ export default function App() {
                   !topCard && (
                     <ToolHint
                       tool={hintTool}
+                      hint={hintTool === 'heal' && healMode === 'eyes' ? t('Click on an eye that came out red from the flash, and it turns dark again.') : undefined}
                       extra={hintExtra}
                       panelButtons={panelButtons}
                       // A lesson says what to do itself, in the same place.
@@ -5328,6 +5705,7 @@ export default function App() {
                 onAdd={commands.addPage}
                 onOtherSizes={commands.otherSizes}
                 onCopy={commands.copyPage}
+                onFromFile={commands.pagesFromFile}
                 onMove={commands.movePage}
                 onMoveTo={commands.movePageTo}
                 onDelete={commands.deletePage}
@@ -5407,6 +5785,13 @@ export default function App() {
                     onLines={(kind) => changeTable(t('Lines'), (table) => ({ ...table, lines: { ...table.lines, kind } }))}
                     onLineWidth={(width) => changeTable(t('Line thickness'), (table) => ({ ...table, lines: { ...table.lines, width } }), 'table-lines')}
                     onPadding={(padding) => changeTable(t('Space in cells'), (table) => fitTable({ ...table, padding }), 'table-padding')}
+                    onRowHeight={(height) => changeTable(t('Row height'), (table) => withRowHeight(table, height), 'table-row-height')}
+                    onPlace={(place) =>
+                      changeTable(t('Where the words sit'), (table) => {
+                        const { place: _, ...rest } = table
+                        return place ? { ...rest, place } : rest
+                      })
+                    }
                     onRtl={(rtl) => changeTable(t('Right to left'), (table) => fitTable({ ...table, rtl }))}
                     onNoBackground={() => changeTable(t('No background color'), (table) => ({ ...table, background: null }))}
                   />
@@ -5435,8 +5820,17 @@ export default function App() {
                     onGradientStop={setGradientStop}
                     flow={textTarget?.flow && doc ? { box: textTarget.flow.index + 1, boxes: storyBoxes(doc, textTarget).length } : null}
                     onIntoShapes={pickedText && pickedTexts <= 1 && canBeShapes(pickedText) && !tableTarget ? () => void wordsIntoShapes() : undefined}
+                    onNote={!tableTarget && textTarget && canHaveNotes(textTarget) && pickedTexts <= 1 && (textEdit || pickedText) ? addNoteHere : undefined}
                     pageNumbers={
-                      pickedText?.pageNumber && pickedTexts <= 1 ? (
+                      textTarget?.noteOf && pickedTexts <= 1 ? (
+                        <NoteOptions
+                          note={textTarget.noteOf}
+                          onChange={(patch) => {
+                            finishText()
+                            editor.change(t('Notes at the bottom'), (d) => changeNotes(d, (note) => JSON.parse(JSON.stringify({ ...note, ...patch }))))
+                          }}
+                        />
+                      ) : pickedText?.pageNumber && pickedTexts <= 1 ? (
                         <PageNumberOptions
                           numbering={pickedText.numbering ?? {}}
                           onChange={(patch, mergeKey) => {
@@ -5447,8 +5841,10 @@ export default function App() {
                         />
                       ) : undefined
                     }
+                    points={pointControls()}
                     onLetterCase={pickedText && !tableTarget && !pickedText.pageNumber && hasCase(pickedText.flow?.full ?? pickedText.text) ? changeLetterCase : undefined}
                     onContinue={!tableTarget && pickedText && !pickedText.everyPage && !textEdit && pickedTexts <= 1 && !pickedText.along && !pickedText.style.bend ? continueInAnotherBox : undefined}
+                    onFillPages={doc && !tableTarget && pickedText && !textEdit && pickedTexts <= 1 && runsOffPage(doc, pickedText) ? goOnOverPages : undefined}
                     along={textTarget?.along ? { at: textTarget.along.at, flip: textTarget.along.flip } : null}
                     onAlong={changeAlong}
                     onStraighten={textTarget && pickedTexts <= 1 ? straightenText : undefined}
@@ -5717,6 +6113,7 @@ export default function App() {
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog === 'calendar' && doc && <CalendarDialog doc={doc} style={madeStyle(doc)} onMake={(plan) => void addCalendar(plan)} onClose={() => setDialog(null)} />}
       {dialog === 'code' && doc && (
         <CodeDialog
           doc={doc}

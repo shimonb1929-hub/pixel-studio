@@ -15,6 +15,8 @@ export interface SvgShapes {
   width: number
   height: number
   shapes: ShapeLayer[]
+  // The shapes are all there is to it: no words, pictures, shines or see-through edges were left out.
+  whole: boolean
 }
 
 // More parts than this and the SVG opens as a picture instead: it would be too many layers.
@@ -29,6 +31,9 @@ function number(value: string | null, fallback = 0): number {
   const n = Number.parseFloat(value ?? '')
   return Number.isFinite(n) ? n : fallback
 }
+
+// Parts that don't come along as shapes, or not quite the same.
+const LEFT_OUT = 'text, image, foreignObject, use, filter, mask, clipPath, pattern, linearGradient, radialGradient'
 
 const OUTSIDE_URL = /url\(\s*["']?(?!#)/i
 const withoutOutsideUrls = (css: string) => css.replace(/url\(\s*["']?(?!#)[^)]*\)/gi, 'none').replace(/@import[^;]*;?/gi, '')
@@ -366,6 +371,7 @@ export async function svgToShapes(text: string, group: LayerGroup): Promise<SvgS
   const parsed = new DOMParser().parseFromString(text, 'image/svg+xml')
   const source = parsed.documentElement
   if (source.tagName.toLowerCase() !== 'svg' || parsed.querySelector('parsererror')) return null
+  const whole = !source.querySelector(LEFT_OUT)
   for (const el of [...source.querySelectorAll(UNSAFE)]) el.remove()
   for (const el of [source, ...source.querySelectorAll('*')]) {
     for (const attr of [...el.attributes]) {
@@ -444,8 +450,27 @@ export async function svgToShapes(text: string, group: LayerGroup): Promise<SvgS
     if (shapes.length === 0) return null
     // One part alone isn't kept together with anything.
     if (shapes.length === 1) delete shapes[0].group
-    return { width, height, shapes }
+    return { width, height, shapes, whole }
   } finally {
     holder.remove()
   }
+}
+
+export function isSvg(file: File): boolean {
+  return file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)
+}
+
+// The code of an SVG copied as words, as design programs and logo sites give it.
+export function isSvgCode(text: string): boolean {
+  return /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)?(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(text) && /<\/svg>\s*$/i.test(text)
+}
+
+// The shapes made to fit in a space, with their middle at a point.
+export function placeShapes({ width, height, shapes }: SvgShapes, space: { width: number; height: number }, at: Point): ShapeLayer[] {
+  const scale = Math.min(space.width / width, space.height / height)
+  return shapes.map((shape) => ({
+    ...shape,
+    box: { ...shape.box, cx: at.x + (shape.box.cx - width / 2) * scale, cy: at.y + (shape.box.cy - height / 2) * scale, width: shape.box.width * scale, height: shape.box.height * scale },
+    outline: shape.outline && { ...shape.outline, width: shape.outline.width * scale },
+  }))
 }

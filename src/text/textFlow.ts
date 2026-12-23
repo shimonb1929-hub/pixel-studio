@@ -1,16 +1,37 @@
 import { createId } from '../editor/document.ts'
 import type { EditorDocument, Layer, TextFlow, TextLayer, TextSpan } from '../editor/types.ts'
-import { tidySpans } from './spans.ts'
-import { hasRtlLetters } from './layout.ts'
+import { allPages, mapPages } from '../editor/pages.ts'
+import { fontsVersion } from './fonts.ts'
+import { countPoint, hasRtlLetters, type LayoutLine, type ListCount } from './layout.ts'
+import { paragraphLook, tidySpans } from './spans.ts'
 import { fitText, textLayout, textName } from './textLayer.ts'
 
 // Text that runs on from box to box, like a story in a newspaper: what doesn't fit in one box
 // continues in the next. Each box shows its own part of the story as ordinary text, so drawing,
 // picking, downloads and PDFs all work as for any text. The whole story is kept on every box, and
-// after every change the parts are worked out again.
+// after every change the parts are worked out again. The boxes can be on different pages.
 
-function isFlowing(layer: Layer): layer is TextLayer & { flow: TextFlow } {
+type FlowBox = TextLayer & { flow: TextFlow }
+
+function isFlowing(layer: Layer): layer is FlowBox {
   return layer.kind === 'text' && !!layer.flow
+}
+
+// Every story in a design, with its boxes in the order they are read.
+function storiesIn(layers: Layer[]): Map<string, FlowBox[]> {
+  const stories = new Map<string, FlowBox[]>()
+  for (const layer of layers) {
+    if (!isFlowing(layer)) continue
+    const boxes = stories.get(layer.flow.story)
+    if (boxes) boxes.push(layer)
+    else stories.set(layer.flow.story, [layer])
+  }
+  for (const boxes of stories.values()) boxes.sort((a, b) => a.flow.index - b.flow.index)
+  return stories
+}
+
+function everyLayer(doc: EditorDocument): Layer[] {
+  return doc.pages ? allPages(doc).flatMap((page) => page.layers) : doc.layers
 }
 
 // The part of the story a box shows, without the line break it may end with.
@@ -19,9 +40,24 @@ function shownPart(full: string, start: number, end: number): string {
   return part.endsWith('\n') ? part.slice(0, -1) : part
 }
 
-// The words with their own look in the whole story: each box's, placed where its part starts.
-function storySpans(boxes: (TextLayer & { flow: TextFlow })[]): TextSpan[] {
-  return boxes.flatMap((b) => (b.spans ?? []).map((span) => ({ ...span, start: span.start + b.flow.start, end: span.end + b.flow.start })))
+// The words with their own look in the whole story: each box's, placed where its part starts. Parts
+// no box shows anymore (their box was taken away) have the looks they had.
+function storySpans(boxes: FlowBox[]): TextSpan[] {
+  const kept = boxes[0].flow.looks ?? []
+  const looks: TextSpan[] = []
+  let at = 0
+  for (const b of boxes) {
+    if (b.flow.start > at) looks.push(...spansBetween(kept, at, b.flow.start))
+    for (const span of b.spans ?? []) looks.push({ ...span, start: span.start + b.flow.start, end: span.end + b.flow.start })
+    at = Math.max(at, b.flow.end)
+  }
+  looks.push(...spansBetween(kept, at, boxes[0].flow.full.length))
+  return looks
+}
+
+// The spans between `start` and `end`, counted from the start of the story.
+function spansBetween(spans: TextSpan[], start: number, end: number): TextSpan[] {
+  return spansIn(spans, start, end).map((span) => ({ ...span, start: span.start + start, end: span.end + start }))
 }
 
 // The spans between `start` and `end`, counted from `start`.
@@ -46,18 +82,60 @@ function withHeight(layer: TextLayer, height: number): TextLayer {
   }
 }
 
-// Splits each story over its boxes again. Returns the same design when nothing changes.
+// How much of a story fits in a box: where the next box starts, and the lines that were laid out
+// (counted from `start`). A box always holds at least one line, however low it is.
+export function fitInBox(box: TextLayer, full: string, looks: TextSpan[], start: number, height: number): { end: number; lines: LayoutLine[]; height: number } {
+  const { style } = box
+  // Only about as many words as could fit are laid out, so a long story isn't gone through whole
+  // for every box.
+  let size = Math.max(1000, Math.ceil((3 * Math.abs(box.box.width) * height) / (style.size * style.size * Math.max(0.5, style.lineHeight))))
+  for (;;) {
+    const stop = full.indexOf('\n', start + size)
+    const until = stop < 0 ? full.length : stop + 1
+    const text = full.slice(start, until)
+    const flow: TextFlow = { story: '', index: 0, height, ...box.flow, full, start, end: until }
+    const layout = textLayout({ ...box, wrap: true, text, spans: tidySpans(spansIn(looks, start, until), style, text.length), flow })
+    const over = layout.lines.findIndex((line, n) => n > 0 && line.top + line.height > height + 0.5)
+    // The empty line after the last line break isn't there when the story goes on.
+    if (over >= 0 && (until === full.length || layout.lines[over].start < text.length)) return { end: start + layout.lines[over].start, lines: layout.lines, height: layout.height }
+    if (until === full.length) return { end: full.length, lines: layout.lines, height: layout.height }
+    size *= 2
+  }
+}
+
+// How the lists count after the paragraphs that start between `start` and `end`.
+function countOver(count: ListCount, full: string, looks: TextSpan[], style: TextLayer['style'], start: number, end: number): ListCount {
+  const next = structuredClone(count)
+  let at = start === 0 || full[start - 1] === '\n' ? start : full.indexOf('\n', start) + 1
+  while (at < end && (at > 0 || start === 0)) {
+    const close = full.indexOf('\n', at)
+    const stop = close < 0 ? full.length : close
+    if (full.slice(at, stop).trim()) countPoint(next, paragraphLook(looks, style, full, at))
+    if (close < 0) break
+    at = stop + 1
+  }
+  return next
+}
+
+// Stories that were just split: nothing is worked out again until one of their boxes, or a font,
+// changes.
+const settled = new WeakMap<FlowBox, { boxes: FlowBox[]; fonts: number }>()
+
+function isSettled(boxes: FlowBox[]): boolean {
+  const last = settled.get(boxes[0])
+  return !!last && last.fonts === fontsVersion() && last.boxes.length === boxes.length && last.boxes.every((b, i) => b === boxes[i])
+}
+
+// Splits each story over its boxes again, on every page. Returns the same design when nothing
+// changes.
 export function reflowText(doc: EditorDocument): EditorDocument {
-  if (!doc.layers.some(isFlowing)) return doc
-  const stories = new Map<string, (TextLayer & { flow: TextFlow })[]>()
-  for (const layer of doc.layers) if (isFlowing(layer)) stories.set(layer.flow.story, [...(stories.get(layer.flow.story) ?? []), layer])
   const replaced = new Map<string, TextLayer>()
-  for (const boxes of stories.values()) {
-    boxes.sort((a, b) => a.flow.index - b.flow.index)
+  for (const boxes of storiesIn(everyLayer(doc)).values()) {
+    if (isSettled(boxes)) continue
     // Every box has the whole story; the first one's copy is the one kept.
     const { full } = boxes[0].flow
-    const style = boxes[0].style
-    const looks = storySpans(boxes)
+    const { style } = boxes[0]
+    const looks = tidySpans(storySpans(boxes), style, full.length) ?? []
     const spansFor = (start: number, end: number, length: number) => tidySpans(spansIn(looks, start, end), style, length)
     if (boxes.length === 1) {
       // A box left on its own is ordinary text again.
@@ -67,44 +145,54 @@ export function reflowText(doc: EditorDocument): EditorDocument {
       replaced.set(boxes[0].id, fitText({ ...plain, name, text: full, ...(spans ? { spans } : {}) }))
       continue
     }
+    const before = boxes[0].flow.looks
+    const kept = before && JSON.stringify(before) === JSON.stringify(looks) ? before : looks
     let start = 0
-    boxes.forEach((layer, i) => {
+    const lists = !!style.list || looks.some((span) => span.style.list)
+    let count: ListCount = { points: [], ended: false }
+    const now = boxes.map((layer, i): FlowBox => {
       const last = i === boxes.length - 1
-      const rest = full.slice(start)
-      const shaped: TextLayer = { ...layer, style, wrap: true, text: rest, spans: spansFor(start, full.length, rest.length) }
-      const layout = textLayout(shaped)
-      // The first line that reaches past the box's height starts the next box. A box always holds
-      // at least one line, however low it is.
-      const over = layout.lines.findIndex((line, n) => n > 0 && line.top + line.height > layer.flow.height + 0.5)
-      const end = last || over < 0 ? full.length : start + layout.lines[over].start
+      // The first line that reaches past the box's height starts the next box.
+      const end = last ? full.length : fitInBox({ ...layer, style }, full, looks, start, layer.flow.height).end
       const text = shownPart(full, start, end)
-      const flow = { ...layer.flow, index: i, start, end }
+      const flow: TextFlow = { ...layer.flow, index: i, full, start, end }
+      if (kept.length) flow.looks = kept
+      else delete flow.looks
+      if (lists && start > 0) flow.count = count
+      else delete flow.count
+      if (lists) count = countOver(count, full, looks, style, start, end)
       // Names follow the words each box shows, unless a box was given a name of its own.
       const name = layer.name === textName(layer.text) ? textName(text) : layer.name
       const { spans: _, ...unstyled } = layer
       const spans = spansFor(start, end, text.length)
-      let next: TextLayer = { ...unstyled, name, style, wrap: true, text, flow, ...(spans ? { spans } : {}) }
-      const needed = fitText(next).box.height
-      next = withHeight(next, last ? Math.max(layer.flow.height, Math.abs(needed)) : layer.flow.height)
-      replaced.set(layer.id, next)
+      const shown: FlowBox = { ...unstyled, name, style, wrap: true, text, flow, ...(spans ? { spans } : {}) }
+      const next = withHeight(shown, last ? Math.max(flow.height, Math.abs(fitText(shown).box.height)) : flow.height) as FlowBox
       start = end
+      if (sameLayer(layer, next)) return layer
+      replaced.set(layer.id, next)
+      return next
     })
+    settled.set(now[0], { boxes: now, fonts: fontsVersion() })
   }
-  let changed = false
-  const layers = doc.layers.map((layer) => {
-    const next = replaced.get(layer.id)
-    if (!next || sameLayer(layer, next)) return layer
-    changed = true
-    return next
-  })
-  return changed ? { ...doc, layers } : doc
+  return replaced.size ? putBoxes(doc, replaced) : doc
+}
+
+// The design with these texts in the place of the ones with the same ids, on any page.
+function putBoxes(doc: EditorDocument, boxes: Map<string, Layer>): EditorDocument {
+  return mapPages(doc, (layers) => (layers.some((l) => boxes.has(l.id)) ? layers.map((l) => boxes.get(l.id) ?? l) : layers))
+}
+
+// Texts changed on whatever page they are.
+export function changeTexts(doc: EditorDocument, ids: string[], change: (layer: TextLayer) => TextLayer): EditorDocument {
+  const chosen = new Set(ids)
+  return putBoxes(doc, new Map(everyLayer(doc).flatMap((l) => (l.kind === 'text' && chosen.has(l.id) ? [[l.id, change(l)] as const] : []))))
 }
 
 function sameLayer(a: Layer, b: TextLayer): boolean {
   if (a.kind !== 'text') return false
   const fa = a.flow
   const fb = b.flow
-  const sameFlow = fa === fb || (!!fa && !!fb && fa.story === fb.story && fa.index === fb.index && fa.full === fb.full && fa.start === fb.start && fa.end === fb.end && fa.height === fb.height)
+  const sameFlow = fa === fb || (!!fa && !!fb && fa.story === fb.story && fa.index === fb.index && fa.full === fb.full && fa.start === fb.start && fa.end === fb.end && fa.height === fb.height && fa.looks === fb.looks && JSON.stringify(fa.count) === JSON.stringify(fb.count))
   return sameFlow && JSON.stringify(a.spans) === JSON.stringify(b.spans) && a.name === b.name && a.text === b.text && a.wrap === b.wrap && a.style === b.style && a.box.cx === b.box.cx && a.box.cy === b.box.cy && a.box.width === b.box.width && a.box.height === b.box.height
 }
 
@@ -113,7 +201,7 @@ export function editFlowPart(doc: EditorDocument, layerId: string, text: string,
   const layer = doc.layers.find((l) => l.id === layerId)
   if (!layer || !isFlowing(layer)) return doc
   const { full, start, end, story } = layer.flow
-  const boxes = doc.layers.filter((l): l is TextLayer & { flow: TextFlow } => isFlowing(l) && l.flow.story === story)
+  const boxes = storiesIn(everyLayer(doc)).get(story)!
   const ending = full.slice(start, end).endsWith('\n') && end < full.length ? '\n' : ''
   const next = full.slice(0, start) + text + ending + full.slice(end)
   const old = storySpans(boxes)
@@ -123,22 +211,25 @@ export function editFlowPart(doc: EditorDocument, layerId: string, text: string,
     ...(spans ?? []).map((span) => ({ ...span, start: span.start + start, end: span.end + start })),
     ...spansIn(old, end, full.length).map((span) => ({ ...span, start: span.start + after, end: span.end + after })),
   ]
-  // The first box holds the whole story for a moment; splitting it again shares it out.
-  const first = Math.min(...boxes.map((b) => b.flow.index))
-  const layers = doc.layers.map((l): Layer => {
-    if (!isFlowing(l) || l.flow.story !== story) return l
-    const { spans: _, ...rest } = l
-    if (l.flow.index !== first) return { ...rest, flow: { ...l.flow, full: next, start: next.length, end: next.length } }
-    return { ...rest, ...(looks.length ? { spans: looks } : {}), flow: { ...l.flow, full: next, start: 0, end: next.length } }
-  })
-  return reflowText({ ...doc, layers })
+  return reflowText(putBoxes(doc, new Map(retold(boxes, next, looks).map((b) => [b.id, b]))))
 }
 
-// Every box of the story a text belongs to, or just the text.
+// The boxes of a story with other words. The first box holds the whole story for a moment;
+// splitting it again shares it out.
+function retold(boxes: FlowBox[], full: string, looks: TextSpan[]): FlowBox[] {
+  return boxes.map((l, i): FlowBox => {
+    const { spans: _, ...rest } = l
+    const { looks: __, ...flow } = l.flow
+    if (i > 0) return { ...rest, flow: { ...flow, full, start: full.length, end: full.length } }
+    return { ...rest, ...(looks.length ? { spans: looks } : {}), flow: { ...flow, full, start: 0, end: full.length } }
+  })
+}
+
+// Every box of the story a text belongs to, on any page and in the order they're read, or just the
+// text.
 export function storyBoxes(doc: EditorDocument, layer: TextLayer): TextLayer[] {
   if (!layer.flow) return [layer]
-  const story = layer.flow.story
-  return doc.layers.filter((l): l is TextLayer => isFlowing(l) && l.flow.story === story)
+  return storiesIn(everyLayer(doc)).get(layer.flow.story) ?? [layer]
 }
 
 // Adds an empty box after a text, for the text to continue in: beside it if there's room on the
@@ -172,46 +263,52 @@ export function continueText(doc: EditorDocument, layerId: string, gap: number):
   const id = createId('layer')
   const after = flow.index
   // Boxes after this one move one place on, making room for the new box right after it.
-  const layers = doc.layers.flatMap((l): Layer[] => {
-    if (isFlowing(l) && l.flow.story === flow.story && l.flow.index > after) return [{ ...l, flow: { ...l.flow, index: l.flow.index + 1 } }]
+  const moved = moveBoxesOn(doc, flow.story, after, 1)
+  const layers = moved.layers.flatMap((l): Layer[] => {
     if (l.id !== layer.id) return [l]
     const first: TextLayer = { ...layer, wrap: true, flow: { ...flow, height } }
     const added: TextLayer = { ...layer, id, name: textName(''), text: '', locked: false, box: nextBox, flow: { ...flow, index: after + 1, height } }
     return [first, added]
   })
-  return { doc: reflowText({ ...doc, layers, activeLayerId: id }), id }
+  return { doc: reflowText({ ...moved, layers, activeLayerId: id }), id }
 }
 
-// Turns a box's flow into a new story, for copies (a copied page keeps its boxes running on).
+// The boxes of a story after place `after` moved on by `by` places.
+function moveBoxesOn(doc: EditorDocument, story: string, after: number, by: number): EditorDocument {
+  return mapPages(doc, (layers) => {
+    const later = (l: Layer) => isFlowing(l) && l.flow.story === story && l.flow.index > after
+    return layers.some(later) ? layers.map((l) => (later(l) ? ({ ...l, flow: { ...(l as FlowBox).flow, index: (l as FlowBox).flow.index + by } } as Layer) : l)) : layers
+  })
+}
+
+// Turns the stories of a page into new ones, for copies (a copied page keeps its boxes running on).
+// A story that also runs through other pages is copied from the first of these boxes to the last.
 export function renameStories(layers: Layer[]): Layer[] {
-  const names = new Map<string, string>()
-  return layers.map((l) => {
-    if (!isFlowing(l)) return l
-    if (!names.has(l.flow.story)) names.set(l.flow.story, createId('story'))
-    return { ...l, flow: { ...l.flow, story: names.get(l.flow.story)! } }
-  })
+  const renamed = new Map<string, FlowBox>()
+  for (const boxes of storiesIn(layers).values()) {
+    const story = createId('story')
+    const from = Math.min(...boxes.map((b) => b.flow.start))
+    const to = Math.max(...boxes.map((b) => b.flow.end))
+    const { full: whole } = boxes[0].flow
+    const full = to < whole.length ? shownPart(whole, from, to) : whole.slice(from, to)
+    for (const b of boxes) {
+      const { looks: _, ...flow } = b.flow
+      const start = Math.min(full.length, flow.start - from)
+      renamed.set(b.id, { ...b, flow: { ...flow, story, full, start, end: Math.max(start, Math.min(full.length, flow.end - from)) } })
+    }
+  }
+  return renamed.size ? layers.map((l) => renamed.get(l.id) ?? l) : layers
 }
 
-// Changes the words of every story running through these boxes, once per story (Find and change).
-// `change` gets the whole story and its looks, and gives back the new words and looks, or null to
-// leave the story as it is. The boxes then share the story out again (call reflowText).
-export function changeStories(layers: Layer[], change: (text: string, spans: TextSpan[] | undefined, style: TextLayer['style']) => { text: string; spans?: TextSpan[] } | null): Layer[] {
-  const stories = new Map<string, (TextLayer & { flow: TextFlow })[]>()
-  for (const layer of layers) if (isFlowing(layer)) stories.set(layer.flow.story, [...(stories.get(layer.flow.story) ?? []), layer])
-  const changed = new Map<string, { text: string; spans?: TextSpan[]; first: number }>()
-  for (const [story, boxes] of stories) {
-    boxes.sort((a, b) => a.flow.index - b.flow.index)
+// Changes the words of every story in a design, once per story (Find and change). `change` gets the
+// story's boxes, all of its words and their looks, and gives back the new words and looks, or null
+// to leave the story as it is. The boxes then share the story out again.
+export function changeStories(doc: EditorDocument, change: (text: string, spans: TextSpan[] | undefined, boxes: TextLayer[]) => { text: string; spans?: TextSpan[] } | null): EditorDocument {
+  const changed = new Map<string, Layer>()
+  for (const boxes of storiesIn(everyLayer(doc)).values()) {
     const looks = storySpans(boxes)
-    const result = change(boxes[0].flow.full, looks.length ? looks : undefined, boxes[0].style)
-    if (result) changed.set(story, { ...result, first: boxes[0].flow.index })
+    const result = change(boxes[0].flow.full, looks.length ? looks : undefined, boxes)
+    if (result) for (const box of retold(boxes, result.text, result.spans ?? [])) changed.set(box.id, box)
   }
-  if (changed.size === 0) return layers
-  return layers.map((l): Layer => {
-    if (!isFlowing(l) || !changed.has(l.flow.story)) return l
-    const { text, spans, first } = changed.get(l.flow.story)!
-    const { spans: _, ...rest } = l
-    // The first box holds the whole story for a moment; splitting it again shares it out.
-    if (l.flow.index !== first) return { ...rest, flow: { ...l.flow, full: text, start: text.length, end: text.length } }
-    return { ...rest, ...(spans?.length ? { spans } : {}), flow: { ...l.flow, full: text, start: 0, end: text.length } }
-  })
+  return changed.size ? reflowText(putBoxes(doc, changed)) : doc
 }

@@ -72,6 +72,7 @@ test('a design downloads as SVG with sharp shapes, gradients and Hebrew text tha
   const textPanel = page.getByRole('region', { name: 'Text' })
   await textPanel.getByLabel('Text size in pixels').fill('40')
   await textPanel.getByLabel('Text size in pixels').press('Enter')
+  await textPanel.getByRole('button', { name: 'Color behind words' }).click()
 
   await page.getByRole('button', { name: /What do you want to do/ }).click()
   await page.getByRole('combobox', { name: 'What do you want to do?' }).fill('svg')
@@ -92,6 +93,9 @@ test('a design downloads as SVG with sharp shapes, gradients and Hebrew text tha
   expect(svg).toContain('שלום')
   expect(svg).toContain('@font-face')
   expect(svg).not.toContain('<image')
+  // The color behind the words comes before them.
+  expect(svg.indexOf('fill="#fff176"')).toBeGreaterThan(0)
+  expect(svg.indexOf('fill="#fff176"')).toBeLessThan(svg.indexOf('<text'))
 
   // Shown by the browser as a picture, it looks like the design.
   const points: [number, number][] = [
@@ -126,6 +130,35 @@ test('a design downloads as SVG with sharp shapes, gradients and Hebrew text tha
   const near = (ink: boolean[], x: number) => ink.slice(Math.max(0, x - 1), x + 2).some(Boolean)
   const misses = xs.filter((x) => designInk[x] !== svgInk[x] && !(designInk[x] ? near(svgInk, x) : near(designInk, x)))
   expect(misses.length, `columns that differ: ${misses.join(', ')}`).toBeLessThan(6)
+})
+
+test('a photo with round corners keeps them in the SVG', async ({ page }) => {
+  const size = await newDesign(page)
+  const data = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 200, height: 100 })
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#ff0000'
+    ctx.fillRect(0, 0, 200, 100)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  const chooser = page.waitForEvent('filechooser')
+  await page.keyboard.press('Control+Shift+o')
+  await (await chooser).setFiles({ name: 'red.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') })
+  await page.getByRole('toolbar').getByRole('button', { name: 'Round corners' }).click()
+  await page.getByRole('menu', { name: 'Round corners' }).getByRole('slider', { name: 'How round' }).press('End')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('svg')
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Download your design' })
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()])
+  const svg = readFileSync((await download.path())!, 'utf8')
+  // The photo itself is whole, only cut round.
+  expect(svg).toContain('<clipPath')
+  const [corner, middle, far] = await svgPixels(page, svg, size, [[104, 104], [102, 150], [297, 197]])
+  expect(corner.slice(0, 3)).toEqual([255, 255, 255])
+  expect(middle.slice(0, 3)).toEqual([255, 0, 0])
+  expect(far.slice(0, 3)).toEqual([255, 255, 255])
 })
 
 async function downloadSvg(page: Page): Promise<string> {

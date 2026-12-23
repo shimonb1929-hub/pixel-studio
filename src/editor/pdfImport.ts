@@ -24,6 +24,17 @@ async function loadPdfJs() {
   return library
 }
 
+// A design with a page for every picture.
+export function pagesFromPictures(name: string, pictures: HTMLCanvasElement[]): EditorDocument {
+  const docs = pictures.map((canvas) => {
+    const doc = createDocumentFromImage(name, canvas, canvas.width, canvas.height)
+    return { ...doc, background: '#ffffff', layers: doc.layers.map((l) => ({ ...l, name: t('Page picture') })) }
+  })
+  if (docs.length === 1) return docs[0]
+  const pages: DesignPage[] = docs.map((d) => ({ id: createId('page'), width: d.width, height: d.height, background: d.background, layers: d.layers, activeLayerId: d.activeLayerId }))
+  return { ...docs[0], pages, pageIndex: 0 }
+}
+
 export async function pdfToDocument(file: File): Promise<{ doc: EditorDocument; skipped: number }> {
   const pdfjs = await loadPdfJs()
   const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), useSystemFonts: true, enableXfa: false })
@@ -45,14 +56,7 @@ export async function pdfToDocument(file: File): Promise<{ doc: EditorDocument; 
       page.cleanup()
       canvases.push(canvas)
     }
-    const docs = canvases.map((canvas) => {
-      const doc = createDocumentFromImage(file.name, canvas, canvas.width, canvas.height)
-      return { ...doc, background: '#ffffff', layers: doc.layers.map((l) => ({ ...l, name: t('Page picture') })) }
-    })
-    const first = docs[0]
-    if (docs.length === 1) return { doc: first, skipped: 0 }
-    const pages: DesignPage[] = docs.map((d) => ({ id: createId('page'), width: d.width, height: d.height, background: d.background, layers: d.layers, activeLayerId: d.activeLayerId }))
-    return { doc: { ...first, pages, pageIndex: 0 }, skipped: pdf.numPages - count }
+    return { doc: pagesFromPictures(file.name, canvases), skipped: pdf.numPages - count }
   } finally {
     void task.destroy()
   }

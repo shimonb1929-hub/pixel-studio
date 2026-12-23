@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleHelp, Columns3, Combine, Split, Grid3x3, Minus, Plus, Rows3, SquareSlash, type LucideIcon } from 'lucide-react'
-import { cellSpan } from '../editor/table.ts'
+import { AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleHelp, Columns3, Combine, Split, Grid3x3, Minus, Plus, Rows3, SquareSlash, type LucideIcon } from 'lucide-react'
+import { cellSpan, lowestRow } from '../editor/table.ts'
 import type { TableLines, TableLayer } from '../editor/types.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Slider } from './ui.tsx'
@@ -32,6 +32,9 @@ interface TablePanelProps {
   onLines: (kind: TableLines['kind']) => void
   onLineWidth: (width: number) => void
   onPadding: (padding: number) => void
+  // How tall rows are at least (0: as tall as their words), and where words sit in taller cells.
+  onRowHeight: (height: number) => void
+  onPlace: (place: 'top' | 'bottom' | undefined) => void
   onRtl: (rtl: boolean) => void
   // Takes the background color away, so the page shows through.
   onNoBackground: () => void
@@ -131,12 +134,22 @@ const LINES: { value: TableLines['kind']; label: () => string; description: () =
   { value: 'none', label: () => t('No lines'), description: () => t('No lines at all; the words line up in clean columns.') },
 ]
 
+const PLACES: { value: 'top' | 'bottom' | undefined; label: () => string; icon: LucideIcon }[] = [
+  { value: 'top', label: () => t('Words at the top'), icon: AlignVerticalJustifyStart },
+  { value: undefined, label: () => t('Words in the middle'), icon: AlignVerticalJustifyCenter },
+  { value: 'bottom', label: () => t('Words at the bottom'), icon: AlignVerticalJustifyEnd },
+]
+
 const MAX_LINE = 12
+// The tallest row the slider makes, in lines of words.
+const MAX_ROW = 12
 
 // How a table looks and how many rows and columns it has. The Text panel sets how its words look.
 export function TablePanel(props: TablePanelProps) {
   const { table } = props
   const rows = table.cells.length
+  const lowest = lowestRow(table)
+  const taller = Math.max(0, (table.rowHeight ?? 0) - lowest)
   const columns = table.columnWidths.length
   const lines = table.lines
   const span = props.cell && cellSpan(table, props.cell.row, props.cell.column)
@@ -253,6 +266,32 @@ export function TablePanel(props: TablePanelProps) {
           display={`${Math.round(table.padding)} px`}
           onChange={(position) => props.onPadding(Math.round(position * table.style.size * 2))}
         />
+        <Slider
+          label={t('Row height')}
+          help={t('Makes the rows taller than their words, like the boxes of a calendar or a form to fill in. All the way down, they are as tall as their words.')}
+          value={Math.min(1, taller / (lowest * (MAX_ROW - 1)))}
+          display={taller > 0 ? `${Math.round(table.rowHeight!)} px` : t('Words')}
+          onChange={(position) => props.onRowHeight(position < 0.005 ? 0 : Math.round(lowest * (1 + position * (MAX_ROW - 1))))}
+        />
+        {taller > 0 && (
+          <div role="radiogroup" aria-label={t('Where the words sit')} className="flex gap-0.5 self-start rounded-[10px] border border-line bg-subtle p-0.5">
+            {PLACES.map(({ value, label, icon: Icon }) => (
+              <Tooltip key={value ?? 'middle'} title={label()} description={t('Where the words sit in cells that are taller than they are.')} className="flex">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={table.place === value}
+                  aria-label={label()}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => props.onPlace(value)}
+                  className={`flex h-8 w-10 items-center justify-center rounded-lg transition-colors ${table.place === value ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'}`}
+                >
+                  <Icon size={15} />
+                </button>
+              </Tooltip>
+            ))}
+          </div>
+        )}
 
         <div>
           <p className="mb-1.5 text-[11px] font-medium text-ink-2">{t('Colors: pick a part, then a color below')}</p>

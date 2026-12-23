@@ -107,6 +107,23 @@ test('a print-shop PDF draws shapes and letters as real lines in print inks, and
   expect(result.mismatch).toBeLessThan(0.06)
 })
 
+test('a color behind words is under the letters in a print-shop PDF', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 40, 120)
+  await page.keyboard.type('Bring bread שלום 12')
+  await page.keyboard.press('Escape')
+  const panel = page.getByRole('region', { name: 'Text' })
+  await panel.getByRole('button', { name: 'Color behind words' }).click()
+  await panel.getByRole('radio', { name: 'Green' }).click()
+  const png = await download(page, 'PNG')
+  const pdf = await download(page, 'PDF')
+  expect(pdf.toString('latin1')).not.toContain('/Subtype /Image')
+  const result = await compare(page, png, pdf, { x: 0, y: 0, width: 400, height: 300 })
+  expect(result.inArea).toBeGreaterThan(300)
+  expect(result.mismatch).toBeLessThan(0.06)
+})
+
 test('a print-shop PDF of plain shapes and lines has no pictures in it at all', async ({ page }) => {
   const size = await newDesign(page, 400, 300)
   await rectangle(page, size, [40, 40], [160, 160])

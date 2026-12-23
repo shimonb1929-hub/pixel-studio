@@ -1,6 +1,6 @@
 import type { Made } from './made.ts'
 import type { Warp } from './warp.ts'
-import type { ListKind, TextAlign, TextDirection } from '../text/layout.ts'
+import type { ListCount, ListKind, TextAlign, TextDirection } from '../text/layout.ts'
 import type { Adjustments } from './adjust.ts'
 import type { BlendMode, LayerEffects } from './effects.ts'
 import type { Gradient } from './gradient.ts'
@@ -108,6 +108,9 @@ export interface PixelLayer extends LayerBase {
   // A talking character: the pixels show him resting, and in the video he is drawn again for each
   // moment, his mouth following his voice.
   character?: CharacterSettings
+  // How round its corners are, from just over 0 to 1 (as round as they can be: a circle when it's
+  // square), like a rectangle's. Only with a box. Missing means square corners.
+  round?: number
   // Set on a photo that was cropped: the whole picture, so it can be cropped again another way.
   whole?: WholePhoto
 }
@@ -210,6 +213,8 @@ export interface ShapeLayer extends LayerBase {
   geometry: ShapeGeometry
   fill: ShapeFill
   outline: ShapeOutline | null
+  // The thin line above the notes at the bottom of a page. It is put in place with them.
+  noteLine?: boolean
 }
 
 export interface TextStyle {
@@ -230,6 +235,12 @@ export interface TextStyle {
   lineHeight: number
   // Extra room after each paragraph, as a multiple of the size. Missing or 0 means none.
   paragraphSpace?: number
+  // For text wrapped in a box, both as multiples of the size. How far the first line of each
+  // paragraph starts further in (pro: First Line Indent); below 0 it sticks out and the other lines
+  // start further in instead (pro: Hanging Indent). Missing: none.
+  firstLine?: number
+  // How far whole paragraphs are moved in from the side they start from (pro: Indent). Missing: none.
+  stepIn?: number
   // A big first letter as tall as this many lines (pro: Drop Cap), for text in a box. Missing or 0
   // means none.
   dropCap?: number
@@ -238,12 +249,18 @@ export interface TextStyle {
   gradient?: Gradient | null
   // Each paragraph is a point of a list, with a dot, number or letter before it. Missing: no list.
   list?: ListKind | null
+  // For points of a list: how deep under other points (0 to 5, missing: 0), and whether the list goes
+  // on counting from the list before it, after plain words in between. Missing: it starts from 1.
+  level?: number
+  countOn?: boolean
   // Bends the text into an arc: up like a rainbow when above 0, down like a smile below 0, and a
   // full circle at 1 or -1. Missing or 0 means straight.
   bend?: number
   // A line under the letters, or through them. Missing means none.
   underline?: boolean
   strike?: boolean
+  // A color behind the words, like a highlighter pen (pro: Highlight). Missing means none.
+  highlight?: string | null
   // Small letters raised above the line (m², 1st) or lowered below it (H₂O). Only words picked
   // inside a text get it. Missing means on the line.
   raise?: TextRaise | null
@@ -262,11 +279,19 @@ export type TabLeader = 'dots' | 'line'
 export type TextRaise = 'up' | 'down'
 
 // How some letters look different from the rest of their text: only what differs is kept.
-export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | 'color' | 'underline' | 'strike' | 'raise' | 'letterSpacing' | 'smallCaps'>> & {
+export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | 'color' | 'underline' | 'strike' | 'highlight' | 'raise' | 'letterSpacing' | 'smallCaps'>> & {
   // Bigger or smaller than the rest of the text: 2 is twice its size.
   scale?: number
   // How the paragraph these letters are in lines up. Its first letter decides.
   align?: TextAlign
+  // How that paragraph's lines are moved in, and whether it's a point of a list, decided the same way.
+  firstLine?: number
+  stepIn?: number
+  list?: ListKind | null
+  level?: number
+  countOn?: boolean
+  // These letters are the number of a note at the bottom of the page (the note with this id).
+  note?: string
 }
 
 // Letters from `start` up to `end` that look different. Spans never overlap and are in order.
@@ -285,10 +310,16 @@ export interface TextLayer extends LayerBase {
   style: TextStyle
   // Words that have their own font, boldness, slant or color (a bold word, a red name).
   spans?: TextSpan[]
+  // Only while typing: the look of an empty last paragraph, which has no letters yet to keep it on.
+  emptyEnd?: SpanStyle
   // A paragraph box wraps its lines to its width; otherwise lines only break where Enter was pressed.
   wrap: boolean
   // Set when the text runs on from box to box: what doesn't fit in one box continues in the next.
   flow?: TextFlow
+  // Set on a note at the bottom of the page, which belongs to a small number in a text.
+  noteOf?: NoteOf
+  // Words that keep their middle in place as they get longer or shorter, like the words inside a shape.
+  middle?: boolean
   // A page number: its text is always the number of the page it's on.
   pageNumber?: boolean
   // How a page number counts. Missing: 1 on the first page, 2 on the next.
@@ -305,6 +336,16 @@ export interface TextLayer extends LayerBase {
   along?: TextPath
 }
 
+// The same for every note of a design, apart from the id.
+export interface NoteOf {
+  // The same as the `note` of its number.
+  id: string
+  // Counts with letters (א ב ג) instead of 1 2 3.
+  letters?: boolean
+  // No thin line above the first note of a page.
+  noLine?: boolean
+}
+
 export interface PageNumbering {
   // Letters (א ב ג) or small Roman numbers (i ii iii) instead of 1 2 3.
   count?: 'letters' | 'roman'
@@ -319,6 +360,8 @@ export interface PageNumbering {
 }
 
 export interface TextFlow {
+  // How the lists before this box counted, worked out when the story is shared out. Missing: none.
+  count?: ListCount
   // Boxes with the same story share one text, shown in order of `index`.
   story: string
   index: number
@@ -328,6 +371,9 @@ export interface TextFlow {
   end: number
   // The box's own height; the last box grows to show everything that's left.
   height: number
+  // The looks of single words in the whole story, so words of a box that is taken away keep theirs.
+  // Worked out again after every change; never saved.
+  looks?: TextSpan[]
 }
 
 export interface TableLines {
@@ -371,6 +417,10 @@ export interface TableLayer extends LayerBase {
   cellColors?: (string | null)[][]
   // Cells joined into one bigger cell, by the first of them. The others have no words.
   joined?: TableJoin[]
+  // Rows under the heading row are at least this tall, in design pixels. Missing: as tall as their words.
+  rowHeight?: number
+  // Where words sit in a cell taller than they are. Missing: in the middle.
+  place?: 'top' | 'bottom'
   // The first column is on the right, the way Hebrew and Yiddish tables read.
   rtl: boolean
   // While a cell is being typed in, its words are shown in the typing box, not on the table.

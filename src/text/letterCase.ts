@@ -1,4 +1,4 @@
-import { changeStories, reflowText } from './textFlow.ts'
+import { changeStories } from './textFlow.ts'
 import { changeText, textName } from './textLayer.ts'
 import type { EditorDocument, Layer } from '../editor/types.ts'
 
@@ -60,17 +60,8 @@ export function changeCaseOf(doc: EditorDocument, ids: string[], kind: LetterCas
     // A text named after its words keeps being named after them.
     return layer.name === textName(layer.text) ? { ...next, name: textName(text) } : next
   })
-  // Only the boxes of the picked stories go through, then take their places again.
-  const boxes = layers.filter((l) => l.kind === 'text' && l.flow && stories.has(l.flow.story))
-  const redone = new Map(
-    changeStories(boxes, (full, spans) => {
-      const text = changeCase(full, kind)
-      if (text === full) return null
-      changed = true
-      return { text, ...(spans ? { spans } : {}) }
-    }).map((l) => [l.id, l]),
-  )
-  const kept = redone.size ? layers.map((l) => redone.get(l.id) ?? l) : layers
-  if (!changed) return doc
-  return reflowText({ ...doc, layers: kept })
+  return changeStories(changed ? { ...doc, layers } : doc, (full, spans, [box]) => {
+    const text = stories.has(box.flow!.story) ? changeCase(full, kind) : full
+    return text === full ? null : { text, ...(spans ? { spans } : {}) }
+  })
 }

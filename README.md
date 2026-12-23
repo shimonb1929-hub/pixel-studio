@@ -87,10 +87,27 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
 - **Earlier versions.** Menu › Earlier versions… shows how the design looked along the way (the
   last of every ten minutes of work, up to twenty), and goes back to any of them. How it is now
   is kept first, so going back can be taken back too.
+- **Scans open.** TIFF pictures from scanners, fax programs, print shops and Photoshop open in every
+  browser, the right way up, and a scan with several pages opens with all of its pages.
 - **Logos and PDFs open.** An SVG logo opens as real shapes, kept together, that stay sharp and
   can be recolored and reshaped (the picture it makes is kept, hidden, below them). Each page of a
   PDF becomes a page of the design, drawn at print detail; pdf.js reads it, again loaded only when
   needed.
+  Added to a design or pasted as code, an SVG comes in as shapes too.
+- **Word documents open.** A .docx file (also what Google Docs downloads) opens on pages of its own
+  size with its margins and columns: headings, bold and colored words, lists, notes and page numbers,
+  tables as real tables and pictures as pictures, in the order they're read. The words run from page
+  to page and can be changed anywhere. Hebrew and Yiddish documents keep their right-to-left
+  paragraphs, fonts and sizes. It is read here in the browser, by `src/editor/docx.ts`.
+- **Files joined together.** Pages › Add pages from a file puts the pages of other designs, PDFs, Word
+  documents and photos after the open page, several files at once. Pages of the same shape come in at
+  this design's size; the rest keep their own.
+- **Pasted words keep their looks.** Words copied in Word, Google Docs, an email or a web page keep
+  their bold and colored words, headings and lists, in the design's own font and size; Ctrl+Shift+V
+  pastes just the words. Words copied here keep their looks too, in another text or another program.
+- **Long text fills pages by itself.** When a text runs off its page, "Go on over new pages" ends it
+  at the margin and adds as many pages as the rest needs. A story runs through boxes on any pages:
+  typing on page 2 moves the words on page 9, and deleting a page gives its words to the others.
 - **Several things at once, without folders.** Drag a box around things (or Shift+click them) to
   pick several; they move, resize, turn, recolor and delete together. "Keep together" makes them
   one thing: a click on any part picks it all, a double-click picks just that part, and the Layers
@@ -140,6 +157,12 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   whole text or on picked words; Raise and Lower (pro: Superscript, Subscript) make picked letters
   small and lift them above the line or drop them below it, for m², 1st or H₂O. They look the same
   while typing, on the design, and in downloads.
+- **Lines moved in.** Under More, First line starts every paragraph's first line further in, like a
+  book, or lets it stick out (pro: First Line Indent, Hanging Indent); Move in brings whole paragraphs
+  in (pro: Indent). Both work from the side each paragraph starts from, so Hebrew moves in from the
+  right, and picked paragraphs can have their own.
+- **Color behind words.** Like a highlighter pen (pro: Highlight): pick words and choose a pen color,
+  or any color. Highlighted words in Word documents keep their color.
 - **Copy the look.** Copy the look (Ctrl+Alt+C) remembers how the picked thing looks: its colors,
   outline, shadow and other effects, how solid it is and how it mixes; a photo's adjustments too.
   Paste the look (Ctrl+Alt+V) gives it to the picked things, which keep their place, size, words
@@ -147,7 +170,9 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
 - **Lists.** The Text panel's List row puts dots, numbers or letters before each paragraph: א ב ג
   on the right for Hebrew and Yiddish, a b c on the left for English. They count by themselves, an
   empty line gets none, wrapped lines stay lined up beside them, and text that runs on into another
-  box keeps counting.
+  box keeps counting. One text can hold a title, points and plain words together: pick lines to make
+  only them points. Tab puts a point under the one before, Shift+Tab brings it out, and Keep counting
+  goes on from the number before after a line of plain words.
 - **Try first, then decide.** Cropping and adjusting colors show the result live. Nothing changes
   until you press Apply (or Enter); Esc puts it back. While adjusting, press and hold on the design
   to compare with how it was. Arranging shows the exact size and angle while you drag, and Undo
@@ -177,6 +202,22 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   words in English, Hebrew or Yiddish are found and put where they were, about the same size and
   color, kept together above the photo. The word reader comes from Pixel Studio's own site (never
   another one, so it works behind filters like NetFree), the first time it is used.
+- **Calendars.** Text, then Calendar: one month, a page for each month, or a year on one page, by the
+  everyday or the Hebrew months, with both dates, and yomim tovim, fasts and Rosh Chodesh if you like.
+  It's made of a heading and a table, so a double-click on a day writes in it.
+- **Words inside a shape.** Double-click a shape and type: the words sit in its middle, wrapped to fit
+  and in a color that reads well on it, and move with the shape. A second double-click goes on with them.
+- **Notes at the bottom.** Click in a text and pick Add a note: a small number goes after the word, and
+  the note goes to the bottom of that page. The numbers count again by themselves when words, pages or
+  notes move, and can be Hebrew letters.
+- **Red eyes.** Fix spots has a Red eyes choice: click on an eye that came out red from the flash and it
+  turns dark again, with its little glint kept.
+- **Round corners on photos.** A photo's corners can be rounded a little or a lot, or the photo cut to a
+  circle around its main thing. It stays the whole photo underneath.
+- **Photo collage.** Pick several photos and press Photo collage: rows, columns, all the same size, or
+  one big photo with the others beside or under it, shown on the page with any space between. Every
+  photo is cropped around its main thing and keeps its whole picture, so it can be moved, cropped
+  another way or swapped afterwards.
 - **Match another photo.** In Adjust, "Match another photo" shows the other photos on the design
   (photos inside shapes too) as small tiles; pick one and the picked photo takes on its light and
   colors (pro: Match Color), so photos side by side belong together. It only sets the red, green
@@ -200,7 +241,9 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
 - These four are plain code on the user's own pixels: nothing is downloaded and they work offline.
 - **Mistakes are safe.** Painting never goes onto the page, a shape, text or a locked photo: it
   goes on a drawing above, so the eraser only rubs out your drawing. An opened photo starts
-  locked. Undo goes back up to 100 steps, and a stroke that made a new drawing is one step.
+  locked. Undo goes back up to 100 steps, and a stroke that made a new drawing is one step. While
+  typing, Undo takes back the last words, look, list or move of the text, one at a time, and Redo
+  brings them back; the finished text is one step.
 - **Nothing is ever lost.** Every design is kept in the browser as you work, with all its layers,
   and "Saved" at the top says so. Closing the design, the tab or the whole browser is always
   safe: it waits under "Your designs" on the start screen. Download it as a Project to keep a
@@ -385,6 +428,8 @@ downloads them again and rebuilds the font list from `scripts/fonts/list.json`;
 is good for is chosen by hand in `src/text/fontPurposes.ts`.
 
 PDFs are read with pdf.js (Apache License 2.0), also a separate file loaded only when needed.
+
+TIFF pictures are read with UTIF (MIT License), a separate file loaded only when one is opened.
 
 Phone photos (HEIC) are read with libheif through libheif-js (GNU LGPL 3.0). It is a separate
 file of the built site, loaded only when a HEIC photo is opened, so it can be swapped for any other

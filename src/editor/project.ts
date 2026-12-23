@@ -13,7 +13,7 @@ import { wholePhoto } from './wholePhoto.ts'
 import { MAX_EDGE_CHANGE, type Selection, type SelectionOp } from './selection.ts'
 import type { TransformBox } from './transform.ts'
 import type { CharacterSettings } from '../video/lips.ts'
-import type { ListKind, TextAlign, TextDirection } from '../text/layout.ts'
+import { MAX_LEVEL, type ListKind, type TextAlign, type TextDirection } from '../text/layout.ts'
 import { loadDesignFonts } from '../text/textLayer.ts'
 import { addFontsFromDesign, FONT_FORMATS, MAX_FONT_BYTES, OWN_FONT_ID, ownFontData, type FontFormat, type OwnFont } from '../text/ownFonts.ts'
 import { tidySpans } from '../text/spans.ts'
@@ -22,7 +22,7 @@ import { tidyGroups } from './layers.ts'
 import { allPages, pageIndex } from './pages.ts'
 import { hasLayout } from './pageLayout.ts'
 import { hasGuides, MAX_GUIDES } from './guides.ts'
-import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, PageNumbering, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableJoin, TableLayer, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
+import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, PageNumbering, LayerGroup, NoteOf, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableJoin, TableLayer, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
 import type { Gradient, GradientStop } from './gradient.ts'
 import { PATTERN_KINDS, type Pattern, type PatternKind } from './pattern.ts'
 import { paintPage } from './gradient.ts'
@@ -61,16 +61,18 @@ import { MAX_DESIGN_COLORS, MAX_TEXT_STYLES } from './designStyles.ts'
 // photo's own pixels, and arrow heads at the start of a line, in other looks and sizes (arrowStart,
 // arrowLook, arrowSize), and page numbers that count in other ways (numbering).
 // Version 24 added charts, QR codes and barcodes that can be changed again (a group's made).
-// Version 25 added table cells with their own color and joined cells. Older files still open.
+// Version 25 added table cells with their own color and joined cells.
+// Version 26 added stories that run on over several pages; only a story's first box holds all of
+// its words. Older files still open.
 
-export const PROJECT_VERSION = 25
+export const PROJECT_VERSION = 26
 
 const MAGIC = 'PXSTUDIO'
 const HEADER_BYTES = MAGIC.length + 4
 // Only made-up files go past these. They are far more than anyone makes by hand: a page for every
 // name on a long list, or copies of copies, must always open again.
 const MAX_LAYERS = 100_000
-const MAX_PAGES = 10_000
+export const MAX_PAGES = 10_000
 const MAX_DESCRIPTION_BYTES = 64 * 1024 * 1024
 // All layers together. Far beyond what a browser tab could hold anyway.
 const MAX_TOTAL_PIXELS = 1_000_000_000
@@ -117,6 +119,8 @@ export interface ProjectPixelLayer extends ProjectLayerBase {
   // The length of this layer's PNG, which comes right after the previous picture's.
   bytes: number
   character?: CharacterSettings
+  // How round its corners are. Older versions leave them square.
+  round?: number
   // The whole picture a cropped photo was cut from: its picture comes right after the photo's own.
   whole?: { x: number; y: number; width: number; height: number; bytes: number }
 }
@@ -134,6 +138,7 @@ export interface ProjectShapeLayer extends ProjectLayerBase {
   geometry: ShapeGeometry
   fill: ProjectFill
   outline: ShapeOutline | null
+  noteLine?: boolean
 }
 
 export interface ProjectTextLayer extends ProjectLayerBase {
@@ -147,6 +152,8 @@ export interface ProjectTextLayer extends ProjectLayerBase {
   pageNumber?: boolean
   numbering?: PageNumbering
   contents?: boolean
+  noteOf?: NoteOf
+  middle?: boolean
   photo?: ProjectPhoto
   styleId?: string
   along?: TextPath
@@ -167,6 +174,8 @@ export interface ProjectTableLayer extends ProjectLayerBase {
   rtl: boolean
   cellColors?: (string | null)[][]
   joined?: TableJoin[]
+  rowHeight?: number
+  place?: 'top' | 'bottom'
 }
 
 export type ProjectLayer = ProjectPixelLayer | ProjectShapeLayer | ProjectTextLayer | ProjectTableLayer
@@ -597,16 +606,20 @@ function readFlow(value: unknown): TextFlow {
   return { story: flow.story as string, index: flow.index as number, full, start: flow.start as number, end: flow.end as number, height: flow.height as number }
 }
 
+const isLevel = (value: unknown): value is number => Number.isInteger(value) && isBetween(value, 0, MAX_LEVEL)
+
 function readTextStyle(value: unknown): TextStyle {
   if (!isRecord(value)) damaged()
-  const { font, size, weight, italic, color, align, direction, letterSpacing, lineHeight, paragraphSpace, dropCap, gradient, list, bend, underline, strike, smallCaps, tabLeader, hyphenate } = value
+  const { font, size, weight, italic, color, align, direction, letterSpacing, lineHeight, paragraphSpace, firstLine, stepIn, dropCap, gradient, list, level, countOn, bend, underline, strike, highlight, smallCaps, tabLeader, hyphenate } = value
   if (typeof font !== 'string' || font.length === 0 || font.length > 100) damaged()
   if (!isBetween(size, 0.1, 100000) || !isBetween(weight, 1, 1000) || typeof italic !== 'boolean') damaged()
   if (!TEXT_ALIGNS.includes(align as TextAlign) || !TEXT_DIRECTIONS.includes(direction as TextDirection)) damaged()
   if (!isBetween(letterSpacing, -1, 5) || !isBetween(lineHeight, 0.3, 10)) damaged()
   if (list !== undefined && list !== null && !LIST_KINDS.includes(list as ListKind)) damaged()
+  if ((level !== undefined && !isLevel(level)) || (countOn !== undefined && typeof countOn !== 'boolean')) damaged()
   if (bend !== undefined && !isBetween(bend, -1, 1)) damaged()
   if (paragraphSpace !== undefined && !isBetween(paragraphSpace, 0, 10)) damaged()
+  if ((firstLine !== undefined && !isBetween(firstLine, -20, 20)) || (stepIn !== undefined && !isBetween(stepIn, 0, 50))) damaged()
   if (dropCap !== undefined && !isBetween(dropCap, 0, 10)) damaged()
   if ((underline !== undefined && typeof underline !== 'boolean') || (strike !== undefined && typeof strike !== 'boolean')) damaged()
   if ((smallCaps !== undefined && typeof smallCaps !== 'boolean') || (hyphenate !== undefined && typeof hyphenate !== 'boolean')) damaged()
@@ -622,12 +635,17 @@ function readTextStyle(value: unknown): TextStyle {
     letterSpacing,
     lineHeight,
     ...(paragraphSpace ? { paragraphSpace: paragraphSpace as number } : {}),
+    ...(firstLine ? { firstLine: firstLine as number } : {}),
+    ...(stepIn ? { stepIn: stepIn as number } : {}),
     ...(dropCap ? { dropCap: dropCap as number } : {}),
     ...(gradient === undefined || gradient === null ? {} : { gradient: readGradient(gradient) }),
     ...(list ? { list: list as ListKind } : {}),
+    ...(level ? { level: level as number } : {}),
+    ...(countOn ? { countOn: true } : {}),
     ...(bend ? { bend: bend as number } : {}),
     ...(underline ? { underline: true } : {}),
     ...(strike ? { strike: true } : {}),
+    ...(highlight === undefined || highlight === null ? {} : { highlight: readColor(highlight) }),
     ...(smallCaps ? { smallCaps: true } : {}),
     ...(tabLeader ? { tabLeader: tabLeader as TabLeader } : {}),
     ...(hyphenate ? { hyphenate: true } : {}),
@@ -677,6 +695,8 @@ function readTable(layer: Record<string, unknown>, base: ProjectLayerBase): Proj
   if (length > MAX_TEXT_LENGTH) damaged()
   if (!Array.isArray(align) || align.length !== columns || !align.every((a) => TEXT_ALIGNS.includes(a as TextAlign))) damaged()
   if (!isBetween(padding, 0, 1e5) || typeof rtl !== 'boolean') damaged()
+  const rowHeight = layer.rowHeight === undefined ? undefined : isBetween(layer.rowHeight, 0, 1e5) ? layer.rowHeight : damaged()
+  const place = layer.place === undefined ? undefined : layer.place === 'top' || layer.place === 'bottom' ? layer.place : damaged()
   if (!isRecord(lines) || (lines.kind !== 'all' && lines.kind !== 'rows' && lines.kind !== 'none') || !isBetween(lines.width, 0, 1e4)) damaged()
   const color = (value: unknown) => (value === null || value === undefined ? null : readColor(value))
   const style = readTextStyle(layer.style)
@@ -696,6 +716,8 @@ function readTable(layer: Record<string, unknown>, base: ProjectLayerBase): Proj
     lines: { kind: lines.kind, color: readColor(lines.color), width: lines.width },
     rtl,
     ...readCellExtras(layer, cells.length, columns),
+    ...(rowHeight ? { rowHeight } : {}),
+    ...(place ? { place } : {}),
   }
 }
 
@@ -710,9 +732,9 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
   if (!Array.isArray(value) || value.length > MAX_TEXT_LENGTH) damaged()
   const spans = value.map((span): TextSpan => {
     if (!isRecord(span) || !Number.isInteger(span.start) || !Number.isInteger(span.end) || !isRecord(span.style)) damaged()
-    const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps, scale, align } = span.style
+    const { font, weight, italic, color, underline, strike, highlight, raise, letterSpacing, smallCaps, scale, align, firstLine, stepIn, list, level, countOn, note } = span.style
     const style: SpanStyle = {}
-    for (const [key, flag] of [['underline', underline], ['strike', strike], ['smallCaps', smallCaps]] as const) {
+    for (const [key, flag] of [['underline', underline], ['strike', strike], ['smallCaps', smallCaps], ['countOn', countOn]] as const) {
       if (flag === undefined) continue
       if (typeof flag !== 'boolean') damaged()
       style[key] = flag
@@ -720,6 +742,10 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
     if (raise !== undefined && raise !== null) {
       if (raise !== 'up' && raise !== 'down') damaged()
       style.raise = raise
+    }
+    if (note !== undefined) {
+      if (typeof note !== 'string' || !note || note.length > 100) damaged()
+      style.note = note
     }
     if (font !== undefined) {
       if (typeof font !== 'string' || font.length === 0 || font.length > 100) damaged()
@@ -734,6 +760,7 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
       style.italic = italic
     }
     if (color !== undefined) style.color = readColor(color)
+    if (highlight !== undefined) style.highlight = highlight === null ? null : readColor(highlight)
     if (letterSpacing !== undefined) {
       if (!isBetween(letterSpacing, -1, 5)) damaged()
       style.letterSpacing = letterSpacing
@@ -746,9 +773,36 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
       if (!TEXT_ALIGNS.includes(align as TextStyle['align'])) damaged()
       style.align = align as TextStyle['align']
     }
+    if (firstLine !== undefined) {
+      if (!isBetween(firstLine, -20, 20)) damaged()
+      style.firstLine = firstLine
+    }
+    if (stepIn !== undefined) {
+      if (!isBetween(stepIn, 0, 50)) damaged()
+      style.stepIn = stepIn
+    }
+    if (list !== undefined) {
+      if (list !== null && !LIST_KINDS.includes(list as ListKind)) damaged()
+      style.list = list as ListKind | null
+    }
+    if (level !== undefined) {
+      if (!isLevel(level)) damaged()
+      style.level = level
+    }
     return { start: span.start as number, end: span.end as number, style }
   })
   return tidySpans(spans, base, length)
+}
+
+// Which number a note at the bottom of the page belongs to, and how the notes count.
+function readNoteOf(value: unknown): NoteOf {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id || value.id.length > 100) damaged()
+  return { id: value.id, ...(value.letters === true ? { letters: true } : {}), ...(value.noLine === true ? { noLine: true } : {}) }
+}
+
+// Looks of words from the clipboard, checked the same way; it throws when they aren't right.
+export function checkSpans(value: unknown, base: TextStyle, length: number): TextSpan[] {
+  return readSpans(value, base, length) ?? []
 }
 
 function readGroup(group: unknown): { group?: LayerGroup } {
@@ -840,7 +894,7 @@ function readLayer(layer: unknown): ProjectLayer {
     base.textWrap = { mode: wrap.mode, gap: wrap.gap as number }
   }
   if (layer.kind === 'shape') {
-    return { ...base, kind: 'shape', box: readBox(layer.box), geometry: readGeometry(layer.geometry), fill: readFill(layer.fill), outline: readOutline(layer.outline) }
+    return { ...base, kind: 'shape', box: readBox(layer.box), geometry: readGeometry(layer.geometry), fill: readFill(layer.fill), outline: readOutline(layer.outline), ...(layer.noteLine === true ? { noteLine: true } : {}) }
   }
   if (layer.kind === 'table') return readTable(layer, base)
   if (layer.kind === 'text') {
@@ -850,6 +904,11 @@ function readLayer(layer: unknown): ProjectLayer {
     const text: ProjectTextLayer = { ...base, kind: 'text', box: readBox(layer.box), text: layer.text, style, ...(spans ? { spans } : {}), wrap: layer.wrap }
     if (layer.flow !== undefined) text.flow = readFlow(layer.flow)
     if (layer.along !== undefined) text.along = readTextPath(layer.along)
+    if (layer.middle !== undefined) {
+      if (layer.middle !== true) damaged()
+      text.middle = true
+    }
+    if (layer.noteOf !== undefined) text.noteOf = readNoteOf(layer.noteOf)
     if (layer.contents !== undefined) {
       if (layer.contents !== true) damaged()
       text.contents = true
@@ -878,8 +937,10 @@ function readLayer(layer: unknown): ProjectLayer {
   }
   const box = layer.box === null || layer.box === undefined ? null : readBox(layer.box)
   const character = layer.character === undefined ? undefined : (readCharacter(layer.character) ?? damaged())
+  if (layer.round !== undefined && (!box || !isBetween(layer.round, 0, 1))) damaged()
+  const round = layer.round as number | undefined
   const whole = layer.whole === undefined ? undefined : readWhole(layer.whole, layer.width, layer.height)
-  return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes, ...(character ? { character } : {}), ...(whole ? { whole } : {}) }
+  return { ...base, kind: 'raster', x: layer.x, y: layer.y, width: layer.width, height: layer.height, box, bytes: layer.bytes, ...(character ? { character } : {}), ...(round ? { round } : {}), ...(whole ? { whole } : {}) }
 }
 
 function readNumbering(value: unknown): PageNumbering {
@@ -937,10 +998,48 @@ function readSelection(value: unknown): Selection | null {
   return ops.length > 0 ? { ops } : null
 }
 
+// A story's words are the same on every box, so a file has them once, on the first of its boxes.
+export function storiesOnce(pages: ProjectPage[]): ProjectPage[] {
+  const seen = new Set<string>()
+  return pages.map((page) => ({
+    ...page,
+    layers: page.layers.map((layer) => {
+      if (layer.kind !== 'text' || !layer.flow) return layer
+      const { looks: _, count: ___, ...flow } = layer.flow
+      if (!seen.has(flow.story)) {
+        seen.add(flow.story)
+        return { ...layer, flow }
+      }
+      const { full: __, ...rest } = flow
+      return { ...layer, flow: rest as TextFlow }
+    }),
+  }))
+}
+
+// Gives every box the words of its story again. Boxes with no story to be found are left as they
+// are, and turned away as damaged later.
+function withStories(value: Record<string, unknown>): Record<string, unknown> {
+  const words = new Map<string, string>()
+  const fill = (page: unknown): unknown => {
+    if (!isRecord(page) || !Array.isArray(page.layers)) return page
+    const layers = page.layers.map((layer: unknown) => {
+      if (!isRecord(layer) || !isRecord(layer.flow) || typeof layer.flow.story !== 'string') return layer
+      const { story, full } = layer.flow
+      if (typeof full === 'string') words.set(story, full)
+      return full === undefined && words.has(story) ? { ...layer, flow: { ...layer.flow, full: words.get(story) } } : layer
+    })
+    return { ...page, layers }
+  }
+  const main = fill(value) as Record<string, unknown>
+  return Array.isArray(value.pages) ? { ...main, pages: value.pages.map(fill) } : main
+}
+
 // Checks everything in a project's description, so a damaged or made-up file can't break the editor.
 export function validateManifest(value: unknown): ProjectManifest {
   if (!isRecord(value) || !Number.isInteger(value.version) || (value.version as number) < 1) damaged()
   if ((value.version as number) > PROJECT_VERSION) throw new ProjectError(t(TOO_NEW))
+  value = withStories(value)
+  if (!isRecord(value)) damaged()
   const { name, width, height, ppi } = value
   if (ppi !== undefined && !isBetween(ppi, 1, MAX_PPI)) damaged()
   if (typeof name !== 'string' || typeof width !== 'number' || typeof height !== 'number' || validateDocumentSize(width, height)) damaged()
@@ -1084,6 +1183,7 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
       box: layer.box,
       bytes: sizes[0],
       ...(layer.character ? { character: layer.character } : {}),
+      ...(layer.round && layer.box ? { round: layer.round } : {}),
       ...(whole ? { whole: { x: whole.x, y: whole.y, width: whole.canvas.width, height: whole.canvas.height, bytes: sizes[1] } } : {}),
     }
   }
@@ -1100,21 +1200,23 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
       ...(layer.flow ? { flow: layer.flow } : {}),
       ...(layer.pageNumber ? { pageNumber: true, ...(layer.numbering ? { numbering: layer.numbering } : {}) } : {}),
       ...(layer.contents ? { contents: true } : {}),
+      ...(layer.noteOf ? { noteOf: layer.noteOf } : {}),
+      ...(layer.middle ? { middle: true } : {}),
       ...(layer.along ? { along: layer.along } : {}),
       ...(layer.styleId ? { styleId: layer.styleId } : {}),
       ...(photo ? { photo: { zoom: photo.zoom, x: photo.x, y: photo.y, width: photo.canvas.width, height: photo.canvas.height, bytes: sizes[0] } } : {}),
     }
   }
   if (layer.kind === 'table') {
-    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined } = layer
-    return { ...base, kind: 'table', box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}) }
+    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined, rowHeight, place } = layer
+    return { ...base, kind: 'table', box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}), ...(rowHeight ? { rowHeight } : {}), ...(place ? { place } : {}) }
   }
   const { fill } = layer
   const savedFill: ProjectFill =
     fill.kind === 'photo'
       ? { kind: 'photo', zoom: fill.zoom, x: fill.x, y: fill.y, width: fill.canvas.width, height: fill.canvas.height, bytes: sizes[0] }
       : fill
-  return { ...base, kind: 'shape', box: layer.box, geometry: layer.geometry, fill: savedFill, outline: layer.outline }
+  return { ...base, kind: 'shape', box: layer.box, geometry: layer.geometry, fill: savedFill, outline: layer.outline, ...(layer.noteLine ? { noteLine: true } : {}) }
 }
 
 export async function encodeProject(doc: EditorDocument): Promise<Blob> {
@@ -1122,14 +1224,14 @@ export async function encodeProject(doc: EditorDocument): Promise<Blob> {
   const pages = allPages(doc)
   const pictures = await Promise.all(pages.map((page) => Promise.all(page.layers.map((layer) => Promise.all(layerPictures(layer).map(canvasPng))))))
   const several = pages.length > 1
-  const described = pages.map((page, p): ProjectPage => ({
+  const described = storiesOnce(pages.map((page, p): ProjectPage => ({
     ...(several ? { width: page.width, height: page.height } : {}),
     background: page.background,
     ...(page.background && page.pageGradient ? { pageGradient: page.pageGradient } : {}),
     activeLayer: page.layers.findIndex((layer) => layer.id === page.activeLayerId),
     layers: page.layers.map((layer, i) => describeLayer(layer, pictures[p][i].map((png) => png.size))),
     ...(doc.video?.scenes[page.id] ? { scene: doc.video.scenes[page.id] } : {}),
-  }))
+  })))
   // Fonts of your own go inside, so the design looks the same on any computer.
   const used = new Set(pages.flatMap((page) => page.layers.flatMap((layer) => (layer.kind === 'text' ? [layer.style.font, ...(layer.spans ?? []).flatMap((span) => (span.style.font ? [span.style.font] : []))] : layer.kind === 'table' ? [layer.style.font] : []))))
   const fonts = [...used].flatMap((id) => {
@@ -1194,11 +1296,11 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
   if (info.kind === 'raster') {
     const canvas = await decodePicture(pngs[0], info.width, info.height)
     const whole: WholePhoto | null = info.whole ? { canvas: await decodePicture(pngs[1], info.whole.width, info.whole.height), x: info.whole.x, y: info.whole.y, part: canvas, version: pixelVersion(canvas) } : null
-    return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}), ...(whole ? { whole } : {}) }
+    return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}), ...(info.round ? { round: info.round } : {}), ...(whole ? { whole } : {}) }
   }
   if (info.kind === 'table') {
-    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined } = info
-    return { id: createId('layer'), kind: 'table', name, visible, opacity, locked, adjust, ...extras, box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}) }
+    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined, rowHeight, place } = info
+    return { id: createId('layer'), kind: 'table', name, visible, opacity, locked, adjust, ...extras, box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}), ...(rowHeight ? { rowHeight } : {}), ...(place ? { place } : {}) }
   }
   if (info.kind === 'text') {
     const photo = info.photo ? { canvas: await decodePicture(pngs[0], info.photo.width, info.photo.height), zoom: info.photo.zoom, x: info.photo.x, y: info.photo.y } : null
@@ -1219,6 +1321,8 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
       ...(info.flow ? { flow: info.flow } : {}),
       ...(info.pageNumber ? { pageNumber: true, ...(info.numbering ? { numbering: info.numbering } : {}) } : {}),
       ...(info.contents ? { contents: true } : {}),
+      ...(info.noteOf ? { noteOf: info.noteOf } : {}),
+      ...(info.middle ? { middle: true } : {}),
       ...(info.along ? { along: info.along } : {}),
       ...(info.styleId ? { styleId: info.styleId } : {}),
       ...(photo ? { photo } : {}),
@@ -1228,7 +1332,7 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
     info.fill.kind === 'photo'
       ? { kind: 'photo' as const, canvas: await decodePicture(pngs[0], info.fill.width, info.fill.height), zoom: info.fill.zoom, x: info.fill.x, y: info.fill.y }
       : info.fill
-  return { id: createId('layer'), kind: 'shape', name, visible, opacity, locked, adjust, ...extras, box: info.box, geometry: info.geometry, fill, outline: info.outline }
+  return { id: createId('layer'), kind: 'shape', name, visible, opacity, locked, adjust, ...extras, box: info.box, geometry: info.geometry, fill, outline: info.outline, ...(info.noteLine ? { noteLine: true } : {}) }
 }
 
 // Turns a project back into a design. `id` keeps a design kept in the browser under its own

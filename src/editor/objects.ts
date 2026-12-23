@@ -459,6 +459,7 @@ export function drawOwnContent(ctx: CanvasRenderingContext2D, layer: Layer): voi
   }
   const m = boxMatrix(layer.box, layer.canvas.width, layer.canvas.height)
   ctx.save()
+  if (layer.round) clipRound(ctx, layer.box, layer.round)
   ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f)
   // Stretched or turned pictures need smoothing. One at its own size, only slid by whole pixels or
   // flipped, draws exactly like a plain layer, so it stays just as crisp when zoomed in.
@@ -471,6 +472,23 @@ export function drawOwnContent(ctx: CanvasRenderingContext2D, layer: Layer): voi
   // Shown bigger than its own pixels, it's drawn from a sharp bigger copy of them.
   drawSharp(ctx, layer.canvas, 0, 0, layer.canvas.width, layer.canvas.height)
   ctx.restore()
+}
+
+// A photo's round corners: the same roundness all round, however the photo is stretched.
+export function roundPath(box: TransformBox, round: number): Path2D {
+  const w = Math.abs(box.width)
+  const h = Math.abs(box.height)
+  const path = new Path2D()
+  path.roundRect(-w / 2, -h / 2, w, h, (round * Math.min(w, h)) / 2)
+  return path
+}
+
+function clipRound(ctx: CanvasRenderingContext2D, box: TransformBox, round: number): void {
+  ctx.translate(box.cx, box.cy)
+  ctx.rotate(box.rotation)
+  ctx.clip(roundPath(box, round))
+  ctx.rotate(-box.rotation)
+  ctx.translate(-box.cx, -box.cy)
 }
 
 // A layer's content as plain pixels on a canvas that sits straight in the design. `all` keeps the
@@ -493,7 +511,7 @@ function toPixels(layer: Layer, all = false): { canvas: HTMLCanvasElement; x: nu
 
 // A resized or turned layer, settled into plain pixels so it can be painted on. Layers that are
 // already plain come back as they are.
-// Hidden parts stay hidden in the same places.
+// Hidden parts stay hidden in the same places. Round corners become part of the pixels.
 export function settleLayer(layer: PixelLayer): PixelLayer {
   if (!layer.box) return layer
   const { canvas, x, y } = toPixels(layer, true)
@@ -503,7 +521,8 @@ export function settleLayer(layer: PixelLayer): PixelLayer {
 // A picture with its pixels put on another canvas (a bigger one, or one trimmed to what's drawn), at
 // x, y. Hidden parts stay hidden in the same places on the design.
 export function withPixels(layer: PixelLayer, canvas: HTMLCanvasElement, x: number, y: number): PixelLayer {
-  const next: PixelLayer = { ...layer, canvas, x, y, box: null }
+  const { round: _, ...rest } = layer
+  const next: PixelLayer = { ...rest, canvas, x, y, box: null }
   return layer.hide ? { ...next, hide: refitHide(layer.hide, layerFrame(layer), layerFrame(next)) } : next
 }
 
@@ -626,6 +645,14 @@ export function hitsLayer(layer: Layer, point: Point, slack = 0): boolean {
   const py = Math.floor(local.y)
   if (px < 0 || py < 0 || px >= layer.canvas.width || py >= layer.canvas.height) return false
   ctx.setTransform(1, 0, 0, 1, 0, 0)
+  if (layer.box && layer.round) {
+    const { cx, cy, rotation } = layer.box
+    const dx = point.x - cx
+    const dy = point.y - cy
+    const cos = Math.cos(-rotation)
+    const sin = Math.sin(-rotation)
+    if (!ctx.isPointInPath(roundPath(layer.box, layer.round), dx * cos - dy * sin, dx * sin + dy * cos)) return false
+  }
   ctx.clearRect(0, 0, 1, 1)
   ctx.drawImage(layer.canvas, px, py, 1, 1, 0, 0, 1, 1)
   return ctx.getImageData(0, 0, 1, 1).data[3] > 24

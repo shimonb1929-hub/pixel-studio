@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isProjectFile, packProject, renameProject, PROJECT_VERSION, ProjectError, unpackProject, validateManifest, type ProjectLayer, type ProjectManifest } from './project.ts'
+import { isProjectFile, packProject, renameProject, PROJECT_VERSION, ProjectError, storiesOnce, unpackProject, validateManifest, type ProjectLayer, type ProjectManifest } from './project.ts'
 import { NO_ADJUSTMENTS } from './adjust.ts'
 
 const pixels = (patch: Partial<Extract<ProjectLayer, { kind: 'raster' }>> = {}): ProjectLayer => ({
@@ -98,6 +98,10 @@ describe('project files', () => {
     expect(read.fonts.map((f) => [f.id, f.name, f.format])).toEqual([['own-0123456789abcdef', 'My Hebrew', 'truetype']])
     expect(await bytes(read.fonts[0].data)).toEqual([7, 7, 7, 7])
     expect(() => validateManifest({ ...original, fonts: [{ ...fonts[0], id: 'heebo' }] })).toThrow(ProjectError)
+    // Points under points and counting on are kept too; how far a list got in an earlier box is worked out again.
+    const lined = words({ spans: [{ start: 0, end: 1, style: { list: 'number', level: 2, countOn: true } }] } as never)
+    const kept = validateManifest(manifest({ activeLayer: 0, layers: [lined] })).layers[0]
+    expect((kept as { spans?: object }).spans).toEqual([{ start: 0, end: 1, style: { list: 'number', level: 2, countOn: true } }])
     expect(() => validateManifest({ ...original, layers: [words({ style: { ...(list as { style: object }).style, list: 'stars' } as never })] })).toThrow(ProjectError)
   })
 
@@ -283,6 +287,14 @@ describe('project files', () => {
     expect(images).toHaveLength(1)
   })
 
+  it('keeps colors behind words and paragraphs moved in', async () => {
+    const style = { ...(words() as Extract<ProjectLayer, { kind: 'text' }>).style, highlight: '#fff176', firstLine: -1.5, stepIn: 2 }
+    const spans = [{ start: 0, end: 2, style: { highlight: null, firstLine: 1, stepIn: 0 } }]
+    const original = manifest({ layers: [words({ text: 'One two', style, spans })], activeLayer: 0 })
+    const { manifest: read } = await unpackProject(packProject(original, []))
+    expect(read).toEqual(original)
+  })
+
   it('keeps text that runs on from box to box, and turns away a damaged one', async () => {
     const flow = { story: 'story-1', index: 0, full: 'One two three four', start: 0, end: 8, height: 30 }
     const original = manifest({ layers: [words({ wrap: true, text: 'One two', flow }), words({ wrap: true, text: 'three four', flow: { ...flow, index: 1, start: 8, end: 18 } })], activeLayer: 0 })
@@ -293,6 +305,16 @@ describe('project files', () => {
       const layer = words({ flow: wrong as unknown as typeof flow })
       expect(() => validateManifest(manifest({ layers: [layer], activeLayer: 0 })), JSON.stringify(wrong)).toThrow(ProjectError)
     }
+  })
+
+  it('keeps the words of a story once in the file, however many pages it runs over', async () => {
+    const flow = { story: 'story-1', index: 0, full: 'One two three four', start: 0, end: 8, height: 30 }
+    const page = (layer: ProjectLayer) => ({ background: '#ffffff', layers: [layer], activeLayer: 0 })
+    const pages = [page(words({ wrap: true, text: 'One two', flow })), page(words({ wrap: true, text: 'three four', flow: { ...flow, index: 1, start: 8, end: 18 } }))]
+    const file = packProject(manifest({ pages: storiesOnce(pages), page: 0, layers: [], activeLayer: -1 }), [])
+    expect((await file.text()).split('One two three four')).toHaveLength(2)
+    const { manifest: read } = await unpackProject(file)
+    expect(read.pages).toEqual(pages)
   })
 
   it('keeps bent text and text along the edge of a shape, and turns away damaged ones', async () => {
@@ -317,6 +339,8 @@ describe('project files', () => {
       words({ style: { ...style, direction: 'up' as 'rtl' } }),
       words({ style: { ...style, color: 'blue' } }),
       words({ style: { ...style, font: '' } }),
+      words({ style: { ...style, highlight: 'yellow' } }),
+      words({ style: { ...style, stepIn: -1 } }),
       words({ wrap: 'yes' as unknown as boolean }),
     ]
     for (const layer of bad) expect(() => validateManifest(manifest({ layers: [layer], activeLayer: 0 })), JSON.stringify(layer)).toThrow(ProjectError)

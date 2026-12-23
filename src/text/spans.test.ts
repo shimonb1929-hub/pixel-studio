@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TextStyle } from '../editor/types.ts'
-import { editSpans, paragraphAlign, sharedStyle, styleAt, styledPieces, styleRange, tidySpans, wholeParagraphs } from './spans.ts'
+import { editSpans, paragraphLook, sharedStyle, styleAt, styledPieces, styleRange, tidySpans, wholeParagraphs } from './spans.ts'
 
 const base: TextStyle = { font: 'inter', size: 20, weight: 400, italic: false, color: '#111111', align: 'auto', direction: 'auto', letterSpacing: 0, lineHeight: 1.2 }
 
@@ -34,6 +34,13 @@ describe('words with their own look', () => {
     // Taking letters out shrinks it, and taking it all out leaves nothing.
     expect(editSpans(red, base, 'Hello world', 'Hello wd')).toEqual([{ start: 6, end: 8, style: { color: '#ff0000' } }])
     expect(editSpans(red, base, 'Hello world', 'Hello ')).toBeUndefined()
+    // At the start of a paragraph, new letters line up like it, and a new line like the one before.
+    const lined = [{ start: 3, end: 5, style: { align: 'center' as const, color: '#ff0000' } }]
+    expect(editSpans(lined, base, 'ab\ncd\nef', 'ab\nXcd\nef')).toEqual([
+      { start: 3, end: 4, style: { align: 'center' } },
+      { start: 4, end: 6, style: { align: 'center', color: '#ff0000' } },
+    ])
+    expect(editSpans(lined, base, 'ab\ncd\nef', 'ab\n\ncd\nef')).toEqual([{ start: 4, end: 6, style: { align: 'center', color: '#ff0000' } }])
     // A look picked with nothing selected goes to what is typed next.
     expect(editSpans(undefined, base, 'Hi', 'Hi!', { weight: 700 })).toEqual([{ start: 2, end: 3, style: { weight: 700 } }])
   })
@@ -67,7 +74,7 @@ describe('sizes and paragraphs', () => {
     expect(wholeParagraphs(text, 3, 8)).toEqual({ start: 0, end: 17 })
     expect(wholeParagraphs(text, 8, 9)).toEqual({ start: 6, end: 17 })
     const spans = styleRange(undefined, base, text.length, 0, 6, { align: 'center' })
-    expect(paragraphAlign(spans, base, text, 0)).toBe('center')
-    expect(paragraphAlign(spans, base, text, 6)).toBe(base.align)
+    expect(paragraphLook(spans, base, text, 0).align).toBe('center')
+    expect(paragraphLook(spans, base, text, 6).align).toBe(base.align)
   })
 })

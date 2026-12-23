@@ -57,8 +57,8 @@ function partPicture(layer: TextLayer, part: Part, scale: number, margin: number
   const plain: TextLayer = {
     ...layer,
     box: { cx: w / 2 + margin, cy: h / 2 + margin, width: w, height: h, rotation: 0 },
-    style: { ...layer.style, color: part.color === null ? INK : PAPER, gradient: null },
-    spans: layer.spans?.map((span) => ({ ...span, style: { ...span.style, color: mine(span.style.color) ? INK : PAPER } })),
+    style: { ...layer.style, color: part.color === null ? INK : PAPER, gradient: null, highlight: null },
+    spans: layer.spans?.map((span) => ({ ...span, style: { ...span.style, color: mine(span.style.color) ? INK : PAPER, highlight: null } })),
     photo: undefined,
   }
   if (!plain.spans) delete plain.spans

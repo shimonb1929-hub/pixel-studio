@@ -1,6 +1,6 @@
 import { brushShapes, removeBrushShape, shapePreset, subscribeBrushShapes } from '../editor/brushShapes.ts'
 import type { PushMode, PushSettings } from '../editor/push.ts'
-import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText, Crop, File, Image, Maximize, Replace, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
+import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareRoundCorner, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, CalendarDays, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText, Crop, File, Image, Maximize, Replace, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -714,6 +714,8 @@ export interface ArrangeBarControls {
   cleanScan?: () => void
   // Set when one picture or shape is picked: whether text flows around it, and how.
   textWrap?: TextWrapControls
+  // Set when only photos are picked: how round their corners are, 0 (square) to 1.
+  round?: { value: number; circle: boolean; onChange: (round: number) => void; onCircle: () => void }
   // Set with one photo or drawing picked: open Bigger and sharper, or Words from a picture.
   upscale?: () => void
   findWords?: () => void
@@ -1195,6 +1197,89 @@ const WRAPS: { mode: TextWrapMode | null; label: string; description: string; ic
   { mode: 'jump', label: msg('Above and below'), description: msg('Text stops above it and goes on below it, with nothing beside it.'), icon: BetweenHorizontalStart },
 ])
 
+const SOME_ROUND = 0.2
+
+// Round corners on photos: three ready choices, and a slider for anything in between.
+function RoundMenu({ controls: { value, circle, onChange, onCircle } }: { controls: NonNullable<ArrangeBarControls['round']> }) {
+  const { open, setOpen, position, setPosition, buttonRef, menuRef } = useFloatingMenu('[role="menuitemradio"][aria-checked="true"]', '[role="menuitemradio"]')
+  const choices = [
+    { id: 'square', label: t('Square corners'), description: t('The corners as they were.'), radius: 0, on: value === 0, run: () => onChange(0) },
+    { id: 'round', label: t('Rounded'), description: t('Softly rounded corners.'), radius: 5, on: value > 0 && !circle, run: () => onChange(SOME_ROUND) },
+    { id: 'circle', label: t('Circle'), description: t('Cut to a circle around its main thing. Crop it to show another part.'), radius: 9, on: circle, run: onCircle },
+  ]
+  return (
+    <>
+      <Tooltip title={t('Round corners')} description={t('Round the corners of a photo a little or a lot, or make it a circle. Change it or take it off any time.')}>
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-label={t('Round corners')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => {
+            setPosition(null)
+            setOpen(!open)
+          }}
+          className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-colors ${open || value > 0 ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}
+        >
+          <SquareRoundCorner size={15} />
+          <span className="hidden 2xl:inline">{t('Round corners')}</span>
+          <ChevronDown size={13} />
+        </button>
+      </Tooltip>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={t('Round corners')}
+            onKeyDown={(event) => {
+              const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])
+              const index = items.indexOf(document.activeElement as HTMLElement)
+              if (index < 0) return
+              const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+              if (step === 0) return
+              event.preventDefault()
+              event.stopPropagation()
+              items[(index + step + items.length) % items.length]?.focus()
+            }}
+            className="fixed z-40 w-72 rounded-xl border border-line bg-surface p-2 shadow-float"
+            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+          >
+            <div className="grid grid-cols-3 gap-1">
+              {choices.map(({ id, label, description, radius, on, run }) => (
+                <Tooltip key={id} title={label} description={description} className="flex">
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={on}
+                    onClick={run}
+                    className={`flex flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-center text-[11px] font-medium leading-tight outline-none focus-visible:bg-subtle ${on ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}
+                  >
+                    <svg width={20} height={20} viewBox="0 0 20 20" aria-hidden>
+                      <rect x={1} y={1} width={18} height={18} rx={radius} fill="none" stroke="currentColor" strokeWidth={1.75} />
+                    </svg>
+                    {label}
+                  </button>
+                </Tooltip>
+              ))}
+            </div>
+            <Slider
+              className="px-1 pb-1 pt-3"
+              label={t('How round')}
+              help={t('How round the corners are. All the way right makes the short sides fully round, like a pill.')}
+              pro="Corner Radius"
+              value={value}
+              display={`${Math.round(value * 100)}%`}
+              onChange={(position) => onChange(Math.round(position * 100) / 100)}
+            />
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
+
 // Text flowing around a picture or shape (text wrap): a small menu of ways, and the space kept free.
 function TextWrapMenu({ controls }: { controls: TextWrapControls }) {
   const { open, setOpen, position, setPosition, buttonRef, menuRef } = useFloatingMenu('[role="menuitemradio"][aria-checked="true"]')
@@ -1592,6 +1677,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
             onClick={controls.stepsBetween}
           />
         )}
+        {controls.round && <RoundMenu controls={controls.round} />}
         {controls.textWrap && <TextWrapMenu controls={controls.textWrap} />}
         <PhotoTools controls={controls} name={target.name} />
         {controls.putInside && (
@@ -1924,12 +2010,15 @@ interface ToolOptionsProps {
   onAddText: (kind: TextKind) => void
   onAddTable: () => void
   onAddChart: () => void
+  onAddCalendar: () => void
   onAddCode: () => void
   adjust: AdjustControls
   fillTolerance: number
   onFillToleranceChange: (tolerance: number) => void
   healSize: number
   onHealSizeChange: (size: number) => void
+  healMode: HealMode
+  onHealModeChange: (mode: HealMode) => void
   push: PushSettings
   // Makes a brush shape from what is picked. Missing when nothing is picked.
   onMakeBrush?: () => void
@@ -2048,6 +2137,15 @@ export function ToolOptions(props: ToolOptionsProps) {
             <Button
               variant="secondary"
               className="h-8 shrink-0 px-3 text-[13px]"
+              onClick={props.onAddCalendar}
+              tip={{ title: t('Add a calendar'), description: t('A month or a whole year, with everyday or Hebrew dates and the Jewish holidays. Double-click a day to write in it.') }}
+            >
+              <CalendarDays size={15} />
+              {t('Calendar')}
+            </Button>
+            <Button
+              variant="secondary"
+              className="h-8 shrink-0 px-3 text-[13px]"
               onClick={props.onAddCode}
               tip={{ title: t('Add a QR code'), description: t('A square that phones read with their camera, to open a web page, call a number or show words. Barcodes are here too.') }}
             >
@@ -2080,6 +2178,7 @@ export function ToolOptions(props: ToolOptionsProps) {
         <PushOptions settings={props.push} onChange={props.onPushChange} />
       ) : props.tool === 'heal' ? (
         <>
+          <ModeSwitch label={t('What to fix')} modes={HEAL_MODES} mode={props.healMode} onChange={props.onHealModeChange} />
           <Slider
             className="w-40 shrink-0"
             label={t("Size")}
@@ -2099,33 +2198,46 @@ export function ToolOptions(props: ToolOptionsProps) {
   )
 }
 
+// What the Fix brush takes away.
+export type HealMode = 'spots' | 'eyes'
+
+const HEAL_MODES: { value: HealMode; label: () => string; description: () => string }[] = [
+  { value: 'spots', label: () => t('Spots'), description: () => t('Brush over a spot, a scratch or a small thing, and it is filled in from what is around it.') },
+  { value: 'eyes', label: () => t('Red eyes'), description: () => t('Click on an eye that came out red from the flash, and it turns dark again.') },
+]
+
 const PUSH_MODES: { value: PushMode; label: () => string; description: () => string }[] = [
   { value: 'push', label: () => t('Push'), description: () => t('Drag to push the pixels along, like smudging wet paint.') },
   { value: 'bigger', label: () => t('Bigger'), description: () => t('Brush over a part to swell it, a little more each time.') },
   { value: 'smaller', label: () => t('Smaller'), description: () => t('Brush over a part to shrink it, a little more each time.') },
 ]
 
+// A few ways a tool can work, side by side.
+function ModeSwitch<T extends string>({ label, modes, mode, onChange }: { label: string; modes: { value: T; label: () => string; description: () => string }[]; mode: T; onChange: (mode: T) => void }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex shrink-0 gap-1 rounded-[10px] border border-line bg-subtle p-1">
+      {modes.map((m) => (
+        <Tooltip key={m.value} title={m.label()} description={m.description()} className="flex">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={mode === m.value}
+            onClick={() => onChange(m.value)}
+            className={`h-7 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${mode === m.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'}`}
+          >
+            {m.label()}
+          </button>
+        </Tooltip>
+      ))}
+    </div>
+  )
+}
+
 // Push and pull: what the brush does, how big it is and how strongly the pixels follow.
 function PushOptions({ settings, onChange }: { settings: PushSettings; onChange: (settings: PushSettings) => void }) {
   return (
     <>
-      <div role="radiogroup" aria-label={t('What the brush does')} className="flex shrink-0 gap-1 rounded-[10px] border border-line bg-subtle p-1">
-        {PUSH_MODES.map((m) => (
-          <Tooltip key={m.value} title={m.label()} description={m.description()} className="flex">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={settings.mode === m.value}
-              onClick={() => onChange({ ...settings, mode: m.value })}
-              className={`h-7 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${
-                settings.mode === m.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'
-              }`}
-            >
-              {m.label()}
-            </button>
-          </Tooltip>
-        ))}
-      </div>
+      <ModeSwitch label={t('What the brush does')} modes={PUSH_MODES} mode={settings.mode} onChange={(mode) => onChange({ ...settings, mode })} />
       <Slider
         className="w-40 shrink-0"
         label={t('Size')}

@@ -51,7 +51,7 @@ test('search understands a whole sentence', async ({ page }) => {
   await search.fill('color of the text')
   await expect(page.locator('#palette-results').getByRole('option').first()).toContainText('Text tool')
   await search.fill('photo in a circle')
-  await expect(page.locator('#palette-results').getByRole('option').first()).toContainText('Shapes tool')
+  await expect(page.locator('#palette-results').getByRole('option').first()).toContainText('Make the photo a circle')
 })
 
 test('the start screen offers the app for the desktop, with the steps for this browser', async ({ page }) => {

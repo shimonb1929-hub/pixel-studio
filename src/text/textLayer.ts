@@ -4,8 +4,8 @@ import { mapPath } from '../editor/path.ts'
 import { boxPoint, type TransformBox } from '../editor/transform.ts'
 import type { EditorDocument, Point, TextLayer, TextStyle } from '../editor/types.ts'
 import { cssFont, fontReady, fontStack, fontsVersion, loadFont } from './fonts.ts'
-import { indexAt, layoutText, type DropCap, type LineLooks, type TabGap, listStartAt, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
-import { paragraphAlign, raiseShift, styleAt, styledPieces, tidySpans } from './spans.ts'
+import { firstStrongDirection, indexAt, layoutText, type LayoutSettings, type DropCap, type LineLooks, type ListKind, type TabGap, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
+import { PARAGRAPH_KEYS, paragraphLook, raiseShift, styleAt, styledPieces, tidySpans } from './spans.ts'
 import { avoidSlots } from './avoid.ts'
 import { curvedIndexAt, curvedText, isCurved, type CurvedText } from './textCurve.ts'
 import { t } from '../i18n/i18n.ts'
@@ -97,6 +97,21 @@ function wordBreaks(word: string): number[] {
 
 // Measures text exactly as it will be drawn: same font, letter spacing and direction.
 export function textMeasure(style: TextStyle): TextMeasure {
+  // Asked for once for every few letters, so each look is made ready only once.
+  const key = `${style.font}|${style.size}|${style.weight}|${style.italic}|${style.smallCaps}|${style.letterSpacing}|${style.lineHeight}`
+  if (measuresFor !== fontsVersion() || measures.size > 500) {
+    measures.clear()
+    measuresFor = fontsVersion()
+  }
+  let measure = measures.get(key)
+  if (!measure) measures.set(key, (measure = newMeasure(style)))
+  return measure
+}
+
+const measures = new Map<string, TextMeasure>()
+let measuresFor = -1
+
+function newMeasure(style: TextStyle): TextMeasure {
   const ctx = measuringContext()
   const font = cssFont(style)
   const spacing = `${style.letterSpacing * style.size}px`
@@ -154,11 +169,16 @@ function textWidth(layer: TextLayer): RangeWidth {
 export function eachFont(layer: TextLayer): { style: TextStyle; text: string }[] {
   const fonts = [{ style: layer.style, text: layer.text }, ...(layer.spans ?? []).map((span) => ({ style: { ...layer.style, ...span.style }, text: layer.text.slice(span.start, span.end) }))]
   // A list's markers are letters too.
-  if (layer.style.list) fonts.push({ style: layer.style, text: LIST_LETTERS[layer.style.list] })
+  for (const list of listKinds(layer)) fonts.push({ style: layer.style, text: LIST_LETTERS[list] })
   return fonts
 }
 
-const LIST_LETTERS = { bullet: '•', number: '0123456789.', letter: 'abcdefghijklmnopqrstuvwxyzאבגדהוזחטיכלמנסעפצקרשת.' }
+const MARKER_LETTERS = '0123456789.abcdefghijklmnopqrstuvwxyzאבגדהוזחטיכלמנסעפצקרשת'
+const LIST_LETTERS = { bullet: '•–', number: MARKER_LETTERS, letter: MARKER_LETTERS }
+
+function listKinds({ style, spans }: TextLayer): Set<ListKind> {
+  return new Set([style.list, ...(spans ?? []).map((span) => span.style.list)].filter((list) => !!list) as ListKind[])
+}
 
 // How tall each row is where text flows around things: even rows, tall enough for its biggest words.
 export function textRowHeight(layer: TextLayer): number {
@@ -169,8 +189,8 @@ export function textRowHeight(layer: TextLayer): number {
 // How bigger words make their lines taller (the way the typing box's lines grow around them), and
 // how paragraphs lined up their own way do.
 function lineLooks(layer: TextLayer): LineLooks | undefined {
-  const { spans, style, text } = layer
-  if (!spans?.some((span) => span.style.scale !== undefined || span.style.align)) return undefined
+  const { spans = [], style, text, emptyEnd } = layer
+  if (!emptyEnd && !spans.some((span) => span.style.scale !== undefined || PARAGRAPH_KEYS.some((key) => span.style[key] !== undefined))) return undefined
   return {
     tall: (start, end) => {
       let above = 0
@@ -185,8 +205,24 @@ function lineLooks(layer: TextLayer): LineLooks | undefined {
       }
       return above ? { above, below } : null
     },
-    align: (start) => paragraphAlign(spans, style, text, start),
+    align: (start) => paragraphLook(spans, style, text, start, emptyEnd).align,
+    paragraph: (start) => paragraphLook(spans, style, text, start, emptyEnd),
   }
+}
+
+// Where a box a story runs through starts or ends inside a paragraph: the paragraph still reads the
+// way it began, and its last line here isn't the paragraph's last.
+export function flowEdges({ flow, text }: TextLayer): Pick<LayoutSettings, 'lead' | 'goesOn' | 'continued'> {
+  if (!flow) return {}
+  const { full, start, end } = flow
+  const edges: Pick<LayoutSettings, 'lead' | 'goesOn' | 'continued'> = {}
+  if (start > 0 && full[start - 1] !== '\n') {
+    edges.continued = true
+    const lead = firstStrongDirection(full.slice(full.lastIndexOf('\n', start - 1) + 1, start))
+    if (lead) edges.lead = lead
+  }
+  if (end < full.length && end > start && full[end - 1] !== '\n' && text) edges.goesOn = true
+  return edges
 }
 
 const layouts = new WeakMap<TextLayer, { version: number; layout: TextLayout }>()
@@ -196,15 +232,13 @@ export function textLayout(layer: TextLayer): TextLayout {
   const version = fontsVersion()
   const cached = layouts.get(layer)
   if (cached && cached.version === version) return cached.layout
-  // A list in a box the text runs on into keeps counting from the boxes before.
-  const listStart = layer.style.list && layer.flow ? listStartAt(layer.flow.full, layer.flow.start) : undefined
   const width = Math.abs(layer.box.width)
   // A paragraph box keeps out of the pictures and shapes it flows around.
   const rowHeight = textRowHeight(layer)
   const rows = layer.wrap && !isCurved(layer) && layer.avoid?.length ? avoidSlots(layer.avoid, width, rowHeight, layer.style.size) : undefined
   // A big first letter only starts a story, never a box it runs on into.
-  const settings = { ...layer.style, rowHeight, ...(layer.flow && layer.flow.start > 0 ? { dropCap: 0 } : {}) }
-  const layout = layoutText(layer.text, settings, layer.wrap && !isCurved(layer) ? width : null, textMeasure(layer.style), textWidth(layer), listStart, rows, lineLooks(layer))
+  const settings = { ...layer.style, rowHeight, ...(layer.flow && layer.flow.start > 0 ? { dropCap: 0 } : {}), ...flowEdges(layer) }
+  const layout = layoutText(layer.text, settings, layer.wrap && !isCurved(layer) ? width : null, textMeasure(layer.style), textWidth(layer), layer.flow?.count, rows, lineLooks(layer))
   layouts.set(layer, { version, layout })
   return layout
 }
@@ -329,6 +363,10 @@ export function drawText(ctx: CanvasRenderingContext2D, layer: TextLayer): void 
     : style.gradient
       ? canvasGradient(ctx, style.gradient, w, h, w / 2 - shift, h / 2)
       : style.color
+  for (const bar of highlightBars(layer, layout)) {
+    ctx.fillStyle = bar.color
+    ctx.fillRect(bar.x, bar.y, bar.width, bar.height)
+  }
   ctx.fillStyle = fill
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
@@ -417,6 +455,61 @@ export function drawTabLeader(ctx: CanvasRenderingContext2D, tab: TabGap, x: num
     ctx.fillText(tab.dots, x + tab.from, baseline)
     ctx.restore()
   }
+}
+
+// A filled box in the text's own space: a line under letters, or the color behind them.
+export interface TextBar {
+  x: number
+  y: number
+  width: number
+  height: number
+  color: string
+}
+
+// The colors behind words, drawn before the letters. Each is as tall as the browser makes it while
+// typing (from the font's highest point to its lowest), and runs on from word to word without a gap.
+export function highlightBars(layer: TextLayer, layout: TextLayout): TextBar[] {
+  const { style, spans, text } = layer
+  if (!style.highlight && !spans?.some((span) => span.style.highlight)) return []
+  const ctx = measuringContext()
+  const bars: TextBar[] = []
+  const add = (x: number, width: number, baseline: number, look: TextStyle) => {
+    if (!look.highlight || width <= 0) return
+    ctx.font = cssFont(look)
+    const { fontBoundingBoxAscent: above, fontBoundingBoxDescent: below } = ctx.measureText('x')
+    const y = baseline + raiseShift(look) - above
+    const last = bars[bars.length - 1]
+    if (last && last.color === look.highlight && Math.abs(last.x + last.width - x) < 0.01 && Math.abs(last.y - y) < 0.01 && Math.abs(last.height - above - below) < 0.01) last.width = x + width - last.x
+    else bars.push({ x, y, width, height: above + below, color: look.highlight })
+  }
+  if (layout.dropCap) {
+    const cap = layout.dropCap
+    const look = dropCapStyle(layer, cap)
+    ctx.font = cssFont(look)
+    // Only as tall as the letter itself: its font's own room would cover the lines around it.
+    const { actualBoundingBoxAscent: above, actualBoundingBoxDescent: below } = ctx.measureText(cap.text)
+    if (look.highlight) bars.push({ x: cap.x, y: cap.baseline - above, width: cap.width, height: above + below, color: look.highlight })
+  }
+  for (const line of layout.lines) {
+    let x = line.x
+    for (const run of line.runs) {
+      if (run.tab) {
+        add(x, run.width, line.baseline, styleAt(spans, style, run.start))
+        x += run.width
+        continue
+      }
+      ctx.direction = run.rtl ? 'rtl' : 'ltr'
+      const looks = styledPieces(spans, style, run.start, run.end)
+      for (const look of run.rtl ? looks.reverse() : looks) {
+        ctx.font = cssFont(look.style)
+        ctx.letterSpacing = `${look.style.letterSpacing * look.style.size}px`
+        const width = justifiedWords(text.slice(look.start, look.end), run.rtl, line.wordSpacing).reduce((sum, word) => sum + (word.text ? ctx.measureText(word.text).width : 0) + word.extra, 0)
+        add(x, width, line.baseline, look.style)
+        x += width
+      }
+    }
+  }
+  return bars
 }
 
 // Where the lines under and through letters go (their middles) and how thick they are.
@@ -570,6 +663,13 @@ export function fitText(layer: TextLayer): TextLayer {
   if (curved) return { ...layer, box: { ...layer.box, width: Math.sign(layer.box.width || 1) * curved.width, height: Math.sign(layer.box.height || 1) * curved.height } }
   const width = layer.wrap ? Math.abs(layer.box.width) : layout.width
   const box = keepSide(layer.box, width, layout.height, anchorSide(layout, layer.style))
+  // Words inside a shape grow up and down from their middle.
+  if (layer.middle) {
+    const middle = boxPoint(box, 0, 0)
+    const was = boxPoint(layer.box, 0, 0)
+    const along = (was.x - middle.x) * -Math.sin(box.rotation) + (was.y - middle.y) * Math.cos(box.rotation)
+    return { ...layer, box: { ...box, cx: box.cx - Math.sin(box.rotation) * along, cy: box.cy + Math.cos(box.rotation) * along } }
+  }
   return { ...layer, box }
 }
 
