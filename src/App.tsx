@@ -212,7 +212,7 @@ import { canBeShapes, placeWordShapes, traceWords, wordPictures, wordShapes } fr
 import { continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
 import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textName } from './text/textLayer.ts'
 import { straighten, textAlongShape } from './text/textAlong.ts'
-import { KEYS as SPAN_KEYS, sharedStyle, styleAt, styleRange } from './text/spans.ts'
+import { KEYS as SPAN_KEYS, sharedStyle, styleAt, styleRange, wholeParagraphs } from './text/spans.ts'
 import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
@@ -461,6 +461,18 @@ interface TextEditState {
   original: TextLayer | null
   // Typing in a table's cell: the table as it is while typing, which cell, and the table before.
   cell?: { table: TableLayer; row: number; column: number; original: TableLayer }
+}
+
+// How the picked words look: a setting they don't share keeps the whole text's.
+function wordsLook(layer: TextLayer, pick: { start: number; end: number }): TextStyle {
+  const { scale = 1, ...look } = sharedStyle(layer.spans, layer.style, pick.start, pick.end)
+  return { ...layer.style, ...look, size: layer.style.size * scale }
+}
+
+// Ctrl+B, Ctrl+I and Ctrl+U, on any keyboard language.
+function isMark(event: KeyboardEvent): 'bold' | 'italic' | 'underline' | null {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return null
+  return event.code === 'KeyB' ? 'bold' : event.code === 'KeyI' ? 'italic' : event.code === 'KeyU' ? 'underline' : null
 }
 
 // Typing in one cell of a table: its words are typed in a box laid right over the cell.
@@ -1824,11 +1836,20 @@ export default function App() {
     }
     if (textEditRef.current) {
       const pick = textPickRef.current
-      // With some words picked, their font, boldness, slant and color change; everything else
-      // (size, spacing, lining up) is for the whole text.
-      const own = Object.keys(patch).every((key) => (SPAN_KEYS as readonly string[]).includes(key))
+      // With some words picked, their font, size, boldness, slant and color change, and how their
+      // paragraphs line up; everything else (line spacing, lists) is for the whole text.
+      const own = Object.keys(patch).every((key) => key === 'size' || (SPAN_KEYS as readonly string[]).includes(key))
       if (pick && pick.end > pick.start && own) {
-        updateTextEdit((layer) => changeText(layer, { spans: styleRange(layer.spans, layer.style, layer.text.length, pick.start, pick.end, patch) }))
+        const { size, align, ...look } = patch
+        updateTextEdit((layer) => {
+          const { style, text } = layer
+          let spans = styleRange(layer.spans, style, text.length, pick.start, pick.end, { ...look, ...(size === undefined ? {} : { scale: size / style.size }) })
+          if (align) {
+            const lines = wholeParagraphs(text, pick.start, pick.end)
+            spans = styleRange(spans, style, text.length, lines.start, lines.end, { align })
+          }
+          return changeText(layer, { spans })
+        })
       } else {
         updateTextEdit((layer) => changeText(layer, { style: patch }))
       }
@@ -1848,6 +1869,28 @@ export default function App() {
     } else {
       setTextDefaults((t) => ({ ...t, ...patch }))
     }
+  }
+
+  // Bold, slanted or underlined words, from the keyboard: the picked words, or the word the cursor
+  // is in. On again takes it off.
+  function markWords(mark: 'bold' | 'italic' | 'underline') {
+    const layer = textEditRef.current?.layer ?? pickedText
+    if (!layer && !pickedTable) return
+    const typing = textEditRef.current && !textEditRef.current.cell
+    const pick = textPickRef.current
+    let range = typing && pick && pick.end > pick.start ? pick : null
+    if (typing && layer && !range) {
+      const at = pick?.start ?? layer.text.length
+      const start = at - (/\S*$/.exec(layer.text.slice(0, at))?.[0].length ?? 0)
+      const end = at + (/^\S*/.exec(layer.text.slice(at))?.[0].length ?? 0)
+      if (start === end) return inform(t('Pick some words first, or click inside a word.'))
+      range = { start, end }
+    }
+    const base = layer?.style ?? pickedTable!.style
+    const now = range && layer ? { ...base, ...sharedStyle(layer.spans, base, range.start, range.end) } : base
+    const patch: Partial<TextStyle> = mark === 'bold' ? { weight: nearestWeight(now.font, now.weight >= 600 ? 400 : 700) } : mark === 'italic' ? { italic: !now.italic } : { underline: !now.underline }
+    if (range && layer) return updateTextEdit((l) => changeText(l, { spans: styleRange(l.spans, l.style, l.text.length, range.start, range.end, patch) }))
+    changeTextStyle(patch, mark === 'bold' ? t('Bold') : mark === 'italic' ? t('Italic') : t('Line under'))
   }
 
   // The texts the Text panel changes: the picked one (and the boxes it runs on through), or every
@@ -3500,6 +3543,7 @@ export default function App() {
     hasSelection: () => boolean
     // True while text is being typed, even if the typing box isn't focused (say, after picking a font).
     isTyping: () => boolean
+    markWords: (mark: 'bold' | 'italic' | 'underline') => void
     // Enter and Esc while resizing or cropping.
     applyPending: () => boolean
     cancelPending: () => boolean
@@ -3851,6 +3895,7 @@ export default function App() {
       commands.deleteObject()
     },
     isTyping: () => textEditRef.current !== null,
+    markWords,
     deleteObject: () => {
       if (manyIn(current())) return layers.remove()
       const layer = usableLayer(t('delete it'))
@@ -4226,6 +4271,12 @@ export default function App() {
       const c = commandsRef.current
       const mod = event.ctrlKey || event.metaKey
       if (dialogOpen || isTypingTarget(event.target)) {
+        // Bold, slanted and underlined words while typing them.
+        const mark = !dialogOpen && c.isTyping() && isMark(event)
+        if (mark) {
+          event.preventDefault()
+          return c.markWords(mark)
+        }
         // Saving works in the middle of typing too: what was typed is kept first. The browser's own
         // "save page" window never opens.
         if (!mod || event.code !== 'KeyS') return
@@ -4254,7 +4305,9 @@ export default function App() {
       if (c.isTyping() && (code === 'Delete' || code === 'Backspace' || ARROWS[event.key])) return
 
       let action: (() => unknown) | undefined
+      const mark = isMark(event)
       if (mod && code === 'KeyK') action = c.search
+      else if (mark && hasDoc) action = () => c.markWords(mark)
       else if (plain && event.key === '/') action = c.search
       else if (event.key === 'F1' || (plain && event.key === '?')) action = c.help
       else if (mod && event.altKey && code === 'KeyN') action = c.newDesign
@@ -4649,7 +4702,7 @@ export default function App() {
     ? tableTarget.style
     : textTarget
     ? pickedWords
-      ? { ...textTarget.style, ...sharedStyle(textTarget.spans, textTarget.style, pickedWords.start, pickedWords.end) }
+      ? wordsLook(textTarget, pickedWords)
       : textTarget.style
     : null
 

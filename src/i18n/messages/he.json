@@ -2442,7 +2442,6 @@
  "Drag the edge to move the text": "גרור את השוליים כדי להזיז את הטקסט",
  "Drag the round handle to turn the text": "גרור את הידית העגולה כדי לסובב את הטקסט",
  "Make words bigger, smaller or move them": "להגדיל, להקטין או להזיז מילים",
- "Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them.": "לחץ על המילים (או לחץ עליהן פעמיים עם סידור). משוך פינה כדי להגדיל או להקטין אותן, צד כדי להאריך או לקצר את השורות, וגרור את שולי המסגרת כדי להזיז אותן.",
  "Space between paragraphs": "רווח בין פסקאות",
  "Extra room after each paragraph, so they stand apart without empty lines.": "עוד מקום אחרי כל פסקה, כדי שהפסקאות ייראו נפרדות בלי שורות ריקות.",
  "Change the space between letters, lines or paragraphs": "לשנות את הרווח בין האותיות, השורות או הפסקאות",
@@ -2704,7 +2703,6 @@
  "Click the text and press the Small capitals button in the Text panel, next to Line under. To change only some words, pick them while typing first.": "לחץ על הטקסט ולחץ על הכפתור “אותיות רישיות קטנות” בחלונית הטקסט, ליד “קו מתחת”. כדי לשנות רק חלק מהמילים, בחר אותן קודם בזמן ההקלדה.",
  "Double-click the text and put the cursor between the two letters. Press More in the Text panel and move Space between these two letters.": "לחץ פעמיים על הטקסט ושים את הסמן בין שתי האותיות. לחץ “עוד” בחלונית הטקסט והזז את “רווח בין שתי האותיות האלה”.",
  "Empty gap": "רווח ריק",
- "Font, boldness, slant, color and letter spacing now change only the words you picked.": "הגופן, העובי, ההטיה, הצבע וריווח האותיות משנים עכשיו רק את המילים שבחרת.",
  "Keep words whole": "השאר מילים שלמות",
  "Line across": "קו לרוחב",
  "Long English words may break at the end of a line with a hyphen, so lines are more even and boxes with even edges have no big gaps.": "מילים ארוכות באנגלית יכולות להישבר בסוף שורה עם מקף, כך שהשורות אחידות יותר ובתיבות עם קצוות שווים אין רווחים גדולים.",
@@ -4040,5 +4038,10 @@
  "This cell": "התא הזה",
  "Turns the joined cell back into the cells it was made of. Its words stay in the first one.": "מחזיר את התא המחובר לתאים שמהם נוצר. המילים נשארות בתא הראשון.",
  "Choose Text, then Table, and type; Tab goes to the next cell. While typing in a cell, the Table panel can color it, join it with its neighbor or move its row and column. Pull the line between two columns to make one wider.": "בחרו טקסט ואז טבלה, והקלידו; Tab עובר לתא הבא. בזמן ההקלדה בתא, אפשר בלוח הטבלה לצבוע אותו, לחבר אותו לתא שלידו או להזיז את השורה והעמודה שלו. משכו את הקו שבין שתי עמודות כדי להרחיב אחת מהן.",
- "Make a price list, a menu or a timetable": "יצירת מחירון, תפריט או לוח זמנים"
+ "Make a price list, a menu or a timetable": "יצירת מחירון, תפריט או לוח זמנים",
+ "Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them. To make just one word bigger, pick it while typing and slide Size.": "לחץ על המילים (או לחץ עליהן פעמיים עם סידור). משוך פינה כדי להגדיל או להקטין אותן, צד כדי להאריך או לקצר את השורות, וגרור את שולי המסגרת כדי להזיז אותן. כדי להגדיל רק מילה אחת, בחר אותה בזמן ההקלדה והזז את גודל.",
+ "Font, size, color and the like now change only the words you picked, and Line up changes only their lines.": "הגופן, הגודל, הצבע וכדומה משנים עכשיו רק את המילים שבחרת, ויישור משנה רק את השורות שלהן.",
+ "Not bold": "לא מודגש",
+ "Pick some words first, or click inside a word.": "בחר קודם כמה מילים, או לחץ בתוך מילה.",
+ "Thick letters, for a word or a heading that should stand out.": "אותיות עבות, למילה או לכותרת שצריכות לבלוט."
 }

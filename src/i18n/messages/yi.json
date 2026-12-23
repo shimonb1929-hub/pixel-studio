@@ -2442,7 +2442,6 @@
  "Drag the edge to move the text": "שלעפט דעם ראנד צו רירן דעם טעקסט",
  "Drag the round handle to turn the text": "שלעפט דעם קיילעכדיקן הענטל צו דרייען דעם טעקסט",
  "Make words bigger, smaller or move them": "מאכן ווערטער גרעסער, קלענער אדער זיי רירן",
- "Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them.": "קליקט אויף די ווערטער (אדער טאפל-קליקט מיט ארדענען). ציט א ווינקל זיי צו מאכן גרעסער אדער קלענער, א זייט צו מאכן די שורות לענגער אדער קירצער, און שלעפט דעם ראנד פון קעסטל זיי צו רירן.",
  "Space between paragraphs": "אפשטאנד צווישן פאראגראפן",
  "Extra room after each paragraph, so they stand apart without empty lines.": "מער פלאץ נאך יעדן פאראגראף, אז זיי זאלן שטיין באזונדער אן ליידיקע שורות.",
  "Change the space between letters, lines or paragraphs": "טוישן דעם אפשטאנד צווישן אותיות, שורות אדער פאראגראפן",
@@ -2704,7 +2703,6 @@
  "Click the text and press the Small capitals button in the Text panel, next to Line under. To change only some words, pick them while typing first.": "קליקט אויפן טעקסט און דריקט דעם קנעפל קליינע גרויסע אותיות אינעם טעקסט פאנעל, נעבן שטריך אונטן. כדי צו טוישן נאר עטליכע ווערטער, קלייבט זיי אויס פריער בשעת'ן שרייבן.",
  "Double-click the text and put the cursor between the two letters. Press More in the Text panel and move Space between these two letters.": "טאפל-קליקט אויפן טעקסט און שטעלט דעם קורסאר צווישן די צוויי אותיות. דריקט מער אינעם טעקסט פאנעל און רירט אפשטאנד צווישן די צוויי אותיות.",
  "Empty gap": "ליידיקער אפשטאנד",
- "Font, boldness, slant, color and letter spacing now change only the words you picked.": "דער שריפט, די דיקקייט, די שיפקייט, די קאליר און דער אפשטאנד צווישן אותיות טוישן יעצט נאר די ווערטער וואס איר האט אויסגעקליבן.",
  "Keep words whole": "לאזן ווערטער גאנץ",
  "Line across": "שטריך אריבער",
  "Long English words may break at the end of a line with a hyphen, so lines are more even and boxes with even edges have no big gaps.": "לאנגע ענגלישע ווערטער מעגן זיך צעברעכן ביים סוף פון א שורה מיט א מקף, אזוי אז די שורות זענען מער גלייך און קעסטלעך מיט גלייכע ראנדן האבן נישט קיין גרויסע לעכער.",
@@ -4040,5 +4038,10 @@
  "This cell": "דער קעסטל",
  "Turns the joined cell back into the cells it was made of. Its words stay in the first one.": "מאכט צוריק פון דעם צוזאמגעשטעלטן קעסטל די קעסטלעך וואס זענען געווען. די ווערטער בלייבן אין ערשטן.",
  "Choose Text, then Table, and type; Tab goes to the next cell. While typing in a cell, the Table panel can color it, join it with its neighbor or move its row and column. Pull the line between two columns to make one wider.": "קלייבט טעקסט, דערנאך טאבעלע, און שרייבט; Tab גייט צום קומענדיגן קעסטל. ווען איר שרייבט אין א קעסטל קענט איר עס פארבן אינעם טאבעלע פענל, עס צוזאמשטעלן מיטן שכן, אדער רוקן די שורה און די קאלומנע. שלעפט די ליניע צווישן צוויי קאלומנעס צו מאכן איינע ברייטער.",
- "Make a price list, a menu or a timetable": "מאכן א פרייז ליסטע, א מעניו אדער א צייט־טאבעלע"
+ "Make a price list, a menu or a timetable": "מאכן א פרייז ליסטע, א מעניו אדער א צייט־טאבעלע",
+ "Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them. To make just one word bigger, pick it while typing and slide Size.": "קליקט אויף די ווערטער (אדער טאפל-קליקט מיט ארדענען). ציט א ווינקל זיי צו מאכן גרעסער אדער קלענער, א זייט צו מאכן די שורות לענגער אדער קירצער, און שלעפט דעם ראנד פון קעסטל זיי צו רירן. כדי צו מאכן נאר איין ווארט גרעסער, קלייבט עס אויס ביים טייפן און רוקט גרייס.",
+ "Font, size, color and the like now change only the words you picked, and Line up changes only their lines.": "דער שריפט, די גרייס, די קאליר און אזוי ווייטער טוישן יעצט נאר די ווערטער וואס איר האט אויסגעקליבן, און אויסשטעלן טוישט נאר זייערע שורות.",
+ "Not bold": "נישט דיק",
+ "Pick some words first, or click inside a word.": "קלייבט קודם אויס עטליכע ווערטער, אדער קליקט אינעווייניג אין א ווארט.",
+ "Thick letters, for a word or a heading that should stand out.": "דיקע אותיות, פאר א ווארט אדער א קעפל וואס זאל זיך ארויסשטעלן."
 }

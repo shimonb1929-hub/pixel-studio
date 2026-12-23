@@ -438,6 +438,7 @@ pulling in see-through pixels, so blurred photos keep solid edges.
 6. **Text** (done) — type on the design in English, Hebrew and Yiddish, with right-to-left text
    that never scrambles; quick headings, subheadings and paragraphs; 382 free fonts with live
    previews, found by what they're for, with Hebrew and Yiddish filters; size, boldness, italic, lining up, reading direction,
+   words of different sizes and looks in one text (Ctrl+B, I and U on picked words), headings lined up on their own,
    letter and line spacing; boxes that wrap their lines; text resizes, turns and saves like any
    object.
 7. **Shapes and the pen** (Illustrator) — a pen for curves with editable points (done); gradient

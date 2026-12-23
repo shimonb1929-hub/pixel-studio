@@ -708,7 +708,7 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
   if (!Array.isArray(value) || value.length > MAX_TEXT_LENGTH) damaged()
   const spans = value.map((span): TextSpan => {
     if (!isRecord(span) || !Number.isInteger(span.start) || !Number.isInteger(span.end) || !isRecord(span.style)) damaged()
-    const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps } = span.style
+    const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps, scale, align } = span.style
     const style: SpanStyle = {}
     for (const [key, flag] of [['underline', underline], ['strike', strike], ['smallCaps', smallCaps]] as const) {
       if (flag === undefined) continue
@@ -735,6 +735,14 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
     if (letterSpacing !== undefined) {
       if (!isBetween(letterSpacing, -1, 5)) damaged()
       style.letterSpacing = letterSpacing
+    }
+    if (scale !== undefined) {
+      if (!isBetween(scale, 0.001, 1000)) damaged()
+      style.scale = scale
+    }
+    if (align !== undefined) {
+      if (!TEXT_ALIGNS.includes(align as TextStyle['align'])) damaged()
+      style.align = align as TextStyle['align']
     }
     return { start: span.start as number, end: span.end as number, style }
   })

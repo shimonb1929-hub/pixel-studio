@@ -155,8 +155,8 @@ export function placeLetters(layer: TextLayer): PlacedText {
       for (const look of run.rtl ? looks.reverse() : looks) {
         const piece = layer.text.slice(look.start, look.end)
         ctx.font = cssFont(look.style)
-        ctx.letterSpacing = `${look.style.letterSpacing * style.size}px`
-        const baseline = line.baseline + raiseShift(look.style, style.size)
+        ctx.letterSpacing = `${look.style.letterSpacing * look.style.size}px`
+        const baseline = line.baseline + raiseShift(look.style)
         const from = x
         for (const word of words(piece, run.rtl, line.wordSpacing)) {
           if (word.text) x += placePiece(ctx, word.text, run.rtl, x, baseline, look.style, letters)
@@ -177,7 +177,7 @@ export function placeLetters(layer: TextLayer): PlacedText {
       const look = styleAt(layer.spans, style, line.end - 1)
       ctx.direction = 'ltr'
       ctx.font = cssFont(look)
-      placePiece(ctx, '-', false, x, line.baseline + raiseShift(look, style.size), look, letters)
+      placePiece(ctx, '-', false, x, line.baseline + raiseShift(look), look, letters)
       ctx.font = cssFont(style)
     }
   }

@@ -6,7 +6,7 @@ import type { SpanStyle, TextSpan, TextStyle } from '../editor/types.ts'
 
 // Letter spacing on a few letters is the space after each of them: on one letter, it's the room
 // between it and the next (pro: Kerning).
-export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'raise', 'letterSpacing', 'smallCaps'] as const
+export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'raise', 'letterSpacing', 'smallCaps', 'scale', 'align'] as const
 
 // Raised and lowered letters are this much of the text's size.
 export const RAISE_SIZE = 0.62
@@ -27,7 +27,7 @@ function differences(style: SpanStyle, base: TextStyle): SpanStyle {
     const value = style[key]
     if (value === undefined) continue
     const same =
-      key === 'color' ? String(value).toLowerCase() === base.color.toLowerCase() : key === 'letterSpacing' ? Math.abs(Number(value) - base.letterSpacing) < 1e-6 : (value || false) === (base[key] || false)
+      key === 'scale' ? Math.abs(Number(value) - 1) < 1e-3 : key === 'color' ? String(value).toLowerCase() === base.color.toLowerCase() : key === 'letterSpacing' ? Math.abs(Number(value) - base.letterSpacing) < 1e-6 : (value || false) === (base[key as Exclude<typeof key, 'scale'>] || false)
     if (!same) (kept as Record<string, unknown>)[key] = value
   }
   return kept
@@ -82,7 +82,7 @@ export function editSpans(spans: TextSpan[] | undefined, base: TextStyle, before
 
 // The full look of one letter.
 export function styleAt(spans: TextSpan[] | undefined, base: TextStyle, index: number): TextStyle {
-  for (const span of spans ?? []) if (index >= span.start && index < span.end) return withRaise({ ...base, ...span.style }, base)
+  for (const span of spans ?? []) if (index >= span.start && index < span.end) return fullLook(span.style, base)
   return base
 }
 
@@ -96,21 +96,43 @@ export function styledPieces(spans: TextSpan[] | undefined, base: TextStyle, fro
     if (span.start >= to) break
     if (span.start > at) pieces.push({ start: at, end: span.start, style: base })
     const end = Math.min(to, span.end)
-    pieces.push({ start: Math.max(at, span.start), end, style: withRaise({ ...base, ...span.style }, base) })
+    pieces.push({ start: Math.max(at, span.start), end, style: fullLook(span.style, base) })
     at = end
   }
   if (at < to) pieces.push({ start: at, end: to, style: base })
   return pieces
 }
 
-// Raised and lowered letters are smaller.
-function withRaise(style: TextStyle, base: TextStyle): TextStyle {
-  return style.raise ? { ...style, size: base.size * RAISE_SIZE } : style
+// A look on top of the text's own: words can be bigger or smaller than the rest, and raised and
+// lowered letters are smaller.
+function fullLook({ scale = 1, ...look }: SpanStyle, base: TextStyle): TextStyle {
+  const style = { ...base, ...look }
+  const size = base.size * scale * (style.raise ? RAISE_SIZE : 1)
+  return size === base.size ? style : { ...style, size }
 }
 
 // How far raised or lowered letters sit from the line, in design pixels (up is negative).
-export function raiseShift(style: TextStyle, baseSize: number): number {
-  return style.raise === 'up' ? -baseSize * 0.36 : style.raise === 'down' ? baseSize * 0.14 : 0
+export function raiseShift(style: TextStyle): number {
+  const size = style.size / RAISE_SIZE
+  return style.raise === 'up' ? -size * 0.36 : style.raise === 'down' ? size * 0.14 : 0
+}
+
+// How the paragraph starting at `start` lines up: its first letter decides (an empty last paragraph
+// goes on like the one before it).
+export function paragraphAlign(spans: TextSpan[] | undefined, base: TextStyle, text: string, start: number): TextStyle['align'] {
+  if (!spans?.length) return base.align
+  return styleAt(spans, base, Math.min(start, text.length - 1)).align
+}
+
+// The whole paragraphs that the letters from `start` to `end` are in, with their line breaks.
+export function wholeParagraphs(text: string, start: number, end: number): { start: number; end: number } {
+  const close = text.indexOf('\n', Math.max(start, end - 1))
+  return { start: text.lastIndexOf('\n', start - 1) + 1, end: close === -1 ? text.length : close + 1 }
+}
+
+// How much bigger or smaller than the text's own size letters with this look are.
+export function scaleOf(style: TextStyle, base: TextStyle): number {
+  return style.size / (style.raise ? RAISE_SIZE : 1) / base.size
 }
 
 // The look shared by every letter from `start` to `end`: each setting is the letters' common value,
@@ -119,7 +141,7 @@ export function sharedStyle(spans: TextSpan[] | undefined, base: TextStyle, star
   const pieces = styledPieces(spans, base, start, Math.max(end, start + 1))
   const shared: SpanStyle = {}
   for (const key of KEYS) {
-    const values = new Set(pieces.map((p) => p.style[key]))
+    const values = new Set(pieces.map((p) => (key === 'scale' ? Math.round(scaleOf(p.style, base) * 1000) / 1000 : p.style[key])))
     if (values.size === 1) (shared as Record<string, unknown>)[key] = [...values][0]
   }
   return shared

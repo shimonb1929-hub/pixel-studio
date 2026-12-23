@@ -1,5 +1,6 @@
-import { AlignCenter, AlignJustify, CaseUpper, AlignLeft, AlignRight, ChevronDown, CircleHelp, Columns2, FlipVertical2, Italic, LayoutGrid, List, ListOrdered, Minus, Plus, Search, Shapes, Spline, Strikethrough, Subscript, Superscript, Underline, WrapText, X, type LucideIcon } from 'lucide-react'
+import { AlignCenter, AlignJustify, CaseUpper, AlignLeft, AlignRight, ChevronDown, Bold, CircleHelp, Columns2, FlipVertical2, Italic, LayoutGrid, List, ListOrdered, Minus, Plus, Search, Shapes, Spline, Strikethrough, Subscript, Superscript, Underline, WrapText, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import { shortcut } from '../keys.ts'
 import type { Gradient } from '../editor/gradient.ts'
 import type { TabLeader, TextStyle } from '../editor/types.ts'
 import type { FontInfo } from '../text/fontCatalog.ts'
@@ -719,6 +720,7 @@ function TextMarks({ style, words, onStyle }: { style: TextStyle; words: boolean
             aria-label={mark.label}
             aria-pressed={mark.on}
             aria-disabled={mark.disabled ? true : undefined}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => !mark.disabled && mark.toggle()}
             className={`flex h-8 flex-1 items-center justify-center rounded-lg transition-colors ${
               mark.disabled ? 'cursor-default text-ink-3' : mark.on ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'
@@ -761,7 +763,7 @@ export function TextPanel(props: TextPanelProps) {
         {props.scope && (
           <p role="note" aria-live="polite" className={`rounded-lg px-2.5 py-2 text-[12px] leading-snug ${props.scope === 'words' ? 'bg-accent-soft text-accent' : 'bg-subtle text-ink-2'}`}>
             {props.scope === 'words'
-              ? t('Font, boldness, slant, color and letter spacing now change only the words you picked.')
+              ? t('Font, size, color and the like now change only the words you picked, and Line up changes only their lines.')
               : t('Changes go to all the text. To change just some words, pick them with the mouse first.')}
           </p>
         )}
@@ -831,11 +833,28 @@ export function TextPanel(props: TextPanelProps) {
           ) : (
             <p className="flex-1 text-[12px] text-ink-2">{t('This font comes in one boldness.')}</p>
           )}
+          {weights.length > 1 && (
+            <Tooltip title={t('Bold')} description={t('Thick letters, for a word or a heading that should stand out.')} shortcut={shortcut('mod', 'B')}>
+              <button
+                type="button"
+                aria-label={t('Bold')}
+                aria-pressed={style.weight >= 600}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => props.onStyle({ weight: nearestWeight(style.font, style.weight >= 600 ? 400 : 700) }, style.weight >= 600 ? t('Not bold') : t('Bold'))}
+                className={`flex h-8 w-9 items-center justify-center rounded-lg transition-colors ${
+                  style.weight >= 600 ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'
+                }`}
+              >
+                <Bold size={16} />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip title={t("Italic")} description={t("Slanted letters, for a word that should stand out a little.")}>
             <button
               type="button"
               aria-label={t("Italic")}
               aria-pressed={style.italic}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => props.onStyle({ italic: !style.italic }, style.italic ? t('Not italic') : t('Italic'))}
               className={`flex h-8 w-9 items-center justify-center rounded-lg transition-colors ${
                 style.italic ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'
@@ -849,7 +868,7 @@ export function TextPanel(props: TextPanelProps) {
         {!props.table && <TextMarks style={props.style} words={props.scope === 'words'} onStyle={props.onStyle} />}
         {props.signs && <SignsPicker {...props.signs} />}
 
-        <ChoiceRow label={t("Line up")} value={alignShown} choices={ALIGNS} onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
+        <ChoiceRow keepTyping label={t("Line up")} value={alignShown} choices={ALIGNS} onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
         {!props.table && (
           <ChoiceRow
             keepTyping

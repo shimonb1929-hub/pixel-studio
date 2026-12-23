@@ -476,10 +476,10 @@ export const GOALS: Goal[] = [
   {
     id: 'text-size',
     goal: msg('Make words bigger, smaller or move them'),
-    how: msg('Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them.'),
+    how: msg('Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them. To make just one word bigger, pick it while typing and slide Size.'),
     tool: 'text',
     pro: 'Type tool, Free Transform',
-    keywords: ['text size', 'font size', 'bigger text', 'smaller text', 'move text', 'resize text', 'stretch', 'handles', 'text box'],
+    keywords: ['text size', 'font size', 'bigger text', 'smaller text', 'move text', 'resize text', 'one word bigger', 'stretch', 'handles', 'text box'],
   },
   {
     id: 'rtl',

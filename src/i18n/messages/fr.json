@@ -2442,7 +2442,6 @@
  "Drag the edge to move the text": "Faites glisser le bord pour déplacer le texte",
  "Drag the round handle to turn the text": "Faites glisser la poignée ronde pour tourner le texte",
  "Make words bigger, smaller or move them": "Agrandir, réduire ou déplacer des mots",
- "Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them.": "Cliquez sur les mots (ou double-cliquez avec Disposer). Tirez un coin pour les agrandir ou les réduire, un côté pour allonger ou raccourcir les lignes, et faites glisser le bord du cadre pour les déplacer.",
  "Space between paragraphs": "Espace entre les paragraphes",
  "Extra room after each paragraph, so they stand apart without empty lines.": "Plus d’espace après chaque paragraphe, pour les séparer sans lignes vides.",
  "Change the space between letters, lines or paragraphs": "Changer l’espace entre les lettres, les lignes ou les paragraphes",
@@ -2704,7 +2703,6 @@
  "Click the text and press the Small capitals button in the Text panel, next to Line under. To change only some words, pick them while typing first.": "Cliquez sur le texte et appuyez sur le bouton Petites capitales dans le panneau Texte, à côté de Ligne dessous. Pour ne changer que quelques mots, choisissez-les d’abord en tapant.",
  "Double-click the text and put the cursor between the two letters. Press More in the Text panel and move Space between these two letters.": "Double-cliquez sur le texte et placez le curseur entre les deux lettres. Appuyez sur Plus dans le panneau Texte et réglez Espace entre ces deux lettres.",
  "Empty gap": "Espace vide",
- "Font, boldness, slant, color and letter spacing now change only the words you picked.": "La police, la graisse, l’inclinaison, la couleur et l’espacement des lettres changent maintenant seulement les mots choisis.",
  "Keep words whole": "Garder les mots entiers",
  "Line across": "Ligne en travers",
  "Long English words may break at the end of a line with a hyphen, so lines are more even and boxes with even edges have no big gaps.": "Les mots anglais longs peuvent se couper en fin de ligne avec un trait d’union, pour des lignes plus régulières et des cadres justifiés sans grands trous.",
@@ -4040,5 +4038,10 @@
  "This cell": "Cette case",
  "Turns the joined cell back into the cells it was made of. Its words stay in the first one.": "Retransforme la case jointe en ses cases d’origine. Ses mots restent dans la première.",
  "Choose Text, then Table, and type; Tab goes to the next cell. While typing in a cell, the Table panel can color it, join it with its neighbor or move its row and column. Pull the line between two columns to make one wider.": "Choisissez Texte, puis Tableau, et écrivez ; Tab passe à la case suivante. Pendant que vous écrivez dans une case, le panneau Tableau peut la colorer, la joindre à sa voisine ou déplacer sa ligne et sa colonne. Tirez la ligne entre deux colonnes pour en élargir une.",
- "Make a price list, a menu or a timetable": "Faire une liste de prix, un menu ou un emploi du temps"
+ "Make a price list, a menu or a timetable": "Faire une liste de prix, un menu ou un emploi du temps",
+ "Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them. To make just one word bigger, pick it while typing and slide Size.": "Cliquez sur les mots (ou double-cliquez avec Disposer). Tirez un coin pour les agrandir ou les réduire, un côté pour allonger ou raccourcir les lignes, et faites glisser le bord du cadre pour les déplacer. Pour agrandir un seul mot, choisissez-le pendant la saisie et faites glisser Taille.",
+ "Font, size, color and the like now change only the words you picked, and Line up changes only their lines.": "La police, la taille, la couleur et le reste changent maintenant seulement les mots choisis, et Aligner change seulement leurs lignes.",
+ "Not bold": "Pas en gras",
+ "Pick some words first, or click inside a word.": "Choisissez d’abord des mots, ou cliquez dans un mot.",
+ "Thick letters, for a word or a heading that should stand out.": "Des lettres épaisses, pour un mot ou un titre qui doit ressortir."
 }

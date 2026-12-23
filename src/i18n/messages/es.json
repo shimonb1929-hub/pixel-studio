@@ -2442,7 +2442,6 @@
  "Drag the edge to move the text": "Arrastra el borde para mover el texto",
  "Drag the round handle to turn the text": "Arrastra el asa redonda para girar el texto",
  "Make words bigger, smaller or move them": "Hacer las palabras más grandes, más pequeñas o moverlas",
- "Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them.": "Haz clic en las palabras (o doble clic con Organizar). Tira de una esquina para hacerlas más grandes o más pequeñas, de un lado para alargar o acortar las líneas, y arrastra el borde del recuadro para moverlas.",
  "Space between paragraphs": "Espacio entre párrafos",
  "Extra room after each paragraph, so they stand apart without empty lines.": "Más espacio después de cada párrafo, para separarlos sin líneas vacías.",
  "Change the space between letters, lines or paragraphs": "Cambia el espacio entre letras, líneas o párrafos",
@@ -2704,7 +2703,6 @@
  "Click the text and press the Small capitals button in the Text panel, next to Line under. To change only some words, pick them while typing first.": "Haz clic en el texto y pulsa el botón Versalitas en el panel Texto, junto a Línea debajo. Para cambiar solo algunas palabras, elígelas primero mientras escribes.",
  "Double-click the text and put the cursor between the two letters. Press More in the Text panel and move Space between these two letters.": "Haz doble clic en el texto y pon el cursor entre las dos letras. Pulsa Más en el panel Texto y mueve Espacio entre estas dos letras.",
  "Empty gap": "Hueco vacío",
- "Font, boldness, slant, color and letter spacing now change only the words you picked.": "La fuente, el grosor, la inclinación, el color y el espacio entre letras ahora cambian solo las palabras que elegiste.",
  "Keep words whole": "Mantener palabras enteras",
  "Line across": "Línea de lado a lado",
  "Long English words may break at the end of a line with a hyphen, so lines are more even and boxes with even edges have no big gaps.": "Las palabras largas en inglés pueden partirse al final de una línea con un guion, así las líneas quedan más parejas y los cuadros con bordes parejos no tienen huecos grandes.",
@@ -4040,5 +4038,10 @@
  "This cell": "Esta celda",
  "Turns the joined cell back into the cells it was made of. Its words stay in the first one.": "Vuelve a separar la celda unida en las que era. Sus palabras se quedan en la primera.",
  "Choose Text, then Table, and type; Tab goes to the next cell. While typing in a cell, the Table panel can color it, join it with its neighbor or move its row and column. Pull the line between two columns to make one wider.": "Elige Texto, luego Tabla, y escribe; Tab pasa a la celda siguiente. Mientras escribes en una celda, el panel Tabla puede colorearla, unirla con la de al lado o mover su fila y su columna. Arrastra la línea entre dos columnas para ensanchar una.",
- "Make a price list, a menu or a timetable": "Hacer una lista de precios, un menú o un horario"
+ "Make a price list, a menu or a timetable": "Hacer una lista de precios, un menú o un horario",
+ "Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them. To make just one word bigger, pick it while typing and slide Size.": "Haz clic en las palabras (o doble clic con Organizar). Tira de una esquina para hacerlas más grandes o más pequeñas, de un lado para alargar o acortar las líneas, y arrastra el borde del recuadro para moverlas. Para agrandar solo una palabra, elígela mientras escribes y desliza Tamaño.",
+ "Font, size, color and the like now change only the words you picked, and Line up changes only their lines.": "La fuente, el tamaño, el color y demás ahora cambian solo las palabras que elegiste, y Alinear cambia solo sus líneas.",
+ "Not bold": "Sin negrita",
+ "Pick some words first, or click inside a word.": "Elige primero algunas palabras, o haz clic dentro de una.",
+ "Thick letters, for a word or a heading that should stand out.": "Letras gruesas, para una palabra o un título que deba destacar."
 }

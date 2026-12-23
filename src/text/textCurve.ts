@@ -101,7 +101,7 @@ function straightGlyphs(layer: TextLayer, layout: TextLayout): StraightGlyph[] {
       const looks = styledPieces(layer.spans, style, run.start, run.end)
       for (const look of run.rtl ? looks.reverse() : looks) {
         ctx.font = cssFont(look.style)
-        ctx.letterSpacing = `${look.style.letterSpacing * style.size}px`
+        ctx.letterSpacing = `${look.style.letterSpacing * look.style.size}px`
         const piece = layer.text.slice(look.start, look.end)
         const total = ctx.measureText(piece).width
         const letters = splitLetters(piece, look.start)

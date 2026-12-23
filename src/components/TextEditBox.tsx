@@ -4,8 +4,8 @@ import { photoPlacement } from '../editor/photoFill.ts'
 import type { Point, TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
 import { fontStack } from '../text/fonts.ts'
 import { hasRtlLetters, resolveAlign, type DropCap, type TabGap, type TextLayout } from '../text/layout.ts'
-import { editSpans, raiseShift, styledPieces, tidySpans } from '../text/spans.ts'
-import { dropCapShift, dropCapStyle, straightBox, textLayout } from '../text/textLayer.ts'
+import { editSpans, paragraphAlign, raiseShift, scaleOf, styledPieces, tidySpans } from '../text/spans.ts'
+import { dropCapShift, dropCapStyle, straightBox, textLayout, textRowHeight } from '../text/textLayer.ts'
 import { avoidMargins } from '../text/avoid.ts'
 import { isCurved } from '../text/textCurve.ts'
 import { language, t } from '../i18n/i18n.ts'
@@ -63,7 +63,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     if (shown.current && shown.current.text === layer.text && shown.current.spans === spans && shown.current.gap === gap && shown.current.cap === cap && shown.current.marks === marksKey) return
     const focused = document.activeElement === el
     const keep = focused ? selectedRange(el) : null
-    paint(el, layer.text, layer.spans, style, !!layer.photo, gap, layout.dropCap && capLook(layer, layout.dropCap), marks)
+    paint(el, layer.text, layer.spans, style, !!layer.photo, gap, layout.dropCap && capLook(layer, layout.dropCap), marks, layer.wrap && !!layer.avoid?.length, layer.wrap && !isCurved(layer))
     shown.current = { text: layer.text, spans, gap, cap, marks: marksKey }
     if (keep) selectRange(el, keep.start, keep.end)
   })
@@ -159,7 +159,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   const matrix = `matrix(${a}, ${b}, ${c}, ${d}, ${e}, ${f})`
   // Text that flows around pictures and shapes: blocks floating at the sides of each row keep the
   // same room free as on the design, so the lines wrap the same way while typing.
-  const lineHeight = style.size * style.lineHeight
+  const lineHeight = wraps && layer.avoid?.length ? textRowHeight(layer) : style.size * style.lineHeight
   // A list's markers go inside the room each row has, so a row with something beside it starts
   // its words that much further in.
   const indent = layout.indent ?? 0
@@ -180,7 +180,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
             className="absolute whitespace-pre"
             style={{
               left: marker.x,
-              top: layout.lines[marker.line].top,
+              top: marker.baseline - layout.baseline,
               fontFamily: fontStack(style.font),
               fontSize: `${style.size}px`,
               fontWeight: style.weight,
@@ -265,7 +265,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
           fontVariantCaps: style.smallCaps ? 'small-caps' : 'normal',
           ...decorationCss(style),
           letterSpacing: `${style.letterSpacing * style.size}px`,
-          lineHeight: `${style.size * style.lineHeight}px`,
+          lineHeight: `${lineHeight}px`,
           color: through ? 'transparent' : style.color,
           caretColor: style.gradient && !layer.photo ? style.gradient.stops[0].color : style.color,
           // A photo or gradient shows through the letters, like on the design.
@@ -281,6 +281,10 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
           hyphenateCharacter: '"-"',
           // A list keeps room for its markers at the side lines start from.
           paddingInlineStart: layout.indent ?? 0,
+          // Text that isn't wrapped has a little room beside it for the next letter; paragraphs lined
+          // up their own way leave it out.
+          ['--text-width' as string]: `${width - (layout.indent ?? 0)}px`,
+          ['--text-start' as string]: `${-offset}px`,
         }}
       />
     </div>
@@ -391,7 +395,7 @@ function TabLeaders({ layout, style, matrix, width, height }: { layout: TextLayo
   for (const line of layout.lines) {
     let x = line.x
     for (const run of line.runs) {
-      if (run.tab?.leader) leaders.push({ x, top: line.top, baseline: line.baseline, tab: run.tab })
+      if (run.tab?.leader) leaders.push({ x, top: line.baseline - layout.baseline, baseline: line.baseline, tab: run.tab })
       x += run.width
     }
   }
@@ -432,33 +436,41 @@ function TabLeaders({ layout, style, matrix, width, height }: { layout: TextLayo
 // Fills the box with the text, each different look in its own piece. With room between
 // paragraphs (`gap`), each paragraph gets its own block. A big first letter goes first, in a box
 // of its own.
-function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, base: TextStyle, photoInside = false, gap = 0, cap?: CapLook, marks: LineMarks = { tabs: [], hyphens: [] }) {
+function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, base: TextStyle, photoInside = false, gap = 0, cap?: CapLook, marks: LineMarks = { tabs: [], hyphens: [] }, evenRows = false, wraps = true) {
   const tabs = new Map(marks.tabs)
   const hyphens = new Set(marks.hyphens)
   el.replaceChildren()
   let into: HTMLElement = el
-  const paragraph = () => {
+  // Paragraphs lined up their own way get blocks of their own too.
+  const blocks = gap > 0 || !!spans?.some((span) => span.style.align)
+  const paragraph = (start: number) => {
     const block = document.createElement('span')
     block.setAttribute(PARAGRAPH, '')
     block.style.display = 'block'
     // Each paragraph still reads the way its first letter does.
     block.style.unicodeBidi = 'inherit'
+    const align = paragraphAlign(spans, base, text, start)
+    block.style.textAlign = align === 'auto' ? 'start' : align
+    if (!wraps) {
+      block.style.width = 'var(--text-width)'
+      block.style.marginLeft = 'var(--text-start)'
+    }
     el.appendChild(block)
     into = block
   }
-  if (gap > 0) paragraph()
+  if (blocks) paragraph(0)
   if (cap) into.appendChild(capNode(cap, base, photoInside))
   for (const piece of styledPieces(spans, base, cap ? cap.cap.end : 0, text.length)) {
     const whole = text.slice(piece.start, piece.end)
     // Cut at each line break (kept with the paragraph it ends) when paragraphs have blocks.
-    const parts = gap > 0 ? (whole.match(/[^\n]*\n|[^\n]+/g) ?? []) : [whole]
+    const parts = blocks ? (whole.match(/[^\n]*\n|[^\n]+/g) ?? []) : [whole]
     let at = piece.start
     for (const part of parts) {
-      into.appendChild(pieceNode(part, piece.style, base, photoInside, at, tabs, hyphens))
+      into.appendChild(pieceNode(part, piece.style, base, photoInside, at, tabs, hyphens, evenRows))
       at += part.length
-      if (gap > 0 && part.endsWith('\n')) {
+      if (blocks && part.endsWith('\n')) {
         into.style.marginBottom = `${gap}px`
-        paragraph()
+        paragraph(at)
       }
     }
   }
@@ -505,24 +517,27 @@ function lettersNode(text: string, at: number, tabs?: Map<number, number>, hyphe
 }
 
 // One piece of text with one look: plain letters, or letters in a piece that shows their look.
-function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside: boolean, at = 0, tabs?: Map<number, number>, hyphens?: Set<number>): Node {
+function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside: boolean, at = 0, tabs?: Map<number, number>, hyphens?: Set<number>, evenRows = false): Node {
   const letters = lettersNode(text, at, tabs, hyphens)
   if (style === base) return letters
   const look = document.createElement('span')
-  const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps } = style
-  look.dataset.look = JSON.stringify({ font, weight, italic, color, underline: !!underline, strike: !!strike, raise: raise ?? null, letterSpacing, smallCaps: !!smallCaps })
+  const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps, align } = style
+  const scale = Math.round(scaleOf(style, base) * 1000) / 1000
+  look.dataset.look = JSON.stringify({ font, weight, italic, color, underline: !!underline, strike: !!strike, raise: raise ?? null, letterSpacing, smallCaps: !!smallCaps, scale, align })
   look.style.fontFamily = fontStack(style.font)
   look.style.fontWeight = String(style.weight)
   look.style.fontStyle = style.italic ? 'italic' : 'normal'
   look.style.fontVariantCaps = style.smallCaps ? 'small-caps' : 'normal'
   // Space after these letters only (on one letter: the room between it and the next).
-  if (style.letterSpacing !== base.letterSpacing) look.style.letterSpacing = `${style.letterSpacing * base.size}px`
+  if (style.letterSpacing !== base.letterSpacing || style.size !== base.size) look.style.letterSpacing = `${style.letterSpacing * style.size}px`
+  // Bigger words make their line taller, just as on the design. Other looks never do.
+  look.style.lineHeight = scale > 1 && !raise && !evenRows ? `${style.size * style.lineHeight}px` : '0'
+  if (style.size !== base.size) look.style.fontSize = `${style.size}px`
   Object.assign(look.style, decorationCss(style))
   if (raise) {
-    // Smaller, and moved off the line without making the line taller (as on the design).
-    look.style.fontSize = `${style.size}px`
+    // Moved off the line without making the line taller (as on the design).
     look.style.position = 'relative'
-    look.style.top = `${raiseShift(style, base.size)}px`
+    look.style.top = `${raiseShift(style)}px`
   }
   // Words without a color of their own let the text's photo or gradient show through.
   if (style.color !== base.color || (!base.gradient && !photoInside)) look.style.color = style.color

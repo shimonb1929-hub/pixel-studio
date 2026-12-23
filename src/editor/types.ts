@@ -262,7 +262,12 @@ export type TabLeader = 'dots' | 'line'
 export type TextRaise = 'up' | 'down'
 
 // How some letters look different from the rest of their text: only what differs is kept.
-export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | 'color' | 'underline' | 'strike' | 'raise' | 'letterSpacing' | 'smallCaps'>>
+export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | 'color' | 'underline' | 'strike' | 'raise' | 'letterSpacing' | 'smallCaps'>> & {
+  // Bigger or smaller than the rest of the text: 2 is twice its size.
+  scale?: number
+  // How the paragraph these letters are in lines up. Its first letter decides.
+  align?: TextAlign
+}
 
 // Letters from `start` up to `end` that look different. Spans never overlap and are in order.
 export interface TextSpan {
