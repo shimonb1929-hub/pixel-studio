@@ -37,6 +37,29 @@ test('scissors dragged across a rectangle cut it into two shapes', async ({ page
   expectColor(await designPixel(page, size, 280, 150), BLUE)
 })
 
+test('scissors cut the shape they cross, also when the one drawn last is still picked', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  await draw(page, size, 'Rectangle', [40, 100], [140, 200])
+  await draw(page, size, 'Rectangle', [240, 100], [340, 200])
+  await page.keyboard.press('k')
+  await drag(page, size, [
+    [90, 50],
+    [90, 250],
+  ])
+  expect(await undoLabel(page)).toContain('Undo cut shape')
+  expect(await shapeCount(page)).toBe(3)
+  // The picked shape alone is cut when the line crosses it too.
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('v')
+  await clickAt(page, size, 290, 150)
+  await page.keyboard.press('k')
+  await drag(page, size, [
+    [20, 150],
+    [380, 150],
+  ])
+  expect(await shapeCount(page)).toBe(3)
+})
+
 test('the eraser rubs out part of a picked shape and it stays a shape', async ({ page }) => {
   const size = await newDesign(page, 400, 300)
   await draw(page, size, 'Rectangle', [100, 100], [300, 200])
