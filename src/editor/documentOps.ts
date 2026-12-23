@@ -1,11 +1,17 @@
 import { createCanvas, getContext2d, MAX_DOCUMENT_SIDE } from './document.ts'
+import { scaleEffects } from './effects.ts'
 import type { Rect } from './geometry.ts'
 import { selectionInfo, translateSelection } from './selection.ts'
 import { boxFromRect, normalizeAngle, type TransformBox } from './transform.ts'
-import type { EditorDocument, Layer, PixelLayer } from './types.ts'
+import type { EditorDocument, Guides, Layer, PixelLayer } from './types.ts'
 
 // Changes that apply to the whole design at once. Each returns a new design and leaves every
 // original canvas untouched, so undo can bring them back.
+
+// The guide lines, still on the same spot of the design after a change.
+function movedGuides(doc: EditorDocument, x: (at: number) => number, y: (at: number) => number): { guides?: Guides } {
+  return doc.guides ? { guides: { x: doc.guides.x.map((at) => Math.round(x(at))), y: doc.guides.y.map((at) => Math.round(y(at))) } } : {}
+}
 
 // Crops to a rectangle (design coordinates). Nothing outside it is thrown away: layers keep
 // their pixels, so cropping again bigger, or undoing, brings them back.
@@ -20,7 +26,7 @@ export function cropDocument(doc: EditorDocument, rect: Rect): EditorDocument {
     if (layer.kind === 'raster' && !layer.box) return { ...layer, x: layer.x - x, y: layer.y - y }
     return { ...layer, box: { ...layer.box!, cx: layer.box!.cx - x, cy: layer.box!.cy - y } }
   })
-  return { ...doc, width, height, layers, selection }
+  return { ...doc, width, height, layers, selection, ...movedGuides(doc, (gx) => gx - x, (gy) => gy - y) }
 }
 
 // Redraws a plain pixel layer through a canvas transform onto a fresh canvas. Used for quarter
@@ -64,11 +70,20 @@ export function resizeDocument(doc: EditorDocument, width: number, height: numbe
     const sideways = Math.abs(Math.cos(box.rotation)) < 1e-9
     // Text grows evenly, so its letters keep their shape.
     const [fw, fh] = layer.kind === 'text' || layer.kind === 'table' ? [even, even] : straight ? [sx, sy] : sideways ? [sy, sx] : [even, even]
-    return withBox(layer, { ...box, cx: box.cx * sx, cy: box.cy * sy, width: box.width * fw, height: box.height * fh }, even)
+    return withLooksScaled(withBox(layer, { ...box, cx: box.cx * sx, cy: box.cy * sy, width: box.width * fw, height: box.height * fh }, even), even)
   })
   // Margins and column gaps grow with the design, so the layout keeps its look.
   const layout = doc.layout && { ...doc.layout, margin: Math.round(doc.layout.margin * even), gap: Math.round(doc.layout.gap * even) }
-  return { ...doc, width, height, layers, selection: null, ...(layout ? { layout } : {}) }
+  return { ...doc, width, height, layers, selection: null, ...(layout ? { layout } : {}), ...movedGuides(doc, (x) => x * sx, (y) => y * sy) }
+}
+
+// Shadows, a pattern's little shapes and the space text keeps grow with the layer they are on.
+function withLooksScaled(layer: Layer, scale: number): Layer {
+  const next = { ...layer }
+  if (next.effects) next.effects = scaleEffects(next.effects, scale)
+  if (next.textWrap) next.textWrap = { ...next.textWrap, gap: next.textWrap.gap * scale }
+  if (next.kind === 'shape' && next.fill.kind === 'pattern') next.fill = { ...next.fill, pattern: { ...next.fill.pattern, size: next.fill.pattern.size * scale } }
+  return next
 }
 
 // Turns the whole design a quarter turn: 1 is clockwise, -1 counterclockwise.
@@ -102,7 +117,9 @@ export function rotateDocument(doc: EditorDocument, direction: 1 | -1): EditorDo
     const center = direction === 1 ? { cx: doc.height - box.cy, cy: box.cx } : { cx: box.cy, cy: doc.width - box.cx }
     return withBox(layer, { ...box, ...center, rotation: normalizeAngle(box.rotation + (direction * Math.PI) / 2) })
   })
-  return { ...doc, width: doc.height, height: doc.width, layers, selection: null }
+  const { guides } = doc
+  const turned = guides && (direction === 1 ? { x: guides.y.map((y) => doc.height - y), y: guides.x } : { x: guides.y, y: guides.x.map((x) => doc.width - x) })
+  return { ...doc, width: doc.height, height: doc.width, layers, selection: null, ...(turned ? { guides: turned } : {}) }
 }
 
 // Mirrors the whole design left-to-right or top-to-bottom.
