@@ -192,6 +192,11 @@ export function paintPage(
   fallback?: string,
 ): void {
   if (page.background && page.pageGradient) {
+    // Where the gradient is see-through, the color given for see-through pages shows.
+    if (fallback && page.pageGradient.stops.some((stop) => stop.opacity < 1)) {
+      ctx.fillStyle = fallback
+      ctx.fillRect(rect.x, rect.y, rect.width, rect.height)
+    }
     ctx.save()
     ctx.translate(width / 2, height / 2)
     ctx.fillStyle = canvasGradient(ctx, page.pageGradient, width, height)

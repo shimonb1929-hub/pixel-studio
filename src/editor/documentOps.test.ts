@@ -97,6 +97,24 @@ describe('whole-design changes on objects', () => {
     expect(box.rotation).toBeCloseTo(Math.PI / 2)
   })
 
+  it('resizing grows shadows, patterns and the space around things with everything else', () => {
+    const pattern = { kind: 'dots' as const, color: '#ff0000', background: null, size: 10, angle: 30 }
+    const shadow = { color: '#000000', opacity: 0.5, blur: 6, distance: 8, angle: 45 }
+    const layer = star({ fill: { kind: 'pattern', pattern }, effects: { shadow, glow: null, outline: { color: '#ffffff', width: 3 } }, textWrap: { mode: 'shape', gap: 12 } })
+    const big = resizeDocument({ ...design(), layers: [layer] }, 800, 600).layers[0] as ShapeLayer
+    expect(big.effects).toMatchObject({ shadow: { blur: 12, distance: 16, angle: 45 }, outline: { width: 6 } })
+    expect(big.fill).toEqual({ kind: 'pattern', pattern: { ...pattern, size: 20 } })
+    expect(big.textWrap).toEqual({ mode: 'shape', gap: 24 })
+  })
+
+  it('guide lines stay on the same spot of the design', () => {
+    const guided = { ...design(), guides: { x: [100], y: [60] } }
+    expect(cropDocument(guided, { x: 50, y: 20, width: 200, height: 100 }).guides).toEqual({ x: [50], y: [40] })
+    expect(resizeDocument(guided, 800, 900).guides).toEqual({ x: [200], y: [180] })
+    expect(rotateDocument(guided, 1).guides).toEqual({ x: [240], y: [100] })
+    expect(rotateDocument(guided, -1).guides).toEqual({ x: [60], y: [300] })
+  })
+
   it('a flip mirrors boxes', () => {
     const flipped = flipDocument(design(), 'horizontal')
     expect(flipped.layers[1].box).toMatchObject({ cx: 300, cy: 50, width: -40, height: 20 })

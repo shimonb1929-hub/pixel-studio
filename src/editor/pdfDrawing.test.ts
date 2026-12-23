@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildPdf } from './pdf.ts'
 import { inks, PdfPath, shapeIsLines, toInks } from './pdfDrawing.ts'
+import { SvgPath } from './svgExport.ts'
 import type { ShapeLayer } from './types.ts'
 
 const square = (outline: ShapeLayer['outline']): ShapeLayer => ({
@@ -47,6 +48,12 @@ describe('print-shop PDF', () => {
     oval.ellipse(0, 0, 5, 3)
     expect(oval.d.startsWith('5 0 m ')).toBe(true)
     expect(oval.d.match(/ c /g)).toHaveLength(4)
+  })
+
+  it('starts ovals in the same place in SVG as on the design, so dots and dashes sit the same', () => {
+    const oval = new SvgPath()
+    oval.ellipse(0, 0, 5, 3)
+    expect(oval.d).toBe('M5 0A5 3 0 1 1 -5 0A5 3 0 1 1 5 0Z')
   })
 
   it('draws plain outlines as lines, and outlines inside or outside the edge as pictures', () => {

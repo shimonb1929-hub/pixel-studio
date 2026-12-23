@@ -28,9 +28,11 @@ export interface PdfInkImage {
 
 // A page drawn with real lines and letters for print shops: drawing commands (PDF content), the
 // pictures they show by name (/Im0, /Im1…) and the ways of mixing they use by name (/GS0, /GS1…:
-// how solid, and the blend mode). Colors are in print inks.
+// how solid, and the blend mode). Colors are in print inks. Parts put together before they're mixed
+// with the page, like a see-through shape with an outline, are drawn by name too (/Fm0, /Fm1…).
 export interface PdfDrawing {
   content: string
+  groups?: string[]
   images: PdfInkImage[]
   states: { opacity: number; blend?: string }[]
 }
@@ -154,6 +156,12 @@ export function buildPdf(pages: PdfPage[], title: string, date = new Date()): Ui
         }
         set(object, stream(`/Type /XObject /Subtype /Image /Width ${picture.width} /Height ${picture.height} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /FlateDecode${mask}`, picture.data))
         xObjects.push(`/Im${i} ${object} 0 R`)
+      })
+      drawing.groups?.forEach((part, i) => {
+        const object = reserve()
+        // As big as any page, in the design's own measure.
+        set(object, stream('/Type /XObject /Subtype /Form /BBox [-100000 -100000 100000 100000] /Resources << >> /Group << /Type /Group /S /Transparency /I true /CS /DeviceCMYK >>', encoder.encode(part)))
+        xObjects.push(`/Fm${i} ${object} 0 R`)
       })
       if (drawing.states.length) {
         states = ` /ExtGState << ${drawing.states.map((s, i) => `/GS${i} << /Type /ExtGState /ca ${num(s.opacity)} /CA ${num(s.opacity)}${s.blend ? ` /BM /${s.blend}` : ''} >>`).join(' ')} >>`

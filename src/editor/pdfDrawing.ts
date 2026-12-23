@@ -1,11 +1,11 @@
 import { isNeutral } from './adjust.ts'
 import { hexToCmyk, normalizeHex } from './color.ts'
-import { adjustedLayer, drawLayer } from './compose.ts'
+import { drawLayer, layerArea } from './compose.ts'
 import { createCanvas, getContext2d } from './document.ts'
-import { effectsReach, hasEffects, type BlendMode } from './effects.ts'
-import { intersectRect, unionRect, type Rect } from './geometry.ts'
+import { hasEffects, type BlendMode } from './effects.ts'
+import type { Rect } from './geometry.ts'
 import { paintPage } from './gradient.ts'
-import { arrowHead, arrowWidth, canFill, fillRule, hasArrow, isLineShape, layerBounds, outlineCap, outlineDash, outlineIsPlain, outlineJoin, shapePath, type PathSink } from './objects.ts'
+import { arrowHead, arrowWidth, canFill, fillRule, hasArrow, isLineShape, outlineCap, outlineDash, outlineIsPlain, outlineJoin, partsOverlap, shapePath, type PathSink } from './objects.ts'
 import type { PdfDrawing, PdfInkImage } from './pdf.ts'
 import type { PdfLayout } from './pdfLayout.ts'
 import { letterOutline } from './pdfLetters.ts'
@@ -196,15 +196,6 @@ export function toInks(rgba: Uint8ClampedArray): { inks: Uint8Array; alpha: Uint
   return { inks: out, alpha: solid ? null : alpha }
 }
 
-// Where a layer shows: its box, what its adjustments and effects reach, within the page.
-function layerArea(doc: EditorDocument, layer: Layer, page: Rect): Rect | null {
-  let bounds = layerBounds(layer)
-  const adjusted = adjustedLayer(doc, layer)
-  if (adjusted) bounds = unionRect(bounds, { x: adjusted.x, y: adjusted.y, width: adjusted.canvas.width, height: adjusted.canvas.height })!
-  const reach = effectsReach(layer.effects)
-  return intersectRect({ x: bounds.x - reach, y: bounds.y - reach, width: bounds.width + 2 * reach, height: bounds.height + 2 * reach }, page)
-}
-
 // A picture of part of the page at print detail, drawn by `draw` in design coordinates.
 async function picture(area: Rect, scale: number, draw: (ctx: CanvasRenderingContext2D) => void): Promise<{ image: PdfInkImage; area: Rect } | null> {
   const x = Math.floor(area.x * scale) / scale
@@ -230,6 +221,7 @@ export async function pageDrawing(doc: EditorDocument, layout: PdfLayout): Promi
   const k = imageBox.width / area.width
   const images: PdfInkImage[] = []
   const states: PdfDrawing['states'] = []
+  const groups: string[] = []
   const stateIndex = new Map<string, number>()
   // From the design (y down, in design pixels) to the page.
   let content = `q\n${matrixOps(new DOMMatrix([k, 0, 0, -k, imageBox.x - area.x * k, pageHeight - imageBox.y + area.y * k]))}${n(area.x)} ${n(area.y)} ${n(area.width)} ${n(area.height)} re W n\n`
@@ -278,7 +270,10 @@ export async function pageDrawing(doc: EditorDocument, layout: PdfLayout): Promi
         drawn += ops
       }
     }
-    if (drawn !== null) content += drawn
+    if (drawn !== null && mixed && partsOverlap(layer)) {
+      groups.push(drawn)
+      content += `/Fm${groups.length - 1} Do\n`
+    } else if (drawn !== null) content += drawn
     else {
       const where = layerArea(doc, layer, area)
       const made = where && (await picture(where, scale, (ctx) => drawLayer(ctx, doc, layer, { blend: false })))
@@ -287,5 +282,5 @@ export async function pageDrawing(doc: EditorDocument, layout: PdfLayout): Promi
     content += 'Q\n'
   }
   content += 'Q\n'
-  return { content, images, states }
+  return { content, images, states, groups }
 }

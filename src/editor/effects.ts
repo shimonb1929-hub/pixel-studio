@@ -593,6 +593,10 @@ export function effectsOnTop(data: Uint8ClampedArray, width: number, height: num
 export interface DrawOptions {
   // False draws the layer as if it were alone (for small previews of one layer).
   blend?: boolean
+  // True when parts of the layer lie over each other, like an outline over its fill. See-through or
+  // mixed with what's below, it's put together first, so it stays one thing: the fill never shows
+  // through the outline.
+  together?: boolean
 }
 
 interface GroupCache {
@@ -629,7 +633,7 @@ export function drawWithEffects(
   options: DrawOptions = {},
 ): void {
   const mode = options.blend === false ? 'normal' : (blend ?? 'normal')
-  if (!hasEffects(effects)) {
+  if (!hasEffects(effects) && !(options.together && (mode !== 'normal' || ctx.globalAlpha < 1))) {
     if (mode === 'normal') {
       draw(ctx)
       return
@@ -666,7 +670,7 @@ export function drawWithEffects(
     if (rect.width * rect.height > MAX_EFFECT_PIXELS) rect = intersectRect(whole, snapRect(grow(visible, reach)))!
     const area = rect.width * rect.height
     const shrink = area > MAX_EFFECT_PIXELS ? Math.sqrt(MAX_EFFECT_PIXELS / area) : 1
-    group = { key, rect, canvas: renderGroup(ctx, effects, rect, m, anchorX, anchorY, draw, shrink, bounds) }
+    group = { key, rect, canvas: renderGroup(ctx, effects ?? NO_EFFECTS, rect, m, anchorX, anchorY, draw, shrink, bounds) }
     const next = [group, ...kept.filter((g) => g.key !== key)].slice(0, KEEP_SIZES)
     groups.set(cacheKey, next)
   }
@@ -698,6 +702,7 @@ function renderGroup(
   cctx.setTransform(m.a * shrink, m.b * shrink, m.c * shrink, m.d * shrink, (m.e - anchorX - rect.x) * shrink, (m.f - anchorY - rect.y) * shrink)
   draw(cctx)
   cctx.setTransform(1, 0, 0, 1, 0, 0)
+  if (!hasEffects(effects)) return content
 
   const image = cctx.getImageData(0, 0, width, height)
   const alpha = new Uint8ClampedArray(width * height)

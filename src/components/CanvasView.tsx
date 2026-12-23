@@ -1406,10 +1406,10 @@ export function CanvasView(props: CanvasViewProps) {
     const draft = shapes.draft({ cx: 0, cy: 0, width: 1, height: 1, rotation: 0 })
     const line = draft.geometry.type === 'line'
     const p = propsRef.current
-    let box: TransformBox
-    if (drag.moved) {
-      box = shapeDragBox(drag, line, draft.outline?.width ?? 1)
-    } else {
+    let box = shapeDragBox(drag, line, draft.outline?.width ?? 1)
+    // A press that slipped a little is taken as a click: lining up would squash so small a shape to
+    // a speck nobody can see.
+    if (!drag.moved || Math.max(box.width, line ? 0 : box.height) * p.viewport.zoom < SNAP_DISTANCE) {
       const hit = layerAt(p.doc, drag.start, 3 / p.viewport.zoom)
       if (hit && hit.kind !== 'raster') {
         shapes.onPick(hit.id)

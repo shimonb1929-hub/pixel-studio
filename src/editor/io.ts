@@ -106,7 +106,7 @@ export async function openDesignFileWithNote(file: File): Promise<{ doc: EditorD
     }
   }
   if (file.type && !file.type.startsWith('image/') && !(await isHeic(file))) {
-    throw new Error(`"${file.name}" is not a picture or a Pixel Studio project.`)
+    throw new Error(t('"{name}" is not a picture or a Pixel Studio project.', { name: file.name }))
   }
   const canvas = await imageFileToCanvas(file)
   if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
@@ -176,7 +176,10 @@ function gifFrames(doc: EditorDocument, everyPage: boolean): GifFrame[] {
 export async function exportDocument(doc: EditorDocument, format: ExportFormat, quality: number, pdf?: PdfSettings, extras: ExportExtras = {}): Promise<Blob> {
   if (format === 'project') return encodeProject(doc)
   await loadDesignFonts(doc)
-  if (format === 'pdf') return exportPdf(doc, pdf ?? { purpose: 'print', widthInches: 0, bleed: false, cropMarks: false })
+  if (format === 'pdf') {
+    for (const page of pageDocuments(doc)) await loadDesignFonts(page)
+    return exportPdf(doc, pdf ?? { purpose: 'print', widthInches: 0, bleed: false, cropMarks: false })
+  }
   if (format === 'svg') return exportSvg(doc)
   if (format === 'psd') return exportPsd(doc)
   if (format === 'gif') {

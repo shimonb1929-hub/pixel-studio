@@ -52,7 +52,7 @@ const PRINT_CSS = `
 `
 
 export async function printDesign(doc: EditorDocument): Promise<void> {
-  await loadDesignFonts(doc)
+  for (const page of pageDocuments(doc)) await loadDesignFonts(page)
   document.getElementById(PRINT_ROOT_ID)?.remove()
   const urls: string[] = []
   const root = document.createElement('div')

@@ -1,9 +1,8 @@
 import { isNeutral } from './adjust.ts'
-import { drawLayer } from './compose.ts'
+import { drawLayer, layerArea } from './compose.ts'
 import { createCanvas, getContext2d } from './document.ts'
-import { effectsReach } from './effects.ts'
 import { gradientLine, type Gradient } from './gradient.ts'
-import { arrowHead, arrowWidth, canFill, fillRule, hasArrow, isLineShape, layerBounds, outlineCap, outlineDash, outlineJoin, outlinePlace, photoPlacement, shapePath, thickThinPath, type PathSink } from './objects.ts'
+import { arrowHead, arrowWidth, canFill, fillRule, hasArrow, isLineShape, outlineCap, outlineDash, outlineJoin, outlinePlace, photoPlacement, shapePath, thickThinPath, type PathSink } from './objects.ts'
 import { patternPath } from './pattern.ts'
 import { tableParts, tableTexts } from './table.ts'
 import type { EditorDocument, Layer, PixelLayer, ShapeLayer, TextLayer } from './types.ts'
@@ -54,8 +53,9 @@ export class SvgPath implements PathSink {
   }
   // Only whole ellipses are used for shapes.
   ellipse(cx: number, cy: number, rx: number, ry: number) {
-    const arc = (ty: number) => `A${n(rx)} ${n(ry)} 0 1 1 ${n(cx)} ${n(ty)}`
-    this.d += `M${n(cx)} ${n(cy - ry)}${arc(cy + ry)}${arc(cy - ry)}Z`
+    // From the right, clockwise, like the canvas draws it: dashes start there.
+    const arc = (tx: number) => `A${n(rx)} ${n(ry)} 0 1 1 ${n(tx)} ${n(cy)}`
+    this.d += `M${n(cx + rx)} ${n(cy)}${arc(cx - rx)}${arc(cx + rx)}Z`
   }
 }
 
@@ -337,12 +337,9 @@ function textSvg(layer: TextLayer, ids: Ids, defs: string[]): string {
 
 // A picture of a layer as it looks with its effects and adjustments.
 function pictureOfLayer(doc: EditorDocument, layer: Layer): string {
-  const reach = layer.effects ? effectsReach(layer.effects) : 0
-  const bounds = layerBounds(layer)
-  const area = { x: Math.max(0, bounds.x - reach), y: Math.max(0, bounds.y - reach), right: Math.min(doc.width, bounds.x + bounds.width + reach), bottom: Math.min(doc.height, bounds.y + bounds.height + reach) }
-  const width = area.right - area.x
-  const height = area.bottom - area.y
-  if (width <= 0 || height <= 0) return ''
+  const area = layerArea(doc, layer, { x: 0, y: 0, width: doc.width, height: doc.height })
+  if (!area) return ''
+  const { width, height } = area
   const detail = Math.max(1, Math.min(PICTURE_DETAIL, 8000 / Math.max(width, height)))
   const canvas = createCanvas(Math.ceil(width * detail), Math.ceil(height * detail))
   const ctx = getContext2d(canvas)

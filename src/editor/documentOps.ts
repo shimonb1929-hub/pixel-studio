@@ -1,4 +1,5 @@
 import { createCanvas, getContext2d, MAX_DOCUMENT_SIDE } from './document.ts'
+import { scaleEffects } from './effects.ts'
 import type { Rect } from './geometry.ts'
 import { selectionInfo, translateSelection } from './selection.ts'
 import { boxFromRect, normalizeAngle, type TransformBox } from './transform.ts'
@@ -87,11 +88,20 @@ export function resizeDocument(doc: EditorDocument, width: number, height: numbe
     const sideways = Math.abs(Math.cos(box.rotation)) < 1e-9
     // Text grows evenly, so its letters keep their shape.
     const [fw, fh] = layer.kind === 'text' || layer.kind === 'table' ? [even, even] : straight ? [sx, sy] : sideways ? [sy, sx] : [even, even]
-    return withBox(layer, { ...box, cx: box.cx * sx, cy: box.cy * sy, width: box.width * fw, height: box.height * fh }, even)
+    return withLooksScaled(withBox(layer, { ...box, cx: box.cx * sx, cy: box.cy * sy, width: box.width * fw, height: box.height * fh }, even), even)
   })
   // Margins and column gaps grow with the design, so the layout keeps its look.
   const layout = doc.layout && { ...doc.layout, margin: Math.round(doc.layout.margin * even), gap: Math.round(doc.layout.gap * even) }
   return { ...doc, width, height, layers, selection: null, ...(layout ? { layout } : {}), ...movedGuides(doc, width, height, (g) => ({ x: g.x.map((at) => at * sx), y: g.y.map((at) => at * sy) })) }
+}
+
+// Shadows, a pattern's little shapes and the space text keeps grow with the layer they are on.
+function withLooksScaled(layer: Layer, scale: number): Layer {
+  const next = { ...layer }
+  if (next.effects) next.effects = scaleEffects(next.effects, scale)
+  if (next.textWrap) next.textWrap = { ...next.textWrap, gap: next.textWrap.gap * scale }
+  if (next.kind === 'shape' && next.fill.kind === 'pattern') next.fill = { ...next.fill, pattern: { ...next.fill.pattern, size: next.fill.pattern.size * scale } }
+  return next
 }
 
 // Turns the whole design a quarter turn: 1 is clockwise, -1 counterclockwise.

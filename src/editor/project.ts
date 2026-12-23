@@ -62,8 +62,10 @@ export const PROJECT_VERSION = 23
 
 const MAGIC = 'PXSTUDIO'
 const HEADER_BYTES = MAGIC.length + 4
-const MAX_LAYERS = 1000
-const MAX_PAGES = 500
+// Only made-up files go past these. They are far more than anyone makes by hand: a page for every
+// name on a long list, or copies of copies, must always open again.
+const MAX_LAYERS = 100_000
+const MAX_PAGES = 10_000
 const MAX_DESCRIPTION_BYTES = 64 * 1024 * 1024
 // All layers together. Far beyond what a browser tab could hold anyway.
 const MAX_TOTAL_PIXELS = 1_000_000_000
