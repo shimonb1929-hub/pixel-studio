@@ -32,6 +32,16 @@ describe('contents list', () => {
     expect(contentsText(headingsOf(doc))).toBe('First heading … 1\nSecond heading … 1\nChapter two … 2')
   })
 
+  it('finds headings that are bigger paragraphs inside one long text, but not one big word in a sentence', () => {
+    const words = `Chapter one\n${body}\nChapter two\nOne big word here. ${body}`
+    const at = (part: string) => ({ start: words.indexOf(part), end: words.indexOf(part) + part.length })
+    const spans = [at('Chapter one'), at('Chapter two'), at('big')].map((s) => ({ ...s, style: { scale: 2 } }))
+    expect(headingsOf(design([text('a', words, 20, 120, { spans })]))).toEqual([
+      { text: 'Chapter one', page: 1 },
+      { text: 'Chapter two', page: 1 },
+    ])
+  })
+
   it('leaves out page numbers and the list itself, and finds and updates the list on any page', () => {
     let doc = design([text('a', body, 20, 120), text('p', '1', 60, 190, { pageNumber: true }), text('list', 'Old … 1', 60, 100, { contents: true })])
     expect(headingsOf(doc)).toEqual([])

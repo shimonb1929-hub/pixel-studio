@@ -22,7 +22,7 @@ import { tidyGroups } from './layers.ts'
 import { allPages, pageIndex } from './pages.ts'
 import { hasLayout } from './pageLayout.ts'
 import { hasGuides, MAX_GUIDES } from './guides.ts'
-import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, PageNumbering, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
+import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, PageNumbering, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableJoin, TableLayer, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
 import type { Gradient, GradientStop } from './gradient.ts'
 import { PATTERN_KINDS, type Pattern, type PatternKind } from './pattern.ts'
 import { paintPage } from './gradient.ts'
@@ -60,9 +60,10 @@ import { MAX_DESIGN_COLORS, MAX_TEXT_STYLES } from './designStyles.ts'
 // Version 23 added cropped photos that keep their whole picture (whole), which comes right after the
 // photo's own pixels, and arrow heads at the start of a line, in other looks and sizes (arrowStart,
 // arrowLook, arrowSize), and page numbers that count in other ways (numbering).
-// Version 24 added charts, QR codes and barcodes that can be changed again (a group's made). Older files still open.
+// Version 24 added charts, QR codes and barcodes that can be changed again (a group's made).
+// Version 25 added table cells with their own color and joined cells. Older files still open.
 
-export const PROJECT_VERSION = 24
+export const PROJECT_VERSION = 25
 
 const MAGIC = 'PXSTUDIO'
 const HEADER_BYTES = MAGIC.length + 4
@@ -162,6 +163,8 @@ export interface ProjectTableLayer extends ProjectLayerBase {
   stripes: string | null
   lines: TableLines
   rtl: boolean
+  cellColors?: (string | null)[][]
+  joined?: TableJoin[]
 }
 
 export type ProjectLayer = ProjectPixelLayer | ProjectShapeLayer | ProjectTextLayer | ProjectTableLayer
@@ -250,6 +253,14 @@ export function packProject(manifest: ProjectManifest, images: Blob[]): Blob {
   header.set(new TextEncoder().encode(MAGIC))
   new DataView(header.buffer).setUint32(MAGIC.length, description.length, true)
   return new Blob([header, description, ...images], { type: EXPORT_FORMATS.project.mime })
+}
+
+// The same project under another name, without reading any of its pictures.
+export async function renameProject(file: Blob, name: string): Promise<Blob> {
+  if (file.size < HEADER_BYTES || !(await hasMagic(file))) throw new ProjectError(t(DAMAGED))
+  const length = new DataView(await file.slice(MAGIC.length, HEADER_BYTES).arrayBuffer()).getUint32(0, true)
+  const manifest = JSON.parse(await file.slice(HEADER_BYTES, HEADER_BYTES + length).text()) as ProjectManifest
+  return packProject({ ...manifest, name: name.slice(0, MAX_NAME_LENGTH) }, [file.slice(HEADER_BYTES + length)])
 }
 
 async function hasMagic(file: Blob): Promise<boolean> {
@@ -623,6 +634,34 @@ function readTextStyle(value: unknown): TextStyle {
 
 const MAX_TABLE_SIDE = 1000
 
+// Cells with a color of their own, and cells joined into one.
+function readCellExtras({ cellColors, joined }: Record<string, unknown>, rows: number, columns: number): Pick<TableLayer, 'cellColors' | 'joined'> {
+  const extras: Pick<TableLayer, 'cellColors' | 'joined'> = {}
+  if (cellColors !== undefined) {
+    if (!Array.isArray(cellColors) || cellColors.length !== rows || !cellColors.every((row) => Array.isArray(row) && row.length === columns)) damaged()
+    extras.cellColors = cellColors.map((row: unknown[]) => row.map((color) => (color === null ? null : readColor(color))))
+  }
+  if (joined !== undefined) {
+    if (!Array.isArray(joined)) damaged()
+    const taken = new Set<string>()
+    extras.joined = joined.map((join): TableJoin => {
+      if (!isRecord(join)) damaged()
+      const { row, column, rows: down, columns: across } = join
+      const whole = (n: unknown, least: number, most: number): n is number => Number.isInteger(n) && isBetween(n, least, most)
+      if (!whole(row, 0, rows - 1) || !whole(column, 0, columns - 1) || !whole(down, 1, rows - row) || !whole(across, 1, columns - column)) damaged()
+      for (let r = row; r < row + down; r++) {
+        for (let c = column; c < column + across; c++) {
+          // Two joined cells can't lie over each other.
+          if (taken.has(`${r}:${c}`)) damaged()
+          taken.add(`${r}:${c}`)
+        }
+      }
+      return { row, column, rows: down, columns: across }
+    })
+  }
+  return extras
+}
+
 function readTable(layer: Record<string, unknown>, base: ProjectLayerBase): ProjectTableLayer {
   const { cells, columnWidths, align, padding, background, header, stripes, lines, rtl } = layer
   if (!Array.isArray(columnWidths) || columnWidths.length < 1 || columnWidths.length > MAX_TABLE_SIDE || !columnWidths.every((w) => isBetween(w, 0.1, 1e6))) damaged()
@@ -654,6 +693,7 @@ function readTable(layer: Record<string, unknown>, base: ProjectLayerBase): Proj
     stripes: color(stripes),
     lines: { kind: lines.kind, color: readColor(lines.color), width: lines.width },
     rtl,
+    ...readCellExtras(layer, cells.length, columns),
   }
 }
 
@@ -668,7 +708,7 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
   if (!Array.isArray(value) || value.length > MAX_TEXT_LENGTH) damaged()
   const spans = value.map((span): TextSpan => {
     if (!isRecord(span) || !Number.isInteger(span.start) || !Number.isInteger(span.end) || !isRecord(span.style)) damaged()
-    const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps } = span.style
+    const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps, scale, align } = span.style
     const style: SpanStyle = {}
     for (const [key, flag] of [['underline', underline], ['strike', strike], ['smallCaps', smallCaps]] as const) {
       if (flag === undefined) continue
@@ -695,6 +735,14 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
     if (letterSpacing !== undefined) {
       if (!isBetween(letterSpacing, -1, 5)) damaged()
       style.letterSpacing = letterSpacing
+    }
+    if (scale !== undefined) {
+      if (!isBetween(scale, 0.001, 1000)) damaged()
+      style.scale = scale
+    }
+    if (align !== undefined) {
+      if (!TEXT_ALIGNS.includes(align as TextStyle['align'])) damaged()
+      style.align = align as TextStyle['align']
     }
     return { start: span.start as number, end: span.end as number, style }
   })
@@ -1056,8 +1104,8 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
     }
   }
   if (layer.kind === 'table') {
-    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl } = layer
-    return { ...base, kind: 'table', box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl }
+    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined } = layer
+    return { ...base, kind: 'table', box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}) }
   }
   const { fill } = layer
   const savedFill: ProjectFill =
@@ -1147,8 +1195,8 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
     return { ...layerFromCanvas(name, canvas, info.x, info.y), box: info.box, visible, opacity, locked, adjust, ...extras, ...(info.character ? { character: info.character } : {}), ...(whole ? { whole } : {}) }
   }
   if (info.kind === 'table') {
-    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl } = info
-    return { id: createId('layer'), kind: 'table', name, visible, opacity, locked, adjust, ...extras, box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl }
+    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined } = info
+    return { id: createId('layer'), kind: 'table', name, visible, opacity, locked, adjust, ...extras, box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}) }
   }
   if (info.kind === 'text') {
     const photo = info.photo ? { canvas: await decodePicture(pngs[0], info.photo.width, info.photo.height), zoom: info.photo.zoom, x: info.photo.x, y: info.photo.y } : null

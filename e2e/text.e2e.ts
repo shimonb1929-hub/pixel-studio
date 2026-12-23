@@ -799,6 +799,9 @@ test('raised and lowered letters (m², H₂O) look exactly as shown while typing
   await textPanel(page).getByRole('button', { name: 'Lower' }).click()
   await expect(box.locator('[data-look]')).toHaveText(['2', '2'])
   await expect(box).toHaveText('m2 and H2O')
+  // Typing goes on after a button, with nothing picked.
+  await expect(box).toBeFocused()
+  await page.keyboard.press('End')
 
   const typed = (await box.boundingBox())!
   const inside = { x: typed.x + 3, y: typed.y + 3, width: typed.width - 6, height: typed.height - 6 }
@@ -905,3 +908,80 @@ test('words in Hebrew have no capitals, so the letter buttons stay away', async 
   await expect(textPanel(page).getByRole('slider', { name: 'Letter spacing' })).toBeVisible()
   await expect(textPanel(page).getByRole('button', { name: 'All capitals', exact: true })).toHaveCount(0)
 })
+
+for (const [way, wrapped] of [['in a box', true], ['on lines of their own', false]] as const) {
+  test(`one text with bigger, smaller and bold words, a centered heading and a line on the far side, ${way}, exactly as shown while typing`, async ({ page }) => {
+    const size = await newDesign(page, 560, 460)
+    await page.addStyleTag({ content: '[aria-label="Type your text"] { caret-color: transparent !important; } [data-typing-handles] { display: none; }' })
+    await page.keyboard.press('t')
+    if (wrapped) {
+      await drag(page, size, [
+        [40, 30],
+        [440, 80],
+      ])
+    } else await clickAt(page, size, 40, 60)
+    const box = typingBox(page)
+    const lines = ['שמחת הבית', 'Please come on Sunday at 7:30, with a (small) smile.', 'בואו כולם, הכניסה חופשית ב-3 כניסות', 'The family']
+    for (const [i, line] of lines.entries()) {
+      if (i) await page.keyboard.press('Enter')
+      await page.keyboard.insertText(line)
+    }
+    const pick = (words: string) =>
+      box.evaluate((el, words) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = (node as Text).data.indexOf(words)
+          if (at < 0) continue
+          const range = document.createRange()
+          range.setStart(node, at)
+          range.setEnd(node, at + words.length)
+          ;(el as HTMLElement).focus()
+          getSelection()!.removeAllRanges()
+          getSelection()!.addRange(range)
+          return
+        }
+        throw new Error(`no ${words}`)
+      }, words)
+    const sizeBox = textPanel(page).getByRole('spinbutton', { name: 'Text size in pixels' })
+    const usual = Number(await sizeBox.inputValue())
+
+    // The heading: twice as big, in the middle. The other lines keep their size and their side.
+    await pick('שמחת הבית')
+    await expect(textPanel(page).getByRole('note')).toContainText('only the words you picked')
+    await textPanel(page).getByRole('radio', { name: 'Center' }).click()
+    await sizeBox.fill(String(usual * 2))
+    await expect(sizeBox).toHaveValue(String(usual * 2))
+    await pick('Sunday')
+    await expect(sizeBox).toHaveValue(String(usual))
+    await sizeBox.fill(String(Math.round(usual * 1.5)))
+    await pick('small')
+    await sizeBox.fill(String(Math.round(usual * 0.6)))
+    // Ctrl+B with the cursor in a word changes just that word (new text starts bold), and typing goes on.
+    await pick('family')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Control+b')
+    await expect(textPanel(page).getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'true')
+    await pick('family')
+    await expect(textPanel(page).getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'false')
+    await textPanel(page).getByRole('radio', { name: 'Line up right' }).click()
+    await expect(box).toBeFocused()
+    await page.keyboard.press('End')
+    await page.keyboard.insertText('!')
+    await expect.poll(() => box.evaluate((el) => el.textContent)).toBe([...lines.slice(0, 3), 'The family!'].join('\n'))
+
+    const typed = (await box.boundingBox())!
+    // The big words make their own lines taller, so the text is taller than four lines (or more, wrapped).
+    expect(typed.height).toBeGreaterThan(usual * 1.2 * 5.2)
+    const clip = { x: typed.x + 3, y: typed.y + 3, width: typed.width - 6, height: typed.height - 6 }
+    const whileTyping = (await page.screenshot({ clip })).toString('base64')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('b')
+    await page.mouse.move(5, 5)
+    await expect(page.getByRole('toolbar')).toContainText('Brush')
+    const afterwards = (await page.screenshot({ clip })).toString('base64')
+    const { ink, different } = await compareShots(page, whileTyping, afterwards)
+    expect(ink).toBeGreaterThan(1500)
+    expect(different / ink, `${different} of ${ink} ink pixels moved`).toBeLessThan(0.01)
+  })
+}
