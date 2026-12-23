@@ -26,6 +26,14 @@ export const GOALS: Goal[] = [
     keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'mp4', 'transition', 'slideshow', 'reel', 'motion', 'animaker'],
   },
   {
+    id: 'table',
+    goal: msg('Make a price list, a menu or a timetable'),
+    how: msg('Choose Text, then Table, and type; Tab goes to the next cell. While typing in a cell, the Table panel can color it, join it with its neighbor or move its row and column. Pull the line between two columns to make one wider.'),
+    action: 'add-table',
+    pro: 'Table, Merge cells, Cell fill, Column width',
+    keywords: ['table', 'cells', 'merge', 'price list', 'menu', 'timetable', 'schedule', 'calendar', 'rows', 'columns', 'grid'],
+  },
+  {
     id: 'chart',
     goal: msg('Make a chart from numbers'),
     how: msg('Choose Text, then Chart. Type a name and a number on each line, or paste rows from a spreadsheet, and choose bars, a line or slices. To change it later, click it and press Change the chart. Double-click one bar to give it its own color.'),

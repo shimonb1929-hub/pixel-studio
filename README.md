@@ -227,7 +227,9 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   its words back. Faint numbered outlines show the boxes, even empty ones.
 - **Tables.** Text › Table adds rows and columns of words for a menu, price list or timetable,
   right to left when the app is in Hebrew or Yiddish. Click a cell and type; Tab goes to the next
-  cell and Tab in the last one adds a row. Rows grow to fit their words. The Table panel adds and
+  cell and Tab in the last one adds a row. Rows grow to fit their words. One
+  cell can have its own color, cells can be joined into one, rows and columns move, and the line
+  between two columns is pulled to make one wider. The Table panel adds and
   removes rows and columns, turns on a heading row and stripes, chooses the lines and the space in
   cells, and colors each part; the Text panel sets how the words look. Pull the sides to make the
   columns wider, or a corner to make it all bigger. Downloads keep the words as real words.

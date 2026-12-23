@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cssGradient } from '../editor/gradient.ts'
 import { photoPlacement } from '../editor/photoFill.ts'
-import type { TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
+import type { Point, TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
 import { fontStack } from '../text/fonts.ts'
 import { hasRtlLetters, resolveAlign, type DropCap, type TabGap, type TextLayout } from '../text/layout.ts'
 import { editSpans, raiseShift, styledPieces, tidySpans } from '../text/spans.ts'
@@ -23,6 +23,8 @@ export interface TextEditing {
   onDone: () => void
   // In a table's cell, Tab goes to the next cell and Shift+Tab to the one before.
   onTab?: (back: boolean) => void
+  // A press on the design in another cell of the same table goes on typing there. False: it wasn't.
+  onPress?: (point: Point) => boolean
   // Puts the text in a new place or size while typing goes on (the handles around it). Left out
   // where the box can't be changed while typing, like a table's cell.
   onPlace?: (layer: TextLayer) => void
