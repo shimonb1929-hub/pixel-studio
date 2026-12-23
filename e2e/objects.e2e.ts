@@ -128,9 +128,9 @@ test('stars, polygons and lines with arrow heads', async ({ page }) => {
   expectColor(await designPixel(page, size, 200, 250), INK)
   expectColor(await designPixel(page, size, 200, 262), WHITE)
   expectColor(await designPixel(page, size, 340, 260), WHITE)
-  await shapePanel(page).getByRole('button', { name: 'Arrow head' }).click()
+  await shapePanel(page).getByRole('radio', { name: 'At the end' }).click()
   expectColor(await designPixel(page, size, 340, 260), INK)
-  await expect(shapePanel(page).getByRole('button', { name: 'Arrow head' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(shapePanel(page).getByRole('radio', { name: 'At the end' })).toHaveAttribute('aria-checked', 'true')
 })
 
 test('shapes stay sharp when resized, and Delete removes the picked one', async ({ page }) => {

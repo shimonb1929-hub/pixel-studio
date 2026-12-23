@@ -120,6 +120,9 @@ export interface WholePhoto {
   version: number
 }
 
+// Arrow heads that aren't a filled point: two open strokes, a round dot, or a short bar across.
+export type ArrowLook = 'open' | 'dot' | 'bar'
+
 // 'path' is a shape drawn point by point with the Pen.
 export type ShapeType = 'rectangle' | 'ellipse' | 'polygon' | 'star' | 'line' | 'path'
 
@@ -129,8 +132,12 @@ export interface ShapeGeometry {
   corners: number
   // Sides of a polygon, or points of a star.
   sides: number
-  // Lines (and open pen paths) can end in an arrow head.
+  // Lines (and open pen paths) can end in an arrow head, and start with one.
   arrow: boolean
+  arrowStart?: boolean
+  // How the arrow heads look (missing: a filled point) and how big they are (missing: 1).
+  arrowLook?: ArrowLook
+  arrowSize?: number
   // The points of a pen path, relative to the box: -0.5 to 0.5 across its width and height.
   path?: ShapePath
   // More closed outlines of the same shape, from joining or cutting shapes: holes cut into it, and

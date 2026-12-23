@@ -23,6 +23,8 @@ export const PRO_NAMES: Record<string, string> = {
   'Words from speech': 'Speech to text, Transcription, Auto captions',
   'Record a voice': 'Voice-over',
   'Words on the video': 'Captions, Subtitles',
+  'More shapes': 'Custom Shape tool, Callouts',
+  'Arrow heads': 'Arrowheads',
   'Add an object': 'Icons, Clip art, Elements',
   'Travels': 'Motion path',
   'Add a character': 'Animated characters, Avatars',

@@ -156,6 +156,7 @@ describe('project files', () => {
       manifest({ layers: [pixels({ adjust: { ...NO_ADJUSTMENTS, brightness: 3 } })], activeLayer: 0 }),
       manifest({ layers: [shape({ geometry: { type: 'blob' as 'star', corners: 0, sides: 5, arrow: false } })], activeLayer: 0 }),
       manifest({ layers: [shape({ geometry: { type: 'polygon', corners: 0, sides: 2, arrow: false } })], activeLayer: 0 }),
+      manifest({ layers: [shape({ geometry: { type: 'line', corners: 0, sides: 5, arrow: true, arrowLook: 'fancy' as 'open' } })], activeLayer: 0 }),
       manifest({ layers: [shape({ fill: { kind: 'color', color: 'red' } })], activeLayer: 0 }),
       manifest({ layers: [shape({ fill: { kind: 'photo', zoom: 0.5, x: 0, y: 0, width: 10, height: 10, bytes: 4 } })], activeLayer: 0 }),
       manifest({ layers: [shape({ outline: { color: '#000000', width: -1 } })], activeLayer: 0 }),

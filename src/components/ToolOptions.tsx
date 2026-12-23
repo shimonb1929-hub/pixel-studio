@@ -25,6 +25,7 @@ import { MAX_LAYER_SIDE } from '../editor/document.ts'
 import { UnitPicker } from './UnitPicker.tsx'
 import { unitShort } from './unitWords.ts'
 import { MAX_EDGE_CHANGE, type SelectionMode, type SelectionShape } from '../editor/selection.ts'
+import { READY_SHAPES, readyShape, type ReadyShape } from '../editor/readyShapes.ts'
 import type { ShapeType, TextWrap, TextWrapMode, ToolId } from '../editor/types.ts'
 import { ALT_LABEL } from '../keys.ts'
 import { TEXT_KINDS, type TextKind } from '../text/presets.ts'
@@ -291,7 +292,7 @@ interface Choice<T extends string> {
 
 // `compact` names only the chosen one on smaller screens; the others show their icon, and their
 // name on hover.
-function Segmented<T extends string>({ label, value, choices, compact, onChange }: { label: string; value: T; choices: Choice<T>[]; compact?: boolean; onChange: (value: T) => void }) {
+function Segmented<T extends string>({ label, value, choices, compact, onChange }: { label: string; value: T | null; choices: Choice<T>[]; compact?: boolean; onChange: (value: T) => void }) {
   return (
     <div role="radiogroup" aria-label={label} className="flex shrink-0 gap-0.5 rounded-[10px] border border-line bg-subtle p-0.5">
       {choices.map((choice) => (
@@ -1580,6 +1581,98 @@ const SHAPE_TYPES: Choice<ShapeType>[] = live([
   { value: 'line', label: msg('Line'), icon: Minus, description: msg('Straight lines, with an arrow head if you like. Hold Shift to keep them straight.') },
 ])
 
+// Hearts, speech bubbles, arrows and more, drawn small so each one shows itself.
+function ReadyShapesMenu({ value, asked, onOpened, onChange }: { value: string | null; asked: boolean; onOpened: () => void; onChange: (id: string) => void }) {
+  const { open, setOpen, position, setPosition, buttonRef, menuRef } = useFloatingMenu('[aria-checked="true"]', '[role="menuitemradio"]')
+  // Search can open it too.
+  useEffect(() => {
+    if (!asked) return
+    onOpened()
+    setPosition(null)
+    setOpen(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked])
+  const picked = value ? readyShape(value) : null
+  return (
+    <>
+      <Tooltip title={t('More shapes')} description={t('Hearts, speech bubbles, arrows, badges and more. Pick one, then drag on the page to draw it.')}>
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-label={picked ? t('More shapes: {name}', { name: t(picked.name) }) : t('More shapes')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => {
+            setPosition(null)
+            setOpen(!open)
+          }}
+          className={`flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border px-2.5 text-[12px] font-medium transition-colors ${picked ? 'border-accent bg-accent-soft text-accent' : open ? 'border-line bg-subtle text-ink' : 'border-line text-ink-2 hover:bg-subtle hover:text-ink'}`}
+        >
+          {picked ? <ReadyShapeIcon shape={picked} size={16} /> : <Shapes size={15} strokeWidth={1.9} />}
+          {picked ? t(picked.name) : t('More shapes')}
+          <ChevronDown size={13} />
+        </button>
+      </Tooltip>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={t('More shapes')}
+            onKeyDown={(event) => {
+              const choices = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])
+              const index = choices.indexOf(document.activeElement as HTMLElement)
+              const forward = document.documentElement.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
+              const back = document.documentElement.dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft'
+              const step = event.key === 'ArrowDown' || event.key === forward ? 1 : event.key === 'ArrowUp' || event.key === back ? -1 : 0
+              if (step === 0 || choices.length === 0) return
+              event.preventDefault()
+              event.stopPropagation()
+              choices[(index + step + choices.length) % choices.length]?.focus()
+            }}
+            className="fixed z-40 max-h-[calc(100vh-10rem)] w-[21rem] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-line bg-surface p-3 shadow-float"
+            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+          >
+            {READY_SHAPES.map((group) => (
+              <div key={group.id} role="group" aria-label={t(group.name)} className="mb-3 last:mb-0">
+                <div className="mb-1 px-1 text-[11px] font-medium text-ink-3">{t(group.name)}</div>
+                <div className="grid grid-cols-6 gap-1">
+                  {group.shapes.map((shape) => (
+                    <Tooltip key={shape.id} title={t(shape.name)} description={t('Drag on the page to draw it. Hold Shift to keep its proportions.')} className="flex">
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={shape.id === value}
+                        aria-label={t(shape.name)}
+                        onClick={() => {
+                          setOpen(false)
+                          setPosition(null)
+                          onChange(shape.id)
+                        }}
+                        className={`flex h-11 w-full items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-accent ${shape.id === value ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}
+                      >
+                        <ReadyShapeIcon shape={shape} size={26} />
+                      </button>
+                    </Tooltip>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
+
+function ReadyShapeIcon({ shape, size }: { shape: ReadyShape; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="-2 -2 104 110" aria-hidden>
+      <path d={shape.d} fill="currentColor" fillRule="evenodd" />
+    </svg>
+  )
+}
+
 const CROP_SHAPES: Choice<CropShape>[] = live([
   { value: 'free', label: msg('Free'), icon: Scan, description: msg('Any shape you like.') },
   { value: 'original', label: msg('Original'), icon: RectangleHorizontal, description: msg('The same shape your design has now.') },
@@ -1776,7 +1869,13 @@ interface ToolOptionsProps {
   selection: SelectionCommands
   arrange: ArrangeBarControls
   crop: CropControls
-  shapeType: ShapeType
+  // The kind of shape drawn next, or null when it's one of the ready ones (readyShape).
+  shapeType: ShapeType | null
+  readyShape: string | null
+  // Search asked for the ready shapes to open.
+  readyShapesAsked: boolean
+  onReadyShapesOpened: () => void
+  onReadyShape: (id: string) => void
   pen: PenBarControls
   onShapeTypeChange: (type: ShapeType) => void
   onAddText: (kind: TextKind) => void
@@ -1850,7 +1949,10 @@ export function ToolOptions(props: ToolOptionsProps) {
       ) : props.tool === 'move' ? (
         <ArrangeOptions controls={props.arrange} />
       ) : props.tool === 'shape' ? (
-        <Segmented label={t("Shape to draw")} value={props.shapeType} choices={SHAPE_TYPES} onChange={props.onShapeTypeChange} />
+        <>
+          <Segmented label={t("Shape to draw")} value={props.shapeType} choices={SHAPE_TYPES} onChange={props.onShapeTypeChange} />
+          <ReadyShapesMenu value={props.readyShape} asked={props.readyShapesAsked} onOpened={props.onReadyShapesOpened} onChange={props.onReadyShape} />
+        </>
       ) : props.tool === 'pen' ? (
         <PenOptions controls={props.pen} />
       ) : props.tool === 'draw' ? (

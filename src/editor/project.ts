@@ -20,7 +20,7 @@ import { tidyGroups } from './layers.ts'
 import { allPages, pageIndex } from './pages.ts'
 import { hasLayout } from './pageLayout.ts'
 import { hasGuides, MAX_GUIDES } from './guides.ts'
-import type { DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
+import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
 import type { Gradient, GradientStop } from './gradient.ts'
 import { PATTERN_KINDS, type Pattern, type PatternKind } from './pattern.ts'
 import { paintPage } from './gradient.ts'
@@ -56,7 +56,8 @@ import { MAX_DESIGN_COLORS, MAX_TEXT_STYLES } from './designStyles.ts'
 // Any layer can also have a web link (link); older versions just leave it out. Version 21 added
 // video: how each thing moves (motion) and how long each page lasts as a scene (scene).
 // Version 23 added cropped photos that keep their whole picture (whole), which comes right after the
-// photo's own pixels. Older files still open.
+// photo's own pixels, and arrow heads at the start of a line, in other looks and sizes (arrowStart,
+// arrowLook, arrowSize). Older files still open.
 
 export const PROJECT_VERSION = 23
 
@@ -425,6 +426,7 @@ function readBlend(value: unknown): BlendMode | undefined {
 
 const COLOR = /^#[0-9a-f]{6}$/i
 const SHAPE_TYPES: ShapeType[] = ['rectangle', 'ellipse', 'polygon', 'star', 'line', 'path']
+const ARROW_LOOKS: ArrowLook[] = ['open', 'dot', 'bar']
 const MAX_PATH_NODES = 100_000
 // Path points are relative to the box, so they stay near -0.5 to 0.5; handles may reach further.
 const PATH_REACH = 1e6
@@ -453,6 +455,15 @@ function readGeometry(value: unknown): ShapeGeometry {
   if (!isRecord(value) || !SHAPE_TYPES.includes(value.type as ShapeType)) damaged()
   if (!isBetween(value.corners, 0, 1) || !isWhole(value.sides, 3, 64) || typeof value.arrow !== 'boolean') damaged()
   const geometry: ShapeGeometry = { type: value.type as ShapeType, corners: value.corners, sides: value.sides, arrow: value.arrow }
+  if (value.arrowStart === true) geometry.arrowStart = true
+  if (value.arrowLook !== undefined) {
+    if (!ARROW_LOOKS.includes(value.arrowLook as ArrowLook)) damaged()
+    geometry.arrowLook = value.arrowLook as ArrowLook
+  }
+  if (value.arrowSize !== undefined) {
+    if (!isBetween(value.arrowSize, 0.1, 10)) damaged()
+    geometry.arrowSize = value.arrowSize
+  }
   if (geometry.type === 'path') geometry.path = readPath(value.path)
   if (geometry.type === 'path' && value.parts !== undefined) {
     if (!Array.isArray(value.parts) || value.parts.length > MAX_PATH_NODES) damaged()

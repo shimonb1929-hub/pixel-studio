@@ -58,6 +58,7 @@ import { VideoPanel } from './components/video/VideoPanel.tsx'
 import { SoundPanel } from './components/video/SoundPanel.tsx'
 import { ObjectLibrary } from './components/ObjectLibrary.tsx'
 import { iconShape } from './video/icons.ts'
+import { readyShape, readyShapeGeometry, readyShapeRatio } from './editor/readyShapes.ts'
 import { CharacterPanel } from './components/video/CharacterPanel.tsx'
 import { CharacterPicker } from './components/video/CharacterPicker.tsx'
 import { CHARACTER_PRESETS } from './video/character.ts'
@@ -127,7 +128,7 @@ import {
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
-import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints } from './editor/objects.ts'
+import { arrowsOf, canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints } from './editor/objects.ts'
 import { wholePhoto } from './editor/wholePhoto.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
@@ -364,6 +365,8 @@ const DRAW_LABELS: Record<ShapeType, string> = live({
 // How the next shape will look. Lines use `line` for their color and thickness.
 interface ShapeDefaults {
   geometry: ShapeGeometry
+  // One of the ready shapes (a heart, a speech bubble…), drawn instead of `geometry`.
+  ready: string | null
   fill: string | null
   // When set, new shapes are filled with this gradient instead of `fill`.
   gradient: Gradient | null
@@ -373,6 +376,7 @@ interface ShapeDefaults {
 
 const DEFAULT_SHAPES: ShapeDefaults = {
   geometry: { type: 'rectangle', corners: 0, sides: 6, arrow: false },
+  ready: null,
   fill: '#3b5bfd',
   gradient: null,
   outline: null,
@@ -614,6 +618,7 @@ export default function App() {
   // A part of the Adjust panel asked for from the menu or search ("Match colors", "Clean grain").
   const [adjustFocus, setAdjustFocus] = useState<{ part: 'match' | 'denoise' | 'dehaze'; at: number } | null>(null)
   const [shapeDefaults, setShapeDefaults] = useState<ShapeDefaults>(DEFAULT_SHAPES)
+  const [readyShapesAsked, setReadyShapesAsked] = useState(false)
   // Which part of a shape the Color panel colors.
   const [colorTarget, setColorTarget] = useState<ColorTarget>('fill')
   // Which color of a gradient fill the Color panel colors.
@@ -843,12 +848,14 @@ export default function App() {
   }
 
   function newShape(box: TransformBox, names: string[]): ShapeLayer {
-    const { geometry, outline, line } = shapeDefaults
+    const { outline, line } = shapeDefaults
+    const ready = shapeDefaults.ready ? readyShape(shapeDefaults.ready) : null
+    const geometry = (ready && readyShapeGeometry(ready.id)) ?? shapeDefaults.geometry
     const isLine = geometry.type === 'line'
     return {
       id: createId('layer'),
       kind: 'shape',
-      name: nextNumberedName(SHAPE_NAMES[geometry.type], names),
+      name: nextNumberedName(ready ? t(ready.name) : SHAPE_NAMES[geometry.type], names),
       visible: true,
       opacity: 1,
       locked: false,
@@ -876,7 +883,7 @@ export default function App() {
       locked: false,
       adjust: null,
       box,
-      geometry: { type: 'path', corners: 0, sides: 6, arrow: !closed && shapeDefaults.geometry.arrow, path },
+      geometry: { type: 'path', corners: 0, sides: 6, ...(closed ? { arrow: false } : arrowsOf(shapeDefaults.geometry)), path },
       fill,
       outline: closed ? (outline ?? (fill.kind === 'none' ? line : null)) : line,
     }
@@ -921,7 +928,7 @@ export default function App() {
       locked: false,
       adjust: null,
       box,
-      geometry: { type: 'path', corners: 0, sides: 6, arrow: !closed && shapeDefaults.geometry.arrow, path },
+      geometry: { type: 'path', corners: 0, sides: 6, ...(closed ? { arrow: false } : arrowsOf(shapeDefaults.geometry)), path },
       fill: { kind: 'none' },
       outline,
     }
@@ -1151,8 +1158,14 @@ export default function App() {
   }
 
   function changeGeometry(patch: Partial<ShapeGeometry>) {
-    const label = 'corners' in patch ? t('Round corners') : 'sides' in patch ? t('Change sides') : 'arrow' in patch ? t('Arrow head') : t('Change shape')
-    changeShape(label, (s) => ({ geometry: { ...s.geometry, ...patch } }), (d) => ({ ...d, geometry: { ...d.geometry, ...patch } }), `shape-${Object.keys(patch)[0]}`)
+    const label = 'corners' in patch ? t('Round corners') : 'sides' in patch ? t('Change sides') : 'arrow' in patch || 'arrowLook' in patch || 'arrowSize' in patch ? t('Arrow heads') : t('Change shape')
+    const changed = (geometry: ShapeGeometry) => {
+      const next = { ...geometry, ...patch }
+      // A choice put back to how it was isn't kept.
+      for (const key of ['arrowStart', 'arrowLook', 'arrowSize'] as const) if (next[key] === undefined) delete next[key]
+      return next
+    }
+    changeShape(label, (s) => ({ geometry: changed(s.geometry) }), (d) => ({ ...d, geometry: changed(d.geometry) }), `shape-${Object.keys(patch)[0]}`)
   }
 
   // Bends the picked shapes, or makes them straight again. New shapes always start straight.
@@ -3343,6 +3356,11 @@ export default function App() {
       if (!videoMode) setVideoMode(true)
       setPlayer({ from: 0, download: true })
     },
+    readyShapes: () => {
+      if (!current()) return
+      setTool('shape')
+      setReadyShapesAsked(true)
+    },
     addObject: () => {
       settle()
       if (current()) setObjects(true)
@@ -4337,6 +4355,7 @@ export default function App() {
     tool === 'shape' && doc
       ? {
           draft: (b) => newShape(b, []),
+          ratio: shapeDefaults.ready ? readyShapeRatio(shapeDefaults.ready) : 1,
           onDraw: drawNewShape,
           onPick: (layerId) => {
             editor.select(layerId)
@@ -4563,7 +4582,11 @@ export default function App() {
           center: commands.center,
         }}
         arrange={arrangeBar}
-        shapeType={shapeDefaults.geometry.type}
+        shapeType={shapeDefaults.ready ? null : shapeDefaults.geometry.type}
+        readyShape={shapeDefaults.ready}
+        readyShapesAsked={readyShapesAsked}
+        onReadyShapesOpened={() => setReadyShapesAsked(false)}
+        onReadyShape={(ready) => setShapeDefaults((d) => ({ ...d, ready }))}
         pen={{
           drawing: pen.drawing,
           pointCount: pen.pointCount,
@@ -4575,7 +4598,7 @@ export default function App() {
           setSmooth: (smooth) => pen.selectedPoint && pen.selectedPoint.smooth !== smooth && pen.toggleSmooth(),
           deletePoint: pen.deletePoint,
         }}
-        onShapeTypeChange={(type) => setShapeDefaults((d) => ({ ...d, geometry: { ...d.geometry, type } }))}
+        onShapeTypeChange={(type) => setShapeDefaults((d) => ({ ...d, ready: null, geometry: { ...d.geometry, type } }))}
         drawSteady={drawSteady}
         onDrawSteady={setDrawSteady}
         onAddText={commands.addText}

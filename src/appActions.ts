@@ -32,6 +32,8 @@ export interface AppCommands {
   videoStudio: () => void
   downloadVideo: () => void
   // Opens the window of objects and icons to add.
+  // Opens the ready shapes (hearts, speech bubbles, arrows…) of the Shapes tool.
+  readyShapes: () => void
   addObject: () => void
   addCharacter: () => void
   downloadProject: () => void
@@ -322,6 +324,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'motion', 'timeline', 'scenes', 'transition', 'mp4', 'animaker', 'reel', 'story'],
       needsDocument: true,
       run: () => c.videoStudio(),
+    },
+    {
+      id: 'more-shapes',
+      group: 'Design',
+      title: t('Hearts, arrows, speech bubbles and more shapes…'),
+      description: t('Opens the ready shapes: signs, speech bubbles, arrows, badges and labels. Pick one, then drag on the page to draw it.'),
+      keywords: ['shape', 'shapes', 'heart', 'speech bubble', 'callout', 'thought bubble', 'cloud', 'block arrow', 'check mark', 'tick', 'x mark', 'lightning', 'moon', 'drop', 'leaf', 'flower', 'egg', 'gear', 'cog', 'burst', 'starburst', 'badge', 'seal', 'shield', 'ribbon', 'banner', 'bookmark', 'price tag', 'ticket', 'coupon', 'ring', 'donut', 'half circle', 'semicircle', 'pie', 'arch', 'diamond', 'parallelogram', 'trapezoid', 'plus', 'frame', 'custom shape'],
+      needsDocument: true,
+      run: () => c.readyShapes(),
     },
     {
       id: 'add-object',

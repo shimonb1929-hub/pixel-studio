@@ -242,6 +242,22 @@ export const GOALS: Goal[] = [
     keywords: ['pencil', 'freehand', 'sketch', 'doodle', 'handwriting', 'signature', 'line art', 'calligraphy', 'lettering', 'pressure'],
   },
   {
+    id: 'ready-shape',
+    goal: msg('Draw a heart, a speech bubble or a big arrow'),
+    how: msg('Choose Shapes, press More shapes in the bar at the top and pick one. Then drag on the page to draw it. It can be colored, bent and reshaped like any shape.'),
+    action: 'more-shapes',
+    pro: 'Custom Shape tool, Callouts',
+    keywords: ['heart', 'speech bubble', 'callout', 'cloud', 'badge', 'ribbon', 'banner', 'burst', 'price tag', 'arrow', 'check mark', 'custom shape'],
+  },
+  {
+    id: 'arrow-line',
+    goal: msg('Point at something with an arrow'),
+    how: msg('Choose Shapes, then Line, and drag from one spot to the other. In the Shape panel, choose Arrow heads: at the end, at the start or at both ends, and how they look.'),
+    tool: 'shape',
+    pro: 'Arrowheads, Stroke panel',
+    keywords: ['arrow', 'arrowhead', 'pointer', 'point', 'line', 'dimension', 'measure', 'leader line'],
+  },
+  {
     id: 'outline-look',
     goal: msg('Change how a line or outline looks'),
     how: msg('Pick the shape or line with Arrange. In the Shape panel, choose its thickness, dashes, thick and thin, or a gradient. Under More, choose round or sharp corners and ends, and whether an outline sits inside or outside.'),
