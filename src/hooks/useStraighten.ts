@@ -62,7 +62,8 @@ export function useStraighten(editor: Editor, onProblem: (message: string) => vo
 
   function apply(): void {
     const d = editor.getDoc()
-    if (!live || !d) return setSession(null)
+    // Nothing to do if it was already kept a moment ago, by the same click.
+    if (!live || !d?.layers.includes(live.layer)) return setSession(null)
     if (live.degrees !== 0) {
       const next = straightenLayer(live.layer, live.degrees, d)
       editor.change(t('Straighten'), (doc) => replaceLayer(doc, next), { bytes: next.canvas !== live.layer.canvas ? next.canvas.width * next.canvas.height * 4 : 0 })

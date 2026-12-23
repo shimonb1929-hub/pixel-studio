@@ -47,7 +47,8 @@ export function useRepeat(editor: Editor, onProblem: (message: string) => void) 
   // Keeps the copies. True when they were made.
   function apply(): boolean {
     setSession(null)
-    if (!live) return false
+    // Not twice, when the same click asks again.
+    if (!live || live.base !== editor.getDoc()) return false
     editor.change(t('Make copies'), (d) => make(d, live))
     return true
   }
