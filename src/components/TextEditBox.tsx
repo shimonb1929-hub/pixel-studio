@@ -259,7 +259,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     ) : null}
     <div
       ref={frameRef}
-      className="absolute left-0 top-0 overflow-hidden"
+      className="pointer-events-auto absolute left-0 top-0 overflow-hidden"
       style={{
         transformOrigin: '0 0',
         transform: `${matrix} translateX(${offset}px)`,

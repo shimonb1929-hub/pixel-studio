@@ -30,6 +30,8 @@ async function withPhoto(page: Page): Promise<Size> {
   const size = await newDesign(page)
   const file = await twoColors(page, 'flag.png', 200, 100, '#ff0000', '#0000ff')
   const chooser = page.waitForEvent('filechooser')
+  // Listening has really started once the page answers this.
+  await page.evaluate(() => true)
   await page.keyboard.press('Control+Shift+o')
   await (await chooser).setFiles(file)
   await expect(page.getByRole('button', { name: 'Layer: flag' })).toBeVisible()
@@ -97,6 +99,8 @@ test('swapping a photo keeps its place and size', async ({ page }) => {
   const size = await withPhoto(page)
   const file = await twoColors(page, 'other.png', 300, 300, '#008000', '#008000')
   const chooser = page.waitForEvent('filechooser')
+  // Listening has really started once the page answers this.
+  await page.evaluate(() => true)
   await photoTool(page, 'Swap the photo')
   await (await chooser).setFiles(file)
   await expect(page.getByRole('button', { name: 'Layer: other' })).toBeVisible()
