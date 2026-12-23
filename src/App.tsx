@@ -4028,7 +4028,20 @@ export default function App() {
       }
     }
     if (!activeNow.visible) return { ...base, blocked: t('“{name}” is hidden. Click its light bulb in the Layers panel to show it.', { name: activeNow.name }) }
-    if (activeNow.locked) return { ...base, locked: true, blocked: t("“{name}” is locked, so it doesn't move by accident.", { name: activeNow.name }) }
+    const photoTools =
+      activeNow.kind === 'raster'
+        ? {
+            removeBackground: () => void removeBackground(activeNow.id),
+            blurBackground: () => void blurBackground.start(activeNow.id),
+            turnIntoShapes: () => traceShapes.open(activeNow.id),
+            straighten: commands.straighten,
+            moveCorners: commands.moveCorners,
+            cleanScan: commands.cleanScan,
+            upscale: () => setPictureHelper({ kind: 'upscale', layerId: activeNow.id }),
+            findWords: () => setPictureHelper({ kind: 'words', layerId: activeNow.id }),
+          }
+        : {}
+    if (activeNow.locked) return { ...base, ...photoTools, photoName: activeNow.kind === 'raster' ? activeNow.name : undefined, locked: true, blocked: t("“{name}” is locked, so it doesn't move by accident.", { name: activeNow.name }) }
     const objectBox = arrangeBox(activeNow)
     if (!objectBox) return { ...base, blocked: t('There is nothing on “{name}” yet. Paint something, or click something else on your design to pick it.', { name: activeNow.name }) }
     return {
@@ -4042,16 +4055,9 @@ export default function App() {
       },
       flip: (axis) => placeLayer(activeNow.id, flipBox(objectBox, axis), axis === 'horizontal' ? t('Flip left to right') : t('Flip upside down')),
       rotate90: (direction) => placeLayer(activeNow.id, rotateBox90(objectBox, direction), direction > 0 ? t('Turn right') : t('Turn left')),
-      removeBackground: activeNow.kind === 'raster' ? () => void removeBackground(activeNow.id) : undefined,
+      ...photoTools,
       putInside: activeNow.kind === 'raster' && insideTarget(doc, activeNow) ? { name: insideTarget(doc, activeNow)!.name, put: () => putInside(activeNow.id) } : undefined,
-      blurBackground: activeNow.kind === 'raster' ? () => void blurBackground.start(activeNow.id) : undefined,
-      turnIntoShapes: activeNow.kind === 'raster' ? () => traceShapes.open(activeNow.id) : undefined,
-      straighten: activeNow.kind === 'raster' ? commands.straighten : undefined,
-      moveCorners: activeNow.kind === 'raster' ? commands.moveCorners : undefined,
-      cleanScan: activeNow.kind === 'raster' ? commands.cleanScan : undefined,
       textWrap: canWrapText(activeNow) ? textWrapControls(doc, activeNow) : undefined,
-      upscale: activeNow.kind === 'raster' ? () => setPictureHelper({ kind: 'upscale', layerId: activeNow.id }) : undefined,
-      findWords: activeNow.kind === 'raster' ? () => setPictureHelper({ kind: 'words', layerId: activeNow.id }) : undefined,
     }
   })()
 

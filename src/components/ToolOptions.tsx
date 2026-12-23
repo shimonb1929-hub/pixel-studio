@@ -664,6 +664,8 @@ export interface ArrangeBarControls {
   blocked: string | null
   // The selected layer is locked; the bar offers to unlock it.
   locked: boolean
+  // A locked photo's name: its photo tools still work.
+  photoName?: string
   // Something picked is kept together, so it can be taken apart.
   kept: boolean
   keepProportions: boolean
@@ -1352,6 +1354,67 @@ const PAGE_PLACES: Record<LineUpEdge, string> = live({
   bottom: msg('Bottom'),
 })
 
+// The smart helpers for a picked photo. They show for a locked photo too (an opened picture starts
+// locked), since none of them moves it by accident.
+function PhotoTools({ controls, name }: { controls: ArrangeBarControls; name: string }) {
+  if (!(controls.straighten || controls.moveCorners || controls.cleanScan || controls.removeBackground || controls.blurBackground || controls.turnIntoShapes || controls.upscale || controls.findWords)) return null
+  return (
+    <PhotoToolsMenu
+      name={name}
+      items={[
+        controls.straighten && {
+          icon: Ruler,
+          label: t('Straighten'),
+          description: t('Finds the horizon, walls or other long straight lines in “{name}” and turns it so they are level (pro: Auto Straighten). You see it first and can fine-tune it.', { name }),
+          run: controls.straighten,
+        },
+        controls.moveCorners && {
+          icon: VectorSquare,
+          label: t('Move the corners'),
+          description: t('Drag the four corners of “{name}” to put it onto a sign, a screen or a box, or to make a slanted page or sign face front. You see it before you keep it.', { name }),
+          run: controls.moveCorners,
+        },
+        controls.cleanScan && {
+          icon: FileText,
+          label: t('Clean up a scan'),
+          description: t('Makes “{name}”, a photo of a page or a drawing, look scanned: white paper, no shadows, dark and crisp writing (pro: document enhance). You see it before you keep it.', { name }),
+          run: controls.cleanScan,
+        },
+        controls.removeBackground && {
+          icon: Eraser,
+          label: t('Remove background'),
+          description: t('AI finds the main thing in “{name}” and makes everything around it see-through. The first time, the AI is downloaded, which takes a moment. You can undo it.', { name }),
+          run: controls.removeBackground,
+        },
+        controls.blurBackground && {
+          icon: Aperture,
+          label: t('Blur the background'),
+          description: t('AI finds the main thing in “{name}” and softly blurs everything behind it, like a portrait from an expensive camera (pro: Lens Blur, depth of field). You choose how much and see it before you keep it. The first time, the AI is downloaded, which takes a moment.', { name }),
+          run: controls.blurBackground,
+        },
+        controls.turnIntoShapes && {
+          icon: Shapes,
+          label: t('Turn into shapes'),
+          description: t('Makes sharp shapes out of “{name}” that stay crisp at any size and can be recolored. Best for logos, drawings, signatures and sketches. You see the shapes first. (pro: Image Trace)', { name }),
+          run: controls.turnIntoShapes,
+        },
+        controls.upscale && {
+          icon: ImageUpscale,
+          label: t('Bigger and sharper'),
+          description: t('Gives “{name}” more pixels so it looks and prints sharp, especially a small photo shown big. It stays the same size on your design. Choose AI for the most detail. You see it before you keep it.', { name }),
+          run: controls.upscale,
+        },
+        controls.findWords && {
+          icon: ScanText,
+          label: t('Words from a picture'),
+          description: t('Finds the words in “{name}” (a scanned flyer, a sign) and turns them into real text you can change, in English, Hebrew or Yiddish.', { name }),
+          run: controls.findWords,
+        },
+      ]}
+    />
+  )
+}
+
 function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
   const { target } = controls
   if (controls.blurSession) return <BlurBackgroundBar controls={controls.blurSession} />
@@ -1365,6 +1428,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
             {t('Unlock')}
           </Button>
         )}
+        {controls.locked && controls.photoName !== undefined && <PhotoTools controls={controls} name={controls.photoName} />}
       </>
     )
   }
@@ -1467,61 +1531,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
           />
         )}
         {controls.textWrap && <TextWrapMenu controls={controls.textWrap} />}
-        {(controls.straighten || controls.moveCorners || controls.cleanScan || controls.removeBackground || controls.blurBackground || controls.turnIntoShapes || controls.upscale || controls.findWords) && (
-          <PhotoToolsMenu
-            name={target.name}
-            items={[
-              controls.straighten && {
-                icon: Ruler,
-                label: t('Straighten'),
-                description: t('Finds the horizon, walls or other long straight lines in “{name}” and turns it so they are level (pro: Auto Straighten). You see it first and can fine-tune it.', { name: target.name }),
-                run: controls.straighten,
-              },
-              controls.moveCorners && {
-                icon: VectorSquare,
-                label: t('Move the corners'),
-                description: t('Drag the four corners of “{name}” to put it onto a sign, a screen or a box, or to make a slanted page or sign face front. You see it before you keep it.', { name: target.name }),
-                run: controls.moveCorners,
-              },
-              controls.cleanScan && {
-                icon: FileText,
-                label: t('Clean up a scan'),
-                description: t('Makes “{name}”, a photo of a page or a drawing, look scanned: white paper, no shadows, dark and crisp writing (pro: document enhance). You see it before you keep it.', { name: target.name }),
-                run: controls.cleanScan,
-              },
-              controls.removeBackground && {
-                icon: Eraser,
-                label: t('Remove background'),
-                description: t('AI finds the main thing in “{name}” and makes everything around it see-through. The first time, the AI is downloaded, which takes a moment. You can undo it.', { name: target.name }),
-                run: controls.removeBackground,
-              },
-              controls.blurBackground && {
-                icon: Aperture,
-                label: t('Blur the background'),
-                description: t('AI finds the main thing in “{name}” and softly blurs everything behind it, like a portrait from an expensive camera (pro: Lens Blur, depth of field). You choose how much and see it before you keep it. The first time, the AI is downloaded, which takes a moment.', { name: target.name }),
-                run: controls.blurBackground,
-              },
-              controls.turnIntoShapes && {
-                icon: Shapes,
-                label: t('Turn into shapes'),
-                description: t('Makes sharp shapes out of “{name}” that stay crisp at any size and can be recolored. Best for logos, drawings, signatures and sketches. You see the shapes first. (pro: Image Trace)', { name: target.name }),
-                run: controls.turnIntoShapes,
-              },
-              controls.upscale && {
-                icon: ImageUpscale,
-                label: t('Bigger and sharper'),
-                description: t('Gives “{name}” more pixels so it looks and prints sharp, especially a small photo shown big. It stays the same size on your design. Choose AI for the most detail. You see it before you keep it.', { name: target.name }),
-                run: controls.upscale,
-              },
-              controls.findWords && {
-                icon: ScanText,
-                label: t('Words from a picture'),
-                description: t('Finds the words in “{name}” (a scanned flyer, a sign) and turns them into real text you can change, in English, Hebrew or Yiddish.', { name: target.name }),
-                run: controls.findWords,
-              },
-            ]}
-          />
-        )}
+        <PhotoTools controls={controls} name={target.name} />
         {controls.putInside && (
           <BarButton
             icon={ImageDown}

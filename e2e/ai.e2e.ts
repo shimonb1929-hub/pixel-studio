@@ -68,9 +68,10 @@ test('painting on an opened photo after Remove background leaves the rest of it 
   await (await chooser).setFiles(await ballPhoto(page))
   await expect(page.getByRole('button', { name: 'Zoom level' })).toHaveText('100%')
   await page.keyboard.press('v')
-  await page.getByRole('toolbar').getByRole('button', { name: 'Unlock' }).click()
+  // An opened picture starts locked in place, with its photo tools right there.
   await photoTool(page, 'Remove background')
   await expect(page.getByText('Background removed.')).toBeVisible({ timeout: AI_TIMEOUT })
+  await page.getByRole('toolbar').getByRole('button', { name: 'Unlock' }).click()
   await page.keyboard.press('b')
   await drag(page, size, [
     [180, 120],
