@@ -176,7 +176,7 @@ import { photoOnMainThing, smartCropFrame } from './editor/smartPhoto.ts'
 import { usePen } from './hooks/usePen.ts'
 import { useInstallApp } from './hooks/useInstallApp.ts'
 import { useElementSize } from './hooks/useElementSize.ts'
-import { isTypingTarget, shortcut } from './keys.ts'
+import { isFocusedButton, isFocusedTick, isTypingTarget, shortcut } from './keys.ts'
 import type { SizePreset } from './presets.ts'
 import { DEFAULT_FONT, loadFont, nearestWeight, onFontsLoaded } from './text/fonts.ts'
 import { hasRtlLetters, resolveAlign } from './text/layout.ts'
@@ -265,6 +265,21 @@ const PICTURE_FILES = 'image/*,.heic,.heif,.psd'
 const OPEN_FILES = `${PICTURE_FILES},.pdf,application/pdf,.psd,.psb`
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+
+// Ctrl or Cmd keys that also work while words are being typed. The browser would otherwise save or
+// print this program instead of the design, or make every button bigger instead of the design.
+const WHILE_TYPING: Record<string, 'download' | 'print' | 'search' | 'findAndChange' | 'zoomIn' | 'zoomOut' | 'fit'> = {
+  KeyS: 'download',
+  KeyP: 'print',
+  KeyK: 'search',
+  KeyF: 'findAndChange',
+  Equal: 'zoomIn',
+  NumpadAdd: 'zoomIn',
+  Minus: 'zoomOut',
+  NumpadSubtract: 'zoomOut',
+  Digit0: 'fit',
+  Numpad0: 'fit',
+}
 
 const LINE_UP_LABELS: Record<LineUpEdge, string> = live({
   left: msg('Line up left edges'),
@@ -3743,21 +3758,32 @@ export default function App() {
         // while typing, where Alt can switch keyboard languages or make letters).
         if (hasDoc && !dialogOpen && !isTypingTarget(event.target)) event.preventDefault()
       }
-      if (dialogOpen || isTypingTarget(event.target)) return
-      const c = commandsRef.current
       const mod = event.ctrlKey || event.metaKey
+      if (dialogOpen || isTypingTarget(event.target)) {
+        const command = mod && !event.altKey && hasDoc && !event.defaultPrevented ? WHILE_TYPING[event.code] : undefined
+        if (dialogOpen) {
+          // A window that is open stays, and still nobody gets to save or print this program.
+          if (command === 'download' || command === 'print') event.preventDefault()
+        } else if (command) {
+          event.preventDefault()
+          commandsRef.current[command]()
+        }
+        return
+      }
+      const c = commandsRef.current
       // event.code names the physical key, so shortcuts work with any keyboard language.
       const code = event.code
       const plain = !mod && !event.altKey
 
       // While a design is open, Space is the temporary Hand. Without one, Space presses buttons as usual.
       if (code === 'Space' && !mod && hasDoc) {
+        if (isFocusedTick(event.target)) return
         event.preventDefault()
         setSpaceHeld(true)
         return
       }
       // Enter and Esc finish or undo an unapplied resize or crop.
-      if (plain && event.key === 'Enter' && c.applyPending()) return event.preventDefault()
+      if (plain && event.key === 'Enter' && !isFocusedButton(event.target) && c.applyPending()) return event.preventDefault()
       if (event.key === 'Escape' && c.cancelPending()) return event.preventDefault()
 
       // Keys that change objects never act on the text being typed, even when the typing box lost
@@ -3827,7 +3853,7 @@ export default function App() {
       if (event.code === 'Space') {
         setSpaceHeld(false)
         // Stop Space from also pressing whichever button has focus.
-        if (hasDoc && !dialogOpen && !isTypingTarget(event.target)) event.preventDefault()
+        if (hasDoc && !dialogOpen && !isTypingTarget(event.target) && !isFocusedTick(event.target)) event.preventDefault()
       }
     }
     // Ctrl+V arrives as a paste event, which also carries pictures copied in other programs.
@@ -4403,6 +4429,16 @@ export default function App() {
           ref={workspaceRef}
           onContextMenu={openDesignMenu}
           onPointerDownCapture={(event) => !(event.target as HTMLElement).closest('[data-quickbar]') && setPressing(true)}
+          // Typing past the edge makes the browser scroll to the cursor. The view moves there instead,
+          // so the buttons over the design stay where they are and the design is drawn all the way.
+          onScroll={(event) => {
+            const main = event.currentTarget
+            const { scrollLeft, scrollTop } = main
+            if (event.target !== main || (!scrollLeft && !scrollTop)) return
+            main.scrollLeft = 0
+            main.scrollTop = 0
+            setViewport((v) => panBy(v, -scrollLeft, -scrollTop))
+          }}
           // The start screen sits on the bright room itself; the table with its dots appears with a design.
           className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${doc ? 'touch-none rounded-card border border-line bg-workspace shadow-card' : ''}`}
           style={doc ? DOT_BACKGROUND : undefined}

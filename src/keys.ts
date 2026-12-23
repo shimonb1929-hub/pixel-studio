@@ -17,6 +17,26 @@ export function shortcut(...parts: string[]): string {
 // Inputs that aren't for typing, like sliders, shouldn't swallow shortcuts such as Ctrl+Z.
 const NON_TEXT_INPUTS = new Set(['range', 'checkbox', 'radio', 'button', 'color', 'file'])
 
+// What was reached with the Tab key, if anything. Noted when it gets the focus: once a key is
+// pressed, browsers can't tell a button reached with the keyboard from one that was clicked.
+let tabbedTo: HTMLElement | null = null
+if (typeof window !== 'undefined') {
+  window.addEventListener('focusin', (event) => {
+    tabbedTo = event.target instanceof HTMLElement && event.target.matches(':focus-visible') ? event.target : null
+  }, true)
+}
+
+// True when someone went to a button with the keyboard: Enter then presses it, and doesn't also
+// finish something else on the design. A button that was only clicked doesn't count.
+export function isFocusedButton(target: EventTarget | null): boolean {
+  return tabbedTo !== null && target === tabbedTo && tabbedTo.matches('button, a[href]')
+}
+
+// True when someone went to a box to tick with the keyboard: only Space can tick it.
+export function isFocusedTick(target: EventTarget | null): boolean {
+  return tabbedTo !== null && target === tabbedTo && tabbedTo.matches('input[type="checkbox"], input[type="radio"]')
+}
+
 // True when keys pressed should go into a text box rather than trigger shortcuts.
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
