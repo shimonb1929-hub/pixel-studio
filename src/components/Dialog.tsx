@@ -14,12 +14,14 @@ interface DialogProps {
   submitDisabled?: boolean
   // One more thing to do with it, beside the main button.
   extraButton?: ReactNode
+  // Room for two columns.
+  wide?: boolean
   onSubmit: () => void
   onClose: () => void
   children?: ReactNode
 }
 
-export function Dialog({ title, subtitle, submitLabel, cancelLabel = t('Cancel'), danger, submitDisabled, extraButton, onSubmit, onClose, children }: DialogProps) {
+export function Dialog({ title, subtitle, submitLabel, cancelLabel = t('Cancel'), danger, submitDisabled, extraButton, wide, onSubmit, onClose, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const pressedBackdropRef = useRef(false)
   const titleId = useId()
@@ -49,7 +51,7 @@ export function Dialog({ title, subtitle, submitLabel, cancelLabel = t('Cancel')
       onClose={onClose}
       onPointerDown={(event) => (pressedBackdropRef.current = event.target === event.currentTarget)}
       onClick={handleBackdropClick}
-      className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-0 text-ink shadow-float backdrop:bg-[rgb(16_24_40/0.32)] backdrop:backdrop-blur-[2px]"
+      className={`m-auto ${wide ? 'w-[min(52rem,calc(100vw-2rem))]' : 'w-[min(30rem,calc(100vw-2rem))]'} rounded-2xl border border-line bg-surface p-0 text-ink shadow-float backdrop:bg-[rgb(16_24_40/0.32)] backdrop:backdrop-blur-[2px]`}
     >
       <form onSubmit={handleSubmit}>
         <div className="flex items-start justify-between gap-4 px-6 pb-2 pt-5">

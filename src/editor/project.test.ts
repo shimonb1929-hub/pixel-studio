@@ -240,6 +240,21 @@ describe('project files', () => {
     }
   })
 
+  it('keeps what charts and codes were made from', async () => {
+    const frame = { x: 0, y: -0.1, width: 1, height: 1.2 }
+    const chart = { type: 'columns' as const, cells: [['א', '5'], ['ב', '7']], titles: [''], numbers: true, scale: false, colors: ['#112233'], own: { '0:1': '#445566' } }
+    const groups = [
+      { id: 'g1', name: 'Chart 1', made: { from: { kind: 'chart' as const, chart }, frame } },
+      { id: 'g2', name: 'QR code 1', made: { from: { kind: 'code' as const, code: 'qr' as const, text: 'https://example.com' }, frame } },
+    ]
+    const original = manifest({ layers: groups.flatMap((group) => [shape({ group }), shape({ group })]), activeLayer: 0 })
+    const { manifest: read } = await unpackProject(packProject(original, []))
+    expect(read).toEqual(original)
+    for (const made of [{ frame }, { from: { kind: 'code', code: 'dots', text: '' }, frame }, { from: { kind: 'chart', chart: { ...chart, cells: 5 } }, frame }]) {
+      expect(() => validateManifest(manifest({ layers: [shape({ group: { ...groups[0], made: made as never } })], activeLayer: 0 })), JSON.stringify(made)).toThrow(ProjectError)
+    }
+  })
+
   it('keeps pattern fills, and turns away a damaged one', async () => {
     const pattern = { kind: 'stars' as const, color: '#ff0000', background: null, size: 24, angle: 30 }
     const original = manifest({ layers: [shape({ fill: { kind: 'pattern', pattern } }), shape({ fill: { kind: 'pattern', pattern: { ...pattern, kind: 'waves', background: '#00ff00' } } })], activeLayer: 0 })

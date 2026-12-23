@@ -1,6 +1,6 @@
 import { brushShapes, removeBrushShape, shapePreset, subscribeBrushShapes } from '../editor/brushShapes.ts'
 import type { PushMode, PushSettings } from '../editor/push.ts'
-import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText, Crop, File, Image, Maximize, Replace, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
+import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText, Crop, File, Image, Maximize, Replace, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -680,6 +680,8 @@ export interface ArrangeBarControls {
   unlock: () => void
   keepTogether: () => void
   takeApart: () => void
+  // Set when a chart or code is picked: opens it, to change its numbers or its link.
+  changeMade?: { kind: 'chart' | 'code'; run: () => void }
   tidyUp: () => void
   lineUp: (edge: LineUpEdge) => void
   spreadOut: (axis: 'x' | 'y') => void
@@ -1423,6 +1425,12 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
       {several && (
         <>
           <div className="flex shrink-0 items-center">
+            {controls.changeMade &&
+              (controls.changeMade.kind === 'chart' ? (
+                <BarButton icon={ChartColumnBig} label={t('Change the chart')} title={t('Change the chart')} description={t('Change its names and numbers, or show them another way. It stays where it is.')} onClick={controls.changeMade.run} />
+              ) : (
+                <BarButton icon={QrCode} label={t('Change the code')} title={t('Change the code')} description={t('Change the link, number or words inside it. It stays where it is.')} onClick={controls.changeMade.run} />
+              ))}
             {controls.kept ? (
               <BarButton icon={Ungroup} label={t("Take apart")} title={t("Take apart")} description={t("Let the parts be picked and moved on their own again.")} onClick={controls.takeApart} />
             ) : (
@@ -1898,6 +1906,8 @@ interface ToolOptionsProps {
   onShapeTypeChange: (type: ShapeType) => void
   onAddText: (kind: TextKind) => void
   onAddTable: () => void
+  onAddChart: () => void
+  onAddCode: () => void
   adjust: AdjustControls
   fillTolerance: number
   onFillToleranceChange: (tolerance: number) => void
@@ -2008,6 +2018,24 @@ export function ToolOptions(props: ToolOptionsProps) {
             >
               <Table2 size={15} />
               {t('Table')}
+            </Button>
+            <Button
+              variant="secondary"
+              className="h-8 shrink-0 px-3 text-[13px]"
+              onClick={props.onAddChart}
+              tip={{ title: t('Add a chart'), description: t('Type names and numbers, and get bars, a line or slices that show them. You can change the numbers later.') }}
+            >
+              <ChartColumnBig size={15} />
+              {t('Chart')}
+            </Button>
+            <Button
+              variant="secondary"
+              className="h-8 shrink-0 px-3 text-[13px]"
+              onClick={props.onAddCode}
+              tip={{ title: t('Add a QR code'), description: t('A square that phones read with their camera, to open a web page, call a number or show words. Barcodes are here too.') }}
+            >
+              <QrCode size={15} />
+              {t('QR code')}
             </Button>
           </div>
         </>

@@ -23,6 +23,7 @@
     "mediabunny": "^1.65.2",
     "pdfjs-dist": "^6.4.299",
     "polygon-clipping": "^0.15.7",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "tesseract.js": "7.0.0"
@@ -35,6 +36,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "jsqr": "^1.4.0",
     "oxlint": "^1.81.0",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",

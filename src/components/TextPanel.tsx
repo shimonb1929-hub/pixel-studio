@@ -13,6 +13,7 @@ import type { ListKind, TextAlign, TextDirection } from '../text/layout.ts'
 import { FillKindSwitch, GradientEditor } from './GradientEditor.tsx'
 import { PhotoControls, type ShapePhotoControls } from './ShapePanel.tsx'
 import { TextStyles, type TextStylesProps } from './TextStyles.tsx'
+import { SignsPicker } from './SignsPicker.tsx'
 import { Tooltip } from './Tooltip.tsx'
 import { Slider } from './ui.tsx'
 import { live, msg, t } from '../i18n/i18n.ts'
@@ -592,6 +593,8 @@ export interface TextPanelProps {
   onFont: (id: string) => void
   // Shows a font on the page while it is pointed at in the list (null: show the text as it is).
   onPreviewFont: (id: string | null) => void
+  // Letters and signs that aren't on the keyboard; missing when there's nowhere to put one.
+  signs?: { open: boolean; onOpenChange: (open: boolean) => void; onPick: (sign: string) => void }
   onStyle: (patch: Partial<TextStyle>, label: string, mergeKey?: string) => void
   onWrap: (wrap: boolean) => void
   // Letters in one color or a gradient; the Color panel colors the gradient's chosen stop.
@@ -844,6 +847,7 @@ export function TextPanel(props: TextPanelProps) {
         </div>
 
         {!props.table && <TextMarks style={props.style} words={props.scope === 'words'} onStyle={props.onStyle} />}
+        {props.signs && <SignsPicker {...props.signs} />}
 
         <ChoiceRow label={t("Line up")} value={alignShown} choices={ALIGNS} onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
         {!props.table && (
