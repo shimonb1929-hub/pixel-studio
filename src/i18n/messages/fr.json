@@ -1442,7 +1442,7 @@
  "This browser is out of space for designs. Delete designs you no longer need from the start screen.": "Ce navigateur n’a plus de place pour les créations. Supprimez celles dont vous n’avez plus besoin depuis l’écran d’accueil.",
  "This browser isn't letting Pixel Studio keep designs (it may be a private window).": "Ce navigateur ne permet pas à Pixel Studio de garder des créations (c’est peut-être une fenêtre privée).",
  "This design has only one page.": "Cette création n’a qu’une page.",
- "This file couldn't be opened. Try a PNG, JPG, HEIC, GIF, WebP or BMP image.": "Ce fichier n’a pas pu être ouvert. Essayez une image PNG, JPG, HEIC, GIF, WebP ou BMP.",
+ "This file couldn't be opened. Try a PNG, JPG, HEIC, TIFF, GIF, WebP or BMP image.": "Ce fichier n’a pas pu être ouvert. Essayez une image PNG, JPG, HEIC, TIFF, GIF, WebP ou BMP.",
  "This font comes in one boldness.": "Cette police n’existe qu’en une seule graisse.",
  "This font couldn’t be added. Try another file.": "Impossible d’ajouter cette police. Essayez un autre fichier.",
  "This font file is damaged, so it can’t be used. Try downloading it again.": "Ce fichier de police est abîmé et ne peut pas être utilisé. Essayez de le télécharger à nouveau.",

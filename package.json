@@ -26,7 +26,8 @@
     "qrcode-generator": "^2.0.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "tesseract.js": "7.0.0"
+    "tesseract.js": "7.0.0",
+    "utif2": "^4.1.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",

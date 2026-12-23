@@ -783,7 +783,7 @@ export const GOALS: Goal[] = [
     how: msg('Press Open and pick the file. A logo saved as SVG opens as shapes you can recolor and reshape, kept together. Each page of a PDF becomes a page of the design, as a sharp picture to add to.'),
     action: 'open',
     pro: 'Place, Import, Open PDF',
-    keywords: ['svg', 'pdf', 'logo', 'vector', 'import', 'flyer', 'menu', 'form', 'open pdf', 'edit pdf'],
+    keywords: ['svg', 'pdf', 'logo', 'vector', 'import', 'flyer', 'menu', 'form', 'open pdf', 'edit pdf', 'tiff', 'tif', 'scanner file', 'open a scan'],
   },
   {
     id: 'earlier-versions',

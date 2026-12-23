@@ -126,6 +126,7 @@ import { EXPORT_FORMATS, nextNumberedName, uniqueName, type ExportFormat } from 
 import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
 import { downloadBlob, exportDocument, imageFileToCanvas, openDesignFileWithNote } from './editor/io.ts'
 import { isHeic } from './editor/heic.ts'
+import { looksLikeTiff } from './editor/tiff.ts'
 import { lookOf, withLook, type Look } from './editor/copyLook.ts'
 import { printDesign } from './editor/print.ts'
 import {
@@ -293,8 +294,8 @@ const HEAL_MIN_MARGIN = 48
 const MAGIC_PREPARE_DELAY_MS = 600
 const HEAL_MAX_MARGIN = 400
 
-// Phone photos (HEIC) and Photoshop files don't always count as pictures, so they're named too.
-const PICTURE_FILES = 'image/*,.heic,.heif,.psd'
+// Phone photos (HEIC), TIFFs and Photoshop files don't always count as pictures, so they're named too.
+const PICTURE_FILES = 'image/*,.heic,.heif,.tif,.tiff,.psd'
 // Opening a design also takes PDFs (each page becomes a page of the design).
 const OPEN_FILES = `${PICTURE_FILES},.pdf,application/pdf,.psd,.psb,.docx,.docm,.dotx,.doc`
 
@@ -2756,7 +2757,7 @@ export default function App() {
 
   async function isProjectDrop(file: File): Promise<boolean> {
     if (file.name.toLowerCase().endsWith(`.${EXPORT_FORMATS.project.extension}`)) return true
-    return !file.type.startsWith('image/') && !(await isHeic(file))
+    return !file.type.startsWith('image/') && !looksLikeTiff(file) && !(await isHeic(file))
   }
 
   // Opens the computer's file picker for one of the jobs a picked file can have.
@@ -4679,7 +4680,7 @@ export default function App() {
       event.preventDefault()
       const { clipboardData } = event
       commandsRef.current.pasteIncoming({
-        files: Array.from(clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/') || /\.(heic|heif|psd)$/i.test(f.name)),
+        files: Array.from(clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/') || /\.(heic|heif|tiff?|psd)$/i.test(f.name)),
         text: clipboardData?.getData('text/plain') ?? '',
         html: clipboardData?.getData('text/html') ?? '',
       })

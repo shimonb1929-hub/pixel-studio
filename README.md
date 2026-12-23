@@ -87,6 +87,8 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
 - **Earlier versions.** Menu › Earlier versions… shows how the design looked along the way (the
   last of every ten minutes of work, up to twenty), and goes back to any of them. How it is now
   is kept first, so going back can be taken back too.
+- **Scans open.** TIFF pictures from scanners, fax programs, print shops and Photoshop open in every
+  browser, the right way up, and a scan with several pages opens with all of its pages.
 - **Logos and PDFs open.** An SVG logo opens as real shapes, kept together, that stay sharp and
   can be recolored and reshaped (the picture it makes is kept, hidden, below them). Each page of a
   PDF becomes a page of the design, drawn at print detail; pdf.js reads it, again loaded only when
@@ -420,6 +422,8 @@ downloads them again and rebuilds the font list from `scripts/fonts/list.json`;
 is good for is chosen by hand in `src/text/fontPurposes.ts`.
 
 PDFs are read with pdf.js (Apache License 2.0), also a separate file loaded only when needed.
+
+TIFF pictures are read with UTIF (MIT License), a separate file loaded only when one is opened.
 
 Phone photos (HEIC) are read with libheif through libheif-js (GNU LGPL 3.0). It is a separate
 file of the built site, loaded only when a HEIC photo is opened, so it can be swapped for any other
