@@ -1,3 +1,4 @@
+import type { Made } from './made.ts'
 import type { Warp } from './warp.ts'
 import type { ListKind, TextAlign, TextDirection } from '../text/layout.ts'
 import type { Adjustments } from './adjust.ts'
@@ -21,6 +22,8 @@ export interface Point {
 export interface LayerGroup {
   id: string
   name: string
+  // Set on a chart, QR code or barcode: what it was made from, so it can be changed again.
+  made?: Made
 }
 
 // What every layer has, whatever is on it.
