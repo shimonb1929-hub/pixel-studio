@@ -4,8 +4,8 @@ import { mapPath } from '../editor/path.ts'
 import { boxPoint, type TransformBox } from '../editor/transform.ts'
 import type { EditorDocument, Point, TextLayer, TextStyle } from '../editor/types.ts'
 import { cssFont, fontReady, fontStack, fontsVersion, loadFont } from './fonts.ts'
-import { indexAt, layoutText, type DropCap, type TabGap, listStartAt, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
-import { raiseShift, styleAt, styledPieces, tidySpans } from './spans.ts'
+import { indexAt, layoutText, type DropCap, type LineLooks, type TabGap, listStartAt, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
+import { paragraphAlign, raiseShift, styleAt, styledPieces, tidySpans } from './spans.ts'
 import { avoidSlots } from './avoid.ts'
 import { curvedIndexAt, curvedText, isCurved, type CurvedText } from './textCurve.ts'
 import { t } from '../i18n/i18n.ts'
@@ -95,12 +95,11 @@ function wordBreaks(word: string): number[] {
   return found
 }
 
-// Measures text exactly as it will be drawn: same font, letter spacing and direction. The spacing goes
-// by the size of the whole text, also for raised and lowered letters, which are smaller.
-export function textMeasure(style: TextStyle, spacingSize = style.size): TextMeasure {
+// Measures text exactly as it will be drawn: same font, letter spacing and direction.
+export function textMeasure(style: TextStyle): TextMeasure {
   const ctx = measuringContext()
   const font = cssFont(style)
-  const spacing = `${style.letterSpacing * spacingSize}px`
+  const spacing = `${style.letterSpacing * style.size}px`
   ctx.font = font
   ctx.letterSpacing = spacing
   ctx.direction = 'ltr'
@@ -148,7 +147,7 @@ export function textMeasure(style: TextStyle, spacingSize = style.size): TextMea
 function textWidth(layer: TextLayer): RangeWidth {
   if (!layer.spans?.length) return plainWidth(layer.text, textMeasure(layer.style))
   return (start, end, direction) =>
-    styledPieces(layer.spans, layer.style, start, end).reduce((sum, piece) => sum + textMeasure(piece.style, layer.style.size).width(layer.text.slice(piece.start, piece.end), direction), 0)
+    styledPieces(layer.spans, layer.style, start, end).reduce((sum, piece) => sum + textMeasure(piece.style).width(layer.text.slice(piece.start, piece.end), direction), 0)
 }
 
 // Each look's font, so every letter is drawn with a font that has it.
@@ -161,6 +160,35 @@ export function eachFont(layer: TextLayer): { style: TextStyle; text: string }[]
 
 const LIST_LETTERS = { bullet: '•', number: '0123456789.', letter: 'abcdefghijklmnopqrstuvwxyzאבגדהוזחטיכלמנסעפצקרשת.' }
 
+// How tall each row is where text flows around things: even rows, tall enough for its biggest words.
+export function textRowHeight(layer: TextLayer): number {
+  const biggest = Math.max(1, ...(layer.spans ?? []).map((span) => span.style.scale ?? 1))
+  return layer.style.size * layer.style.lineHeight * biggest
+}
+
+// How bigger words make their lines taller (the way the typing box's lines grow around them), and
+// how paragraphs lined up their own way do.
+function lineLooks(layer: TextLayer): LineLooks | undefined {
+  const { spans, style, text } = layer
+  if (!spans?.some((span) => span.style.scale !== undefined || span.style.align)) return undefined
+  return {
+    tall: (start, end) => {
+      let above = 0
+      let below = 0
+      for (const span of spans) {
+        if (span.end <= start || span.start >= end || !((span.style.scale ?? 1) > 1) || span.style.raise) continue
+        const look = styleAt([span], style, span.start)
+        const height = look.size * look.lineHeight
+        const top = textMeasure(look).baseline!(height)
+        above = Math.max(above, top)
+        below = Math.max(below, height - top)
+      }
+      return above ? { above, below } : null
+    },
+    align: (start) => paragraphAlign(spans, style, text, start),
+  }
+}
+
 const layouts = new WeakMap<TextLayer, { version: number; layout: TextLayout }>()
 
 // The text laid out in lines, worked out again only when the text or a font changes.
@@ -172,11 +200,11 @@ export function textLayout(layer: TextLayer): TextLayout {
   const listStart = layer.style.list && layer.flow ? listStartAt(layer.flow.full, layer.flow.start) : undefined
   const width = Math.abs(layer.box.width)
   // A paragraph box keeps out of the pictures and shapes it flows around.
-  const rows = layer.wrap && !isCurved(layer) && layer.avoid?.length ? avoidSlots(layer.avoid, width, layer.style.size * layer.style.lineHeight, layer.style.size) : undefined
-  // Text running on across boxes keeps even rows, so each box knows how many lines it holds.
+  const rowHeight = textRowHeight(layer)
+  const rows = layer.wrap && !isCurved(layer) && layer.avoid?.length ? avoidSlots(layer.avoid, width, rowHeight, layer.style.size) : undefined
   // A big first letter only starts a story, never a box it runs on into.
-  const settings = layer.flow && (layer.style.paragraphSpace || (layer.style.dropCap && layer.flow.start > 0)) ? { ...layer.style, paragraphSpace: 0, ...(layer.flow.start > 0 ? { dropCap: 0 } : {}) } : layer.style
-  const layout = layoutText(layer.text, settings, layer.wrap && !isCurved(layer) ? width : null, textMeasure(layer.style), textWidth(layer), listStart, rows)
+  const settings = { ...layer.style, rowHeight, ...(layer.flow && layer.flow.start > 0 ? { dropCap: 0 } : {}) }
+  const layout = layoutText(layer.text, settings, layer.wrap && !isCurved(layer) ? width : null, textMeasure(layer.style), textWidth(layer), listStart, rows, lineLooks(layer))
   layouts.set(layer, { version, layout })
   return layout
 }
@@ -266,7 +294,7 @@ function drawCurved(ctx: CanvasRenderingContext2D, layer: TextLayer, curved: Cur
 
 // How far drawn letters can reach past the text's box: tails of script letters, accents, italics.
 export function textReach(layer: TextLayer): number {
-  return layer.style.size * 0.6
+  return layer.style.size * 0.6 * Math.max(1, ...(layer.spans ?? []).map((span) => span.style.scale ?? 1))
 }
 
 // How far the lines sit from the box's left edge. Normally none; if a font arrived after the box
@@ -338,13 +366,13 @@ export function drawText(ctx: CanvasRenderingContext2D, layer: TextLayer): void 
         const piece = layer.text.slice(look.start, look.end)
         if (look.style !== style) {
           ctx.font = cssFont(look.style)
-          ctx.letterSpacing = `${look.style.letterSpacing * style.size}px`
+          ctx.letterSpacing = `${look.style.letterSpacing * look.style.size}px`
           // Words with a color of their own show it; the others keep the text's photo or gradient.
           ctx.fillStyle = look.style.color !== style.color ? look.style.color : fill
         }
         // A line with even edges is drawn word by word, each space widened by the same amount
         // (the browser's own word spacing is not to be trusted inside mixed-direction text).
-        const baseline = line.baseline + raiseShift(look.style, style.size)
+        const baseline = line.baseline + raiseShift(look.style)
         const from = x
         for (const word of justifiedWords(piece, run.rtl, line.wordSpacing)) {
           if (word.text) ctx.fillText(word.text, x, baseline)
@@ -371,7 +399,7 @@ export function drawText(ctx: CanvasRenderingContext2D, layer: TextLayer): void 
       ctx.direction = 'ltr'
       ctx.font = cssFont(look)
       if (look.color !== style.color) ctx.fillStyle = look.color
-      ctx.fillText('-', x, line.baseline + raiseShift(look, style.size))
+      ctx.fillText('-', x, line.baseline + raiseShift(look))
       ctx.restore()
     }
   }
@@ -445,10 +473,17 @@ export function placeText(layer: TextLayer): { matrix: DOMMatrix; lines: PlacedL
     .scale(box.width < 0 ? -1 : 1, box.height < 0 ? -1 : 1)
     .translate(-w / 2 + lineShift(layer, layout), -h / 2)
   const ctx = measuringContext()
-  ctx.font = cssFont(style)
-  ctx.letterSpacing = `${style.letterSpacing * style.size}px`
-  const lines = layout.lines.map((line): PlacedLine => {
-    const glyphs: PlacedGlyph[] = []
+  const lines = layout.lines.flatMap((line): PlacedLine[] => {
+    // Words of another size are a stretch of their own.
+    const stretches: PlacedLine[] = [{ baseline: line.baseline, size: style.size, glyphs: [] }]
+    const add = (glyph: PlacedGlyph, size: number) => {
+      const last = stretches[stretches.length - 1]
+      if (last.size === size) last.glyphs.push(glyph)
+      else stretches.push({ baseline: line.baseline, size, glyphs: [glyph] })
+    }
+    // A list's marker is part of the line, so copied text keeps its numbers.
+    const marker = layout.markers?.find((m) => layout.lines[m.line] === line)
+    if (marker?.direction === 'ltr') add({ text: marker.text, x: marker.x, width: marker.width }, style.size)
     let x = line.x
     for (const run of line.runs) {
       if (run.tab) {
@@ -456,31 +491,31 @@ export function placeText(layer: TextLayer): { matrix: DOMMatrix; lines: PlacedL
         continue
       }
       ctx.direction = run.rtl ? 'rtl' : 'ltr'
-      // Word by word on a line with even edges, exactly as drawText draws it.
-      for (const word of justifiedWords(layer.text.slice(run.start, run.end), run.rtl, line.wordSpacing)) {
-        const total = word.text ? ctx.measureText(word.text).width : 0
-        const letters = splitLetters(word.text)
-        if (run.rtl) letters.reverse()
-        const widths = letters.map((letter) => ctx.measureText(letter).width)
-        // Letters measured one by one add up a little differently (joins, kerning), so they're
-        // stretched to fill exactly the width that's drawn. Widened spaces share the extra room.
-        const sum = widths.reduce((a, b) => a + b, 0)
-        const fit = sum > 0 ? total / sum : 1
-        const extra = letters.length ? word.extra / letters.length : 0
-        letters.forEach((letter, i) => {
-          const width = widths[i] * fit + extra
-          glyphs.push({ text: letter, x, width })
-          x += width
-        })
+      const looks = styledPieces(layer.spans, style, run.start, run.end)
+      for (const look of run.rtl ? looks.reverse() : looks) {
+        ctx.font = cssFont(look.style)
+        ctx.letterSpacing = `${look.style.letterSpacing * look.style.size}px`
+        // Word by word on a line with even edges, exactly as drawText draws it.
+        for (const word of justifiedWords(layer.text.slice(look.start, look.end), run.rtl, line.wordSpacing)) {
+          const total = word.text ? ctx.measureText(word.text).width : 0
+          const letters = splitLetters(word.text)
+          if (run.rtl) letters.reverse()
+          const widths = letters.map((letter) => ctx.measureText(letter).width)
+          // Letters measured one by one add up a little differently (joins, kerning), so they're
+          // stretched to fill exactly the width that's drawn. Widened spaces share the extra room.
+          const sum = widths.reduce((a, b) => a + b, 0)
+          const fit = sum > 0 ? total / sum : 1
+          const extra = letters.length ? word.extra / letters.length : 0
+          letters.forEach((letter, i) => {
+            const width = widths[i] * fit + extra
+            add({ text: letter, x, width }, look.style.size)
+            x += width
+          })
+        }
       }
     }
-    // A list's marker is part of the line, so copied text keeps its numbers.
-    const marker = layout.markers?.find((m) => layout.lines[m.line] === line)
-    if (marker) {
-      const at = glyphs.findIndex((g) => g.x > marker.x)
-      glyphs.splice(at === -1 ? glyphs.length : at, 0, { text: marker.text, x: marker.x, width: marker.width })
-    }
-    return { baseline: line.baseline, glyphs }
+    if (marker?.direction === 'rtl') add({ text: marker.text, x: marker.x, width: marker.width }, style.size)
+    return stretches
   })
   // The big first letter comes first, so copied text starts with it.
   const cap = layout.dropCap

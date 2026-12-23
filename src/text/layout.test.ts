@@ -286,3 +286,44 @@ describe('a big first letter', () => {
     expect(layoutText('Narrow', settings({ dropCap: 3 }), 60, measure).dropCap).toBeUndefined()
   })
 })
+
+describe('words and paragraphs with a look of their own', () => {
+  // Letters 4 to 7 ("big") are twice as big, with twice the line; the second paragraph is centered.
+  const text = 'one big two\nmid\nend'
+  const looks = {
+    tall: (start: number, end: number) => (start < 7 && end > 4 ? { above: 19, below: 11 } : null),
+    align: (start: number) => (start === 12 ? ('center' as const) : ('auto' as const)),
+  }
+
+  it('a line with a bigger word is taller and moves the lines after it down', () => {
+    const { lines, height, lineHeight } = layoutText(text, settings(), 200, measure, undefined, undefined, undefined, looks)
+    expect(lineHeight).toBe(15)
+    expect(lines.map((l) => [l.top, l.height])).toEqual([
+      [0, 30],
+      [30, 15],
+      [45, 15],
+    ])
+    // The big letters' baseline is the line's; the others keep theirs.
+    expect(lines[0].baseline).toBe(19)
+    expect(lines[1].baseline).toBe(30 + 10.5)
+    expect(height).toBe(60)
+    // Where it wraps, only the line the word is on is tall.
+    const wrapped = layoutText(text, settings(), 40, measure, undefined, undefined, undefined, looks)
+    expect(wrapped.lines.map((l) => l.height)).toEqual([15, 30, 15, 15, 15])
+  })
+
+  it('each paragraph lines up its own way', () => {
+    const { lines } = layoutText(text, settings({ align: 'right' }), 200, measure, undefined, undefined, undefined, { ...looks, align: (start) => (start === 12 ? 'center' : 'right') })
+    expect(lines.map((l) => l.x)).toEqual([90, 85, 170])
+  })
+
+  it('text around things keeps even rows, tall enough for the biggest word', () => {
+    const rows = () => ({ x: 0, width: 200, narrowed: false })
+    const { lines } = layoutText(text, settings({ rowHeight: 30 }), 200, measure, undefined, undefined, rows, looks)
+    expect(lines.map((l) => [l.top, l.height])).toEqual([
+      [0, 30],
+      [30, 30],
+      [60, 30],
+    ])
+  })
+})

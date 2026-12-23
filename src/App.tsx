@@ -43,7 +43,7 @@ import { ShapePanel, type ColorTarget } from './components/ShapePanel.tsx'
 import type { TextEditing } from './components/TextEditBox.tsx'
 import { TextPanel, type PairControl } from './components/TextPanel.tsx'
 import { TablePanel, type TablePart } from './components/TablePanel.tsx'
-import { addColumn, addRow, cellAt, fitTable, newTable, placedCell, removeColumn, removeRow, TABLE_HEADING, TABLE_STRIPES, withCell } from './editor/table.ts'
+import { addColumn, addRow, cellAt, cellSpan, colorCell, fitTable, joinCell, moveColumn, moveRow, newTable, shareColumns, splitCell, placedCell, removeColumn, removeRow, TABLE_HEADING, TABLE_STRIPES, withCell } from './editor/table.ts'
 import { Toast, type Notice } from './components/Toast.tsx'
 import { ToolDock } from './components/ToolDock.tsx'
 import { ToolOptions, type ArrangeBarControls, type CropShape, type TextWrapControls } from './components/ToolOptions.tsx'
@@ -213,7 +213,7 @@ import { canBeShapes, placeWordShapes, traceWords, wordPictures, wordShapes } fr
 import { continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
 import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textName } from './text/textLayer.ts'
 import { straighten, textAlongShape } from './text/textAlong.ts'
-import { KEYS as SPAN_KEYS, sharedStyle, styleAt, styleRange } from './text/spans.ts'
+import { KEYS as SPAN_KEYS, sharedStyle, styleAt, styleRange, wholeParagraphs } from './text/spans.ts'
 import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
@@ -473,6 +473,18 @@ interface TextEditState {
   steps?: TypingHistory<TypingMoment>
   // Where to put the cursor after going back or forward.
   restore?: { start: number; end: number }
+}
+
+// How the picked words look: a setting they don't share keeps the whole text's.
+function wordsLook(layer: TextLayer, pick: { start: number; end: number }): TextStyle {
+  const { scale = 1, ...look } = sharedStyle(layer.spans, layer.style, pick.start, pick.end)
+  return { ...layer.style, ...look, size: layer.style.size * scale }
+}
+
+// Ctrl+B, Ctrl+I and Ctrl+U, on any keyboard language.
+function isMark(event: KeyboardEvent): 'bold' | 'italic' | 'underline' | null {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return null
+  return event.code === 'KeyB' ? 'bold' : event.code === 'KeyI' ? 'italic' : event.code === 'KeyU' ? 'underline' : null
 }
 
 // Typing in one cell of a table: its words are typed in a box laid right over the cell.
@@ -1630,7 +1642,7 @@ export default function App() {
     const page = current()?.layers
     if (next && page && !next.cell) next = { ...next, layer: wrapTextOn(page, next.layer) }
     if (next) {
-      const goesOn = before && (before.cell ? before.cell.table.id === next.cell?.table.id : before.layer.id === next.layer.id)
+      const goesOn = before && (before.cell ? before.cell.table.id === next.cell?.table.id && before.cell.original === next.cell.original : before.layer.id === next.layer.id)
       let steps = (goesOn && before.steps) || emptyTyping<TypingMoment>()
       if (goesOn && step !== undefined && !sameTyping(before, next)) steps = keepStep(steps, { layer: before.layer, cell: before.cell, pick }, step, Date.now())
       next = { ...next, steps, restore: undefined }
@@ -1663,8 +1675,10 @@ export default function App() {
     () =>
       onFontsLoaded(() => {
         const cell = textEditRef.current?.cell
-        if (cell) changeTable('', (table) => fitTable(table))
-        else updateTextEdit(fitText)
+        if (!cell) return updateTextEdit(fitText)
+        // Only the fit changed, which is no step to undo.
+        const table = fitTable(cell.table)
+        setTextEdit(typeInCell(table, cell.row, cell.column, textEditRef.current!.caret, cell.table === cell.original ? table : cell.original))
       }),
     [],
   )
@@ -1825,16 +1839,21 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [textEdit])
 
-  // Changes the table being typed in (kept as one step when typing ends), or the picked table.
+  // Changes the table being typed in, or the picked table.
   // `cell` is the cell being typed in, so rows and columns are added next to it.
-  function changeTable(label: string, change: (table: TableLayer, cell: { row: number; column: number } | null) => TableLayer, mergeKey?: string) {
+  function changeTable(label: string, change: (table: TableLayer, cell: { row: number; column: number } | null) => TableLayer, mergeKey?: string, follow?: (table: TableLayer) => { row: number; column: number }) {
     const edit = textEditRef.current
     if (edit?.cell) {
       const { row, column, original } = edit.cell
       const table = change(edit.cell.table, { row, column })
-      const r = Math.min(row, table.cells.length - 1)
-      const c = Math.min(column, table.columnWidths.length - 1)
-      setTextEdit(typeInCell(table, r, c, r === row && c === column ? edit.caret : 'all', original), label ? (mergeKey ?? null) : undefined)
+      if (table === edit.cell.table) return
+      // The words typed so far and this change are a step each, so Undo never takes back both.
+      keepCell()
+      editor.change(label, (d) => replaceLayer(d, keepingOthers(d, table, original)), { mergeKey: mergeKey && `${mergeKey}:${table.id}` })
+      // Typing goes on in the same cell, wherever it is now.
+      const at = follow?.(table) ?? cellSpan(table, Math.min(row, table.cells.length - 1), Math.min(column, table.columnWidths.length - 1))
+      const [r, c] = [at.row, at.column]
+      setTextEdit(typeInCell(table, r, c, r === row && c === column ? edit.caret : 'all', table))
       return
     }
     const layer = current() && activeLayer(current()!)
@@ -1849,20 +1868,45 @@ export default function App() {
     )
   }
 
+  // Changes the cell being typed in and the cells around it, or says why it can't.
+  function changeCell(label: string, why: string, change: (table: TableLayer, row: number, column: number) => TableLayer, follow?: { row: number; column: number }) {
+    const cell = textEditRef.current?.cell
+    if (!cell) return
+    const next = change(cell.table, cell.row, cell.column)
+    if (next === cell.table) return problem(why)
+    changeTable(label, () => next, undefined, follow && (() => ({ row: cell.row + follow.row, column: cell.column + follow.column })))
+  }
+
   // Tab goes on to the next cell (a new row after the last one); Shift+Tab goes back.
   function nextCell(step: 1 | -1) {
     const cell = textEditRef.current?.cell
     if (!cell) return
     let table = cell.table
     const columns = table.columnWidths.length
-    const index = cell.row * columns + cell.column + step
+    // Cells joined to another have no words of their own, so they're passed over.
+    const covered = (i: number) => {
+      const span = cellSpan(table, Math.floor(i / columns), i % columns)
+      return span.row * columns + span.column !== i
+    }
+    let index = cell.row * columns + cell.column + step
+    while (index >= 0 && index < table.cells.length * columns && covered(index)) index += step
     if (index < 0) return
     if (index >= table.cells.length * columns) {
       const longer = addRow(table, table.cells.length)
       if (longer === table) return
       table = longer
     }
-    setTextEdit(typeInCell(table, Math.floor(index / columns), index % columns, 'all', cell.original))
+    // Each cell is a step of its own, so Undo takes back one cell and not the whole table.
+    keepCell()
+    if (table !== cell.table) editor.change(t('Add a row'), (d) => replaceLayer(d, keepingOthers(d, table, cell.table)))
+    setTextEdit(typeInCell(table, Math.floor(index / columns), index % columns, 'all', table))
+  }
+
+  // Keeps the words typed in a cell so far.
+  function keepCell() {
+    const edit = textEditRef.current
+    const kept = edit?.cell && keepTyping(edit)
+    if (kept) editor.change(kept.label, kept.update)
   }
 
   // Keeps what was typed (new text gets handles ready to place it).
@@ -1885,11 +1929,20 @@ export default function App() {
     }
     if (textEditRef.current) {
       const pick = textPickRef.current
-      // With some words picked, their font, boldness, slant and color change; everything else
-      // (size, spacing, lining up) is for the whole text.
-      const own = Object.keys(patch).every((key) => (SPAN_KEYS as readonly string[]).includes(key))
+      // With some words picked, their font, size, boldness, slant and color change, and how their
+      // paragraphs line up; everything else (line spacing, lists) is for the whole text.
+      const own = Object.keys(patch).every((key) => key === 'size' || (SPAN_KEYS as readonly string[]).includes(key))
       if (pick && pick.end > pick.start && own) {
-        updateTextEdit((layer) => changeText(layer, { spans: styleRange(layer.spans, layer.style, layer.text.length, pick.start, pick.end, patch) }), mergeKey ?? null)
+        const { size, align, ...look } = patch
+        updateTextEdit((layer) => {
+          const { style, text } = layer
+          let spans = styleRange(layer.spans, style, text.length, pick.start, pick.end, { ...look, ...(size === undefined ? {} : { scale: size / style.size }) })
+          if (align) {
+            const lines = wholeParagraphs(text, pick.start, pick.end)
+            spans = styleRange(spans, style, text.length, lines.start, lines.end, { align })
+          }
+          return changeText(layer, { spans })
+        }, mergeKey ?? null)
       } else {
         updateTextEdit((layer) => changeText(layer, { style: patch }), mergeKey ?? null)
       }
@@ -1909,6 +1962,28 @@ export default function App() {
     } else {
       setTextDefaults((t) => ({ ...t, ...patch }))
     }
+  }
+
+  // Bold, slanted or underlined words, from the keyboard: the picked words, or the word the cursor
+  // is in. On again takes it off.
+  function markWords(mark: 'bold' | 'italic' | 'underline') {
+    const layer = textEditRef.current?.layer ?? pickedText
+    if (!layer && !pickedTable) return
+    const typing = textEditRef.current && !textEditRef.current.cell
+    const pick = textPickRef.current
+    let range = typing && pick && pick.end > pick.start ? pick : null
+    if (typing && layer && !range) {
+      const at = pick?.start ?? layer.text.length
+      const start = at - (/\S*$/.exec(layer.text.slice(0, at))?.[0].length ?? 0)
+      const end = at + (/^\S*/.exec(layer.text.slice(at))?.[0].length ?? 0)
+      if (start === end) return inform(t('Pick some words first, or click inside a word.'))
+      range = { start, end }
+    }
+    const base = layer?.style ?? pickedTable!.style
+    const now = range && layer ? { ...base, ...sharedStyle(layer.spans, base, range.start, range.end) } : base
+    const patch: Partial<TextStyle> = mark === 'bold' ? { weight: nearestWeight(now.font, now.weight >= 600 ? 400 : 700) } : mark === 'italic' ? { italic: !now.italic } : { underline: !now.underline }
+    if (range && layer) return updateTextEdit((l) => changeText(l, { spans: styleRange(l.spans, l.style, l.text.length, range.start, range.end, patch) }), null)
+    changeTextStyle(patch, mark === 'bold' ? t('Bold') : mark === 'italic' ? t('Italic') : t('Line under'))
   }
 
   // The texts the Text panel changes: the picked one (and the boxes it runs on through), or every
@@ -3576,6 +3651,7 @@ export default function App() {
     hasSelection: () => boolean
     // True while text is being typed, even if the typing box isn't focused (say, after picking a font).
     isTyping: () => boolean
+    markWords: (mark: 'bold' | 'italic' | 'underline') => void
     // Enter and Esc while resizing or cropping.
     applyPending: () => boolean
     cancelPending: () => boolean
@@ -3936,6 +4012,7 @@ export default function App() {
       commands.deleteObject()
     },
     isTyping: () => textEditRef.current !== null,
+    markWords,
     deleteObject: () => {
       if (manyIn(current())) return layers.remove()
       const layer = usableLayer(t('delete it'))
@@ -4321,7 +4398,8 @@ export default function App() {
         return
       }
       if (isTypingTarget(event.target)) {
-        if (!worksWhileTyping(event)) return
+        // Bold, slanted and underlined words work while typing them too.
+        if (!worksWhileTyping(event) && !(commandsRef.current.isTyping() && isMark(event))) return
         // What was typed in a box, like the design's name, is kept before it's saved or printed.
         if (event.target instanceof HTMLInputElement && (event.code === 'KeyS' || event.code === 'KeyP')) event.target.blur()
       }
@@ -4352,7 +4430,9 @@ export default function App() {
       if (c.isTyping() && (code === 'Delete' || code === 'Backspace' || ARROWS[event.key])) return
 
       let action: (() => unknown) | undefined
+      const mark = isMark(event)
       if (mod && code === 'KeyK') action = c.search
+      else if (mark && hasDoc) action = () => c.markWords(mark)
       else if (plain && event.key === '/') action = c.search
       else if (event.key === 'F1' || (plain && event.key === '?')) action = c.help
       else if (mod && event.altKey && code === 'KeyN') action = c.newDesign
@@ -4728,7 +4808,7 @@ export default function App() {
         onChange: (text, spans) => {
           const cell = textEditRef.current?.cell
           const key = typingKey(textEditRef.current?.layer.text ?? '', text)
-          if (cell) return changeTable(t('Edit table'), (table) => withCell(table, cell.row, cell.column, text), key ? `${cell.row}:${cell.column}:${key}` : undefined)
+          if (cell) return setTextEdit(typeInCell(withCell(cell.table, cell.row, cell.column, text), cell.row, cell.column, textEdit.caret, cell.original), key)
           updateTextEdit((layer) => {
             const changed = changeText(layer, { text, spans })
             return textEdit.isNew && doc ? keepOnPage(changed, doc.width) : changed
@@ -4740,6 +4820,14 @@ export default function App() {
         // Nothing to bring back leaves the typing going.
         onRedo: () => void stepTyping(stepForward),
         restore: textEdit.restore,
+        onPress: textEdit.cell
+          ? (point) => {
+              const table = textEditRef.current?.cell?.table
+              if (!table || !cellAt(table, point)) return false
+              editTable(table.id, point)
+              return true
+            }
+          : undefined,
         onTab: textEdit.cell ? (back) => nextCell(back ? -1 : 1) : undefined,
         onPlace: textEdit.cell ? undefined : (layer) => updateTextEdit(() => layer, 'place'),
       }
@@ -4752,7 +4840,7 @@ export default function App() {
     ? tableTarget.style
     : textTarget
     ? pickedWords
-      ? { ...textTarget.style, ...sharedStyle(textTarget.spans, textTarget.style, pickedWords.start, pickedWords.end) }
+      ? wordsLook(textTarget, pickedWords)
       : textTarget.style
     : null
 
@@ -4834,8 +4922,9 @@ export default function App() {
     return null
   })()
   // A table's chosen part: its words, heading row, stripes, lines or background.
-  const tablePartShown: TablePart = tableTarget && tablePartColor(tableTarget, tablePart) !== null ? tablePart : 'words'
-  const tableColor = tableTarget ? tablePartColor(tableTarget, tablePartShown) : null
+  const typedCell = textEdit?.cell ?? null
+  const tablePartShown: TablePart = tablePart === 'cell' ? (typedCell ? 'cell' : 'words') : tableTarget && tablePartColor(tableTarget, tablePart) !== null ? tablePart : 'words'
+  const tableColor = tablePartShown === 'cell' && typedCell ? (typedCell.table.cellColors?.[typedCell.row]?.[typedCell.column] ?? '#ffffff') : tableTarget ? tablePartColor(tableTarget, tablePartShown) : null
   const panelColor = effectColorShown ?? tableColor ?? textColor ?? shapeColor ?? manyColor ?? (pageColorOn ? pageShownColor : null)
   const onPanelColor: (hex: string) => void =
     effectColorShown !== null
@@ -4843,7 +4932,7 @@ export default function App() {
       : tableColor !== null
       ? (hex: string) => {
           rememberColor(hex)
-          changeTable(t('Table color'), (table) => colorTablePart(table, tablePartShown, hex), `table-color-${tablePartShown}`)
+          changeTable(t('Table color'), (table, cell) => (tablePartShown === 'cell' && cell ? colorCell(table, cell.row, cell.column, hex) : colorTablePart(table, tablePartShown, hex)), `table-color-${tablePartShown}`)
         }
       : manyColor !== null
       ? colorMany
@@ -5135,6 +5224,7 @@ export default function App() {
                 }
                 textTool={textTool}
                 textEditing={textEditing}
+                columnLines={tableTarget && !tableTarget.locked && !transformEdit ? { table: tableTarget, onWidths: (columnWidths, drag) => changeTable(t('Column widths'), (table) => fitTable({ ...table, columnWidths }), drag) } : null}
                 onEditText={editText}
                 onEditTable={editTable}
               />
@@ -5294,6 +5384,12 @@ export default function App() {
                     onRemoveRow={() => changeTable(t('Remove a row'), (table, cell) => removeRow(table, cell ? cell.row : table.cells.length - 1))}
                     onAddColumn={() => changeTable(t('Add a column'), (table, cell) => addColumn(table, cell ? cell.column + 1 : table.columnWidths.length))}
                     onRemoveColumn={() => changeTable(t('Remove a column'), (table, cell) => removeColumn(table, cell ? cell.column : table.columnWidths.length - 1))}
+                    onMoveRow={(step) => changeCell(t('Move a row'), t('That row can’t go there: it’s at the end already, or cells are joined across it. Split those first.'), (table, row) => moveRow(table, row, step), { row: step, column: 0 })}
+                    onMoveColumn={(step) => changeCell(t('Move a column'), t('That column can’t go there: it’s at the end already, or cells are joined across it. Split those first.'), (table, _, column) => moveColumn(table, column, step), { row: 0, column: step })}
+                    onJoin={(way) => changeCell(t('Join cells'), t('There is no cell there that lines up with this one.'), (table, row, column) => joinCell(table, row, column, way))}
+                    onSplit={() => changeCell(t('Split a cell'), '', splitCell)}
+                    onShareWidth={(how) => changeTable(t('Column widths'), (table) => shareColumns(table, how === 'even' ? table.columnWidths.map(() => 1) : columnShares(table.cells.map((row, r) => row.map((words, c) => (cellSpan(table, r, c).columns > 1 ? '' : words))))))}
+                    onNoCellColor={() => changeCell(t('No cell color'), '', (table, row, column) => colorCell(table, row, column, null))}
                     onHeading={(on) => changeTable(t('Heading row'), (table) => fitTable({ ...table, header: on ? TABLE_HEADING : null }))}
                     onStripes={(on) => changeTable(t('Stripes'), (table) => ({ ...table, stripes: on ? TABLE_STRIPES : null }))}
                     onLines={(kind) => changeTable(t('Lines'), (table) => ({ ...table, lines: { ...table.lines, kind } }))}

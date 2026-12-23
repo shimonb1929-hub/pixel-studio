@@ -1,5 +1,6 @@
 import { allPages, pageIndex } from './pages.ts'
 import { pageCounter } from './pageNumbers.ts'
+import { scaleOf, styledPieces } from '../text/spans.ts'
 import type { DesignPage, EditorDocument, PageNumbering, TextLayer } from './types.ts'
 
 // Contents (pro: Table of Contents): a list of the headings in a design with several pages, each
@@ -21,9 +22,32 @@ function texts(page: DesignPage): TextLayer[] {
   return page.layers.filter((l): l is TextLayer => isText(l) && l.visible && !l.pageNumber && !l.contents && l.text.trim().length > 0)
 }
 
+interface Part {
+  text: string
+  size: number
+}
+
+// A text's paragraphs with their size (the size of a paragraph's smallest words, so one big word
+// inside a sentence isn't a heading). A text all in one size is one part.
+function partsOf(layer: TextLayer): Part[] {
+  const { text, style, spans } = layer
+  if (!spans?.some((s) => s.style.scale)) return [{ text, size: style.size }]
+  const parts: Part[] = []
+  let start = 0
+  for (const line of text.split('\n')) {
+    const end = start + line.length
+    if (line.trim()) {
+      const pieces = styledPieces(spans, style, start, end).filter((p) => text.slice(p.start, p.end).trim())
+      parts.push({ text: line, size: style.size * Math.min(...pieces.map((p) => scaleOf(p.style, style))) })
+    }
+    start = end + 1
+  }
+  return parts
+}
+
 // The size most of the words have: the size of the middle letter, all letters in a row.
 function usualSize(all: TextLayer[]): number {
-  const sizes = all.map((l) => ({ size: l.style.size, count: l.text.length })).sort((a, b) => a.size - b.size)
+  const sizes = all.flatMap(partsOf).map((l) => ({ size: l.size, count: l.text.length })).sort((a, b) => a.size - b.size)
   const total = sizes.reduce((sum, s) => sum + s.count, 0)
   let seen = 0
   for (const s of sizes) {
@@ -41,9 +65,10 @@ export function headingsOf(doc: EditorDocument): Heading[] {
   const headings: Heading[] = []
   pages.forEach((page, i) => {
     const big = texts(page)
-      .filter((l) => l.style.size >= usual * BIGGER && l.text.trim().length <= LONGEST)
       // Top to bottom, as they're read.
       .sort((a, b) => a.box.cy - Math.abs(a.box.height) / 2 - (b.box.cy - Math.abs(b.box.height) / 2))
+      .flatMap(partsOf)
+      .filter((l) => l.size >= usual * BIGGER && l.text.trim().length <= LONGEST)
     for (const l of big) headings.push({ text: l.text.trim().replace(/\s+/g, ' '), page: i + 1 })
   })
   return headings

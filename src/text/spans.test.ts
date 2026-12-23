@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TextStyle } from '../editor/types.ts'
-import { editSpans, sharedStyle, styledPieces, styleRange, tidySpans } from './spans.ts'
+import { editSpans, paragraphAlign, sharedStyle, styleAt, styledPieces, styleRange, tidySpans, wholeParagraphs } from './spans.ts'
 
 const base: TextStyle = { font: 'inter', size: 20, weight: 400, italic: false, color: '#111111', align: 'auto', direction: 'auto', letterSpacing: 0, lineHeight: 1.2 }
 
@@ -45,7 +45,29 @@ describe('words with their own look', () => {
       [2, 4, true],
       [4, 6, false],
     ])
-    expect(sharedStyle(spans, base, 0, 6)).toEqual({ font: 'inter', weight: 400, color: '#111111', letterSpacing: 0 })
+    expect(sharedStyle(spans, base, 0, 6)).toEqual({ font: 'inter', weight: 400, color: '#111111', letterSpacing: 0, scale: 1, align: 'auto' })
     expect(sharedStyle(spans, base, 2, 4).italic).toBe(true)
+  })
+})
+
+describe('sizes and paragraphs', () => {
+  it('a bigger word keeps its share of the text’s size, raised letters too', () => {
+    const spans = styleRange(undefined, base, 10, 2, 5, { scale: 2 })
+    expect(styleAt(spans, base, 3).size).toBe(base.size * 2)
+    expect(styleAt(spans, { ...base, size: 100 }, 3).size).toBe(200)
+    expect(sharedStyle(spans, base, 2, 5).scale).toBe(2)
+    expect(sharedStyle(spans, base, 0, 5).scale).toBeUndefined()
+    // Back to the usual size leaves nothing behind.
+    expect(styleRange(spans, base, 10, 0, 10, { scale: 1 })).toBeUndefined()
+  })
+
+  it('finds whole paragraphs, and how each lines up', () => {
+    const text = 'Title\nfirst line\n'
+    expect(wholeParagraphs(text, 2, 4)).toEqual({ start: 0, end: 6 })
+    expect(wholeParagraphs(text, 3, 8)).toEqual({ start: 0, end: 17 })
+    expect(wholeParagraphs(text, 8, 9)).toEqual({ start: 6, end: 17 })
+    const spans = styleRange(undefined, base, text.length, 0, 6, { align: 'center' })
+    expect(paragraphAlign(spans, base, text, 0)).toBe('center')
+    expect(paragraphAlign(spans, base, text, 6)).toBe(base.align)
   })
 })

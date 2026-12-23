@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { cssGradient } from '../editor/gradient.ts'
 import { photoPlacement } from '../editor/photoFill.ts'
-import type { TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
+import type { Point, TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
 import { fontStack } from '../text/fonts.ts'
 import { firstStrongDirection, hasRtlLetters, type Direction, type DropCap, type TabGap, type TextLayout } from '../text/layout.ts'
-import { editSpans, raiseShift, styledPieces, tidySpans } from '../text/spans.ts'
-import { dropCapShift, dropCapStyle, straightBox, textLayout } from '../text/textLayer.ts'
+import { editSpans, paragraphAlign, raiseShift, scaleOf, styledPieces, tidySpans } from '../text/spans.ts'
+import { dropCapShift, dropCapStyle, straightBox, textLayout, textRowHeight } from '../text/textLayer.ts'
 import { avoidMargins } from '../text/avoid.ts'
 import { isCurved } from '../text/textCurve.ts'
 import { language, t } from '../i18n/i18n.ts'
@@ -30,6 +30,8 @@ export interface TextEditing {
   restore?: { start: number; end: number }
   // In a table's cell, Tab goes to the next cell and Shift+Tab to the one before.
   onTab?: (back: boolean) => void
+  // A press on the design in another cell of the same table goes on typing there. False: it wasn't.
+  onPress?: (point: Point) => boolean
   // Puts the text in a new place or size while typing goes on (the handles around it). Left out
   // where the box can't be changed while typing, like a table's cell.
   onPlace?: (layer: TextLayer) => void
@@ -75,7 +77,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     if (shown.current && shown.current.text === layer.text && shown.current.spans === spans && shown.current.gap === gap && shown.current.cap === cap && shown.current.marks === marksKey && shown.current.sides === sides.join()) return
     const focused = document.activeElement === el
     const keep = focused ? selectedRange(el) : null
-    paint(el, layer.text, layer.spans, style, !!layer.photo, gap, layout.dropCap && capLook(layer, layout.dropCap), marks, sides)
+    paint(el, layer.text, layer.spans, style, !!layer.photo, gap, layout.dropCap && capLook(layer, layout.dropCap), marks, sides, layer.wrap && !!layer.avoid?.length)
     shown.current = { text: layer.text, spans, gap, cap, marks: marksKey, sides: sides.join() }
     if (keep) selectRange(el, keep.start, keep.end)
   })
@@ -239,7 +241,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   const matrix = `matrix(${a}, ${b}, ${c}, ${d}, ${e}, ${f})`
   // Text that flows around pictures and shapes: blocks floating at the sides of each row keep the
   // same room free as on the design, so the lines wrap the same way while typing.
-  const lineHeight = style.size * style.lineHeight
+  const lineHeight = wraps && layer.avoid?.length ? textRowHeight(layer) : style.size * style.lineHeight
   const rowHeight = Math.floor(lineHeight * 64) / 64
   // A list's markers go inside the room each row has, so a row with something beside it starts
   // its words that much further in.
@@ -261,7 +263,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
             className="absolute whitespace-pre"
             style={{
               left: marker.x,
-              top: layout.lines[marker.line].top,
+              top: marker.baseline - layout.baseline,
               fontFamily: fontStack(style.font),
               fontSize: `${style.size}px`,
               fontWeight: style.weight,
@@ -350,7 +352,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
           fontVariantCaps: style.smallCaps ? 'small-caps' : 'normal',
           ...decorationCss(style),
           letterSpacing: `${style.letterSpacing * style.size}px`,
-          lineHeight: `${style.size * style.lineHeight}px`,
+          lineHeight: `${lineHeight}px`,
           color: through ? 'transparent' : style.color,
           caretColor: style.gradient && !layer.photo ? style.gradient.stops[0].color : style.color,
           // A photo or gradient shows through the letters, like on the design.
@@ -488,7 +490,7 @@ function TabLeaders({ layout, style, matrix, width, height }: { layout: TextLayo
   for (const line of layout.lines) {
     let x = line.x
     for (const run of line.runs) {
-      if (run.tab?.leader) leaders.push({ x, top: line.top, baseline: line.baseline, tab: run.tab })
+      if (run.tab?.leader) leaders.push({ x, top: line.baseline - layout.baseline, baseline: line.baseline, tab: run.tab })
       x += run.width
     }
   }
@@ -535,16 +537,16 @@ function paragraphSides(text: string, style: TextStyle, layout: TextLayout): Dir
 }
 
 // Fills the box with the text, each different look in its own piece. With room between
-// paragraphs (`gap`) or with each paragraph reading its own way (`sides`), each paragraph gets
-// its own block. A big first letter goes first, in a box of its own.
-function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, base: TextStyle, photoInside = false, gap = 0, cap?: CapLook, marks: LineMarks = { tabs: [], hyphens: [] }, sides: Direction[] = []) {
+// paragraphs (`gap`) or with each paragraph reading its own way (`sides`) or lined up
+// its own way, each paragraph gets its own block. A big first letter goes first, in a box of its own.
+function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, base: TextStyle, photoInside = false, gap = 0, cap?: CapLook, marks: LineMarks = { tabs: [], hyphens: [] }, sides: Direction[] = [], evenRows = false) {
   const tabs = new Map(marks.tabs)
   const hyphens = new Map(marks.hyphens)
   el.replaceChildren()
   let into: HTMLElement = el
   let count = 0
-  const blocks = gap > 0 || sides.length > 0
-  const paragraph = () => {
+  const blocks = gap > 0 || sides.length > 0 || !!spans?.some((span) => span.style.align)
+  const paragraph = (start: number) => {
     const block = document.createElement('span')
     block.setAttribute(PARAGRAPH, '')
     block.style.display = 'block'
@@ -552,10 +554,12 @@ function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, bas
     const side = sides[count++]
     if (side) block.style.direction = side
     block.style.unicodeBidi = side ? 'normal' : 'inherit'
+    const align = paragraphAlign(spans, base, text, start)
+    block.style.textAlign = align === 'auto' ? 'start' : align
     el.appendChild(block)
     into = block
   }
-  if (blocks) paragraph()
+  if (blocks) paragraph(0)
   if (cap) into.appendChild(capNode(cap, base, photoInside))
   for (const piece of styledPieces(spans, base, cap ? cap.cap.end : 0, text.length)) {
     const whole = text.slice(piece.start, piece.end)
@@ -563,11 +567,11 @@ function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, bas
     const parts = blocks ? (whole.match(/[^\n]*\n|[^\n]+/g) ?? []) : [whole]
     let at = piece.start
     for (const part of parts) {
-      into.appendChild(pieceNode(part, piece.style, base, photoInside, at, tabs, hyphens))
+      into.appendChild(pieceNode(part, piece.style, base, photoInside, at, tabs, hyphens, evenRows))
       at += part.length
       if (blocks && part.endsWith('\n')) {
         if (gap > 0) into.style.marginBottom = `${gap}px`
-        paragraph()
+        paragraph(at)
       }
     }
   }
@@ -615,24 +619,27 @@ function lettersNode(text: string, at: number, tabs?: Map<number, number>, hyphe
 }
 
 // One piece of text with one look: plain letters, or letters in a piece that shows their look.
-function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside: boolean, at = 0, tabs?: Map<number, number>, hyphens?: Map<number, string>): Node {
+function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside: boolean, at = 0, tabs?: Map<number, number>, hyphens?: Map<number, string>, evenRows = false): Node {
   const letters = lettersNode(text, at, tabs, hyphens)
   if (style === base) return letters
   const look = document.createElement('span')
-  const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps } = style
-  look.dataset.look = JSON.stringify({ font, weight, italic, color, underline: !!underline, strike: !!strike, raise: raise ?? null, letterSpacing, smallCaps: !!smallCaps })
+  const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps, align } = style
+  const scale = Math.round(scaleOf(style, base) * 1000) / 1000
+  look.dataset.look = JSON.stringify({ font, weight, italic, color, underline: !!underline, strike: !!strike, raise: raise ?? null, letterSpacing, smallCaps: !!smallCaps, scale, align })
   look.style.fontFamily = fontStack(style.font)
   look.style.fontWeight = String(style.weight)
   look.style.fontStyle = style.italic ? 'italic' : 'normal'
   look.style.fontVariantCaps = style.smallCaps ? 'small-caps' : 'normal'
   // Space after these letters only (on one letter: the room between it and the next).
-  if (style.letterSpacing !== base.letterSpacing) look.style.letterSpacing = `${style.letterSpacing * base.size}px`
+  if (style.letterSpacing !== base.letterSpacing || style.size !== base.size) look.style.letterSpacing = `${style.letterSpacing * style.size}px`
+  // Bigger words make their line taller, just as on the design. Other looks never do.
+  look.style.lineHeight = scale > 1 && !raise && !evenRows ? `${style.size * style.lineHeight}px` : '0'
+  if (style.size !== base.size) look.style.fontSize = `${style.size}px`
   Object.assign(look.style, decorationCss(style))
   if (raise) {
-    // Smaller, and moved off the line without making the line taller (as on the design).
-    look.style.fontSize = `${style.size}px`
+    // Moved off the line without making the line taller (as on the design).
     look.style.position = 'relative'
-    look.style.top = `${raiseShift(style, base.size)}px`
+    look.style.top = `${raiseShift(style)}px`
   }
   // Words without a color of their own let the text's photo or gradient show through.
   if (style.color !== base.color || (!base.gradient && !photoInside)) look.style.color = style.color

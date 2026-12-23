@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isProjectFile, packProject, PROJECT_VERSION, ProjectError, unpackProject, validateManifest, type ProjectLayer, type ProjectManifest } from './project.ts'
+import { isProjectFile, packProject, renameProject, PROJECT_VERSION, ProjectError, unpackProject, validateManifest, type ProjectLayer, type ProjectManifest } from './project.ts'
 import { NO_ADJUSTMENTS } from './adjust.ts'
 
 const pixels = (patch: Partial<Extract<ProjectLayer, { kind: 'raster' }>> = {}): ProjectLayer => ({
@@ -240,6 +240,15 @@ describe('project files', () => {
     }
   })
 
+  it('gets another name without touching its pictures', async () => {
+    const original = manifest({ layers: [pixels({ bytes: 3 })], activeLayer: 0 })
+    const file = await renameProject(packProject(original, [IMAGES()[0]]), 'שלום')
+    const { manifest: read, images } = await unpackProject(file)
+    expect(read).toEqual({ ...original, name: 'שלום' })
+    expect([...new Uint8Array(await images[0].arrayBuffer())]).toEqual([1, 2, 3])
+    await expect(renameProject(new Blob(['no']), 'x')).rejects.toThrow(ProjectError)
+  })
+
   it('keeps what charts and codes were made from', async () => {
     const frame = { x: 0, y: -0.1, width: 1, height: 1.2 }
     const chart = { type: 'columns' as const, cells: [['א', '5'], ['ב', '7']], titles: [''], numbers: true, scale: false, colors: ['#112233'], own: { '0:1': '#445566' } }
@@ -339,7 +348,8 @@ describe('project files', () => {
       adjust: null,
       ...patch,
     })
-    const original = manifest({ layers: [pixels(), table(), table({ rtl: false, header: null, background: '#ffffff' })], activeLayer: 1 })
+    const extras = table({ cellColors: [[null, null], ['#ff0000', null], [null, '#00ff00']], joined: [{ row: 0, column: 0, rows: 1, columns: 2 }, { row: 1, column: 0, rows: 2, columns: 1 }] })
+    const original = manifest({ layers: [pixels(), table(), table({ rtl: false, header: null, background: '#ffffff' }), extras], activeLayer: 1 })
     const { manifest: read } = await unpackProject(packProject(original, [new Blob([new Uint8Array([1, 2, 3])])]))
     expect(read).toEqual(original)
     const bad = [
@@ -353,6 +363,11 @@ describe('project files', () => {
       table({ header: 'blue' }),
       table({ rtl: 'yes' as unknown as boolean }),
       table({ padding: -1 }),
+      table({ cellColors: [['#ff0000', null]] }),
+      table({ cellColors: [[null, null], [null, 'red'], [null, null]] }),
+      table({ joined: [{ row: 0, column: 1, rows: 1, columns: 2 }] }),
+      table({ joined: [{ row: 0, column: 0, rows: 1.5, columns: 1 }] }),
+      table({ joined: [{ row: 0, column: 0, rows: 1, columns: 2 }, { row: 0, column: 1, rows: 2, columns: 1 }] }),
     ]
     for (const layer of bad) expect(() => validateManifest(manifest({ layers: [layer], activeLayer: 0 })), JSON.stringify(layer)).toThrow(ProjectError)
   })

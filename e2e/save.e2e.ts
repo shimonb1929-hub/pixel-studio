@@ -405,3 +405,46 @@ test('the page color is kept, and a see-through page stays see-through', async (
   await yourDesigns(page).getByRole('button', { name: 'Open My design 1' }).click()
   await expect(page.getByRole('button', { name: 'See-through page' })).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('a kept design can be renamed, copied and saved to the computer, and found by name', async ({ page }) => {
+  const size = await newDesign(page)
+  await drawTwoLayers(page, size)
+  await expect(saveStatus(page)).toHaveText('Saved')
+  await closeDesign(page)
+  const more = (name: string) => yourDesigns(page).getByRole('button', { name: `More for ${name}`, exact: true })
+
+  await more('My design 1').click()
+  await page.getByRole('menuitem', { name: 'Rename…' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('הזמנה')
+  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  await expect(yourDesigns(page).getByRole('listitem')).toHaveCount(1)
+  await expect(yourDesigns(page).getByRole('listitem')).toContainText('הזמנה')
+
+  await yourDesigns(page).getByRole('listitem').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Make a copy' }).click()
+  await expect(yourDesigns(page).getByRole('listitem')).toHaveCount(2)
+
+  await yourDesigns(page).getByRole('button', { name: /^More for/ }).last().click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save to your computer' }).click()])
+  // The test browser can't show Hebrew file names, so only the kind of file is checked.
+  expect(readFileSync((await file.path())!).toString('utf8')).toContain('"name":"הזמנה"')
+
+  // The copy opens with everything in it, under its own name; the first one is still there.
+  await yourDesigns(page).getByRole('button', { name: /^Open/ }).first().click()
+  await expect(page.locator('header')).toContainText(/הזמנה.? copy/)
+  await expectTwoLayers(page, size)
+  await closeDesign(page)
+
+  // With many designs there's a box to find one by its name.
+  await expect(page.getByLabel('Find a design')).toHaveCount(0)
+  for (let i = 0; i < 4; i++) {
+    await yourDesigns(page).getByRole('listitem').first().click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Make a copy' }).click()
+    await expect(yourDesigns(page).getByRole('listitem')).toHaveCount(Math.min(4, i + 3))
+  }
+  await page.getByLabel('Find a design').fill('copy')
+  // All but the first one, with none left out.
+  await expect(yourDesigns(page).getByRole('listitem')).toHaveCount(5)
+  await page.getByLabel('Find a design').fill('nothing')
+  await expect(yourDesigns(page)).toContainText('No design has that name')
+})

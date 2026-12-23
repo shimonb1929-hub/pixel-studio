@@ -1,4 +1,6 @@
 import { t } from '../i18n/i18n.ts'
+import { createDesignId } from './document.ts'
+import { renameProject } from './project.ts'
 // "Your designs": every design is kept in the browser (IndexedDB) as you work, so closing the
 // tab or the design never loses anything. The list holds small summaries with a preview; each
 // design's full project is stored separately and only read when it's opened.
@@ -163,6 +165,18 @@ export async function loadDesign(id: string, name = DB_NAME): Promise<Blob | nul
   const db = await database(name)
   const project = await request(db.transaction(PROJECTS).objectStore(PROJECTS).get(id) as IDBRequest<Blob | undefined>)
   return project ?? null
+}
+
+// Gives a design another name. When it was last changed stays, so it keeps its place in the list.
+export async function renameDesign(design: SavedDesign, name: string): Promise<void> {
+  const project = await loadDesign(design.id)
+  if (project) await saveDesign({ ...design, name }, await renameProject(project, name), DB_NAME, 'none')
+}
+
+// A second design just like it, to try something without touching the first.
+export async function copyDesign(design: SavedDesign, name: string): Promise<void> {
+  const project = await loadDesign(design.id)
+  if (project) await saveDesign({ ...design, id: createDesignId(), name, updatedAt: Date.now() }, await renameProject(project, name))
 }
 
 export async function deleteDesign(id: string, name = DB_NAME): Promise<void> {

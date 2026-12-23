@@ -1,11 +1,12 @@
-import { CircleHelp, Columns3, Grid3x3, Minus, Plus, Rows3, SquareSlash, type LucideIcon } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleHelp, Columns3, Combine, Split, Grid3x3, Minus, Plus, Rows3, SquareSlash, type LucideIcon } from 'lucide-react'
+import { cellSpan } from '../editor/table.ts'
 import type { TableLines, TableLayer } from '../editor/types.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Slider } from './ui.tsx'
 import { t } from '../i18n/i18n.ts'
 
 // The parts of a table the Color panel can color.
-export type TablePart = 'words' | 'heading' | 'stripes' | 'lines' | 'background'
+export type TablePart = 'words' | 'heading' | 'stripes' | 'lines' | 'background' | 'cell'
 
 interface TablePanelProps {
   table: TableLayer
@@ -17,6 +18,15 @@ interface TablePanelProps {
   onRemoveRow: () => void
   onAddColumn: () => void
   onRemoveColumn: () => void
+  // Moves the row (up is -1) or the column (toward the first is -1) of the cell being typed in.
+  onMoveRow: (step: 1 | -1) => void
+  onMoveColumn: (step: 1 | -1) => void
+  // Makes the cell being typed in one with the next, or the one below, or splits it again.
+  onJoin: (way: 'next' | 'below') => void
+  onSplit: () => void
+  // Gives every column the room its words need, or the same room.
+  onShareWidth: (how: 'words' | 'even') => void
+  onNoCellColor: () => void
   onHeading: (on: boolean) => void
   onStripes: (on: boolean) => void
   onLines: (kind: TableLines['kind']) => void
@@ -51,7 +61,7 @@ function PartSwatch({ label, color, active, onClick, description }: { label: str
 }
 
 // A count with buttons to add one or take one away.
-function Counter({ label, count, help, addLabel, removeLabel, onAdd, onRemove }: { label: string; count: string; help: string; addLabel: string; removeLabel: string; onAdd: () => void; onRemove: () => void }) {
+function Counter({ label, count, help, addLabel, removeLabel, onAdd, onRemove, moves }: { label: string; count: string; help: string; addLabel: string; removeLabel: string; onAdd: () => void; onRemove: () => void; moves?: { label: string; icon: LucideIcon; run: () => void }[] }) {
   const button = 'flex h-8 w-8 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-subtle hover:text-ink disabled:opacity-40'
   return (
     <div className="flex items-center justify-between gap-2">
@@ -59,6 +69,13 @@ function Counter({ label, count, help, addLabel, removeLabel, onAdd, onRemove }:
         <span className="cursor-help text-[12px] font-medium text-ink-2">{count}</span>
       </Tooltip>
       <div className="flex items-center gap-0.5">
+        {moves?.map((move) => (
+          <Tooltip key={move.label} title={move.label} description={t('It trades places with the one next to it.')}>
+            <button type="button" aria-label={move.label} onMouseDown={(event) => event.preventDefault()} onClick={move.run} className={button}>
+              <move.icon size={15} />
+            </button>
+          </Tooltip>
+        ))}
         <Tooltip title={removeLabel} description={help}>
           <button type="button" aria-label={removeLabel} onMouseDown={(event) => event.preventDefault()} onClick={onRemove} className={button}>
             <Minus size={15} />
@@ -71,6 +88,22 @@ function Counter({ label, count, help, addLabel, removeLabel, onAdd, onRemove }:
         </Tooltip>
       </div>
     </div>
+  )
+}
+
+function PlainButton({ label, description, icon: Icon, onClick }: { label: string; description: string; icon?: LucideIcon; onClick: () => void }) {
+  return (
+    <Tooltip title={label} description={description} className="flex">
+      <button
+        type="button"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClick}
+        className="flex h-8 items-center gap-1.5 rounded-lg bg-subtle px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:text-ink"
+      >
+        {Icon && <Icon size={15} />}
+        {label}
+      </button>
+    </Tooltip>
   )
 }
 
@@ -106,6 +139,8 @@ export function TablePanel(props: TablePanelProps) {
   const rows = table.cells.length
   const columns = table.columnWidths.length
   const lines = table.lines
+  const span = props.cell && cellSpan(table, props.cell.row, props.cell.column)
+  const cellColor = props.cell ? (table.cellColors?.[props.cell.row]?.[props.cell.column] ?? null) : null
   return (
     <section data-keeps-typing="" aria-label={t('Table')} className="shrink-0 rounded-card border border-line bg-surface p-4 shadow-card">
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -129,6 +164,14 @@ export function TablePanel(props: TablePanelProps) {
           removeLabel={t('Remove a row')}
           onAdd={props.onAddRow}
           onRemove={props.onRemoveRow}
+          moves={
+            props.cell
+              ? [
+                  { label: t('Move the row up'), icon: ArrowUp, run: () => props.onMoveRow(-1) },
+                  { label: t('Move the row down'), icon: ArrowDown, run: () => props.onMoveRow(1) },
+                ]
+              : undefined
+          }
         />
         <Counter
           label={t('Columns')}
@@ -138,7 +181,30 @@ export function TablePanel(props: TablePanelProps) {
           removeLabel={t('Remove a column')}
           onAdd={props.onAddColumn}
           onRemove={props.onRemoveColumn}
+          moves={
+            props.cell
+              ? [
+                  { label: t('Move the column left'), icon: ArrowLeft, run: () => props.onMoveColumn(table.rtl ? 1 : -1) },
+                  { label: t('Move the column right'), icon: ArrowRight, run: () => props.onMoveColumn(table.rtl ? -1 : 1) },
+                ]
+              : undefined
+          }
         />
+        <div className="flex flex-wrap gap-1">
+          <PlainButton label={t('Fit columns to words')} description={t('Columns with more words get more room. You can also pull the line between two columns on your design.')} onClick={() => props.onShareWidth('words')} />
+          <PlainButton label={t('Same width for all')} description={t('Makes all the columns just as wide.')} onClick={() => props.onShareWidth('even')} />
+        </div>
+        {props.cell ? (
+          <div role="group" aria-label={t('This cell')} className="flex flex-wrap gap-1 border-t border-line pt-3">
+            {span && span.rows * span.columns > 1 ? (
+              <PlainButton icon={Split} label={t('Split the cell')} description={t('Turns the joined cell back into the cells it was made of. Its words stay in the first one.')} onClick={props.onSplit} />
+            ) : null}
+            <PlainButton icon={Combine} label={t('Join with the next')} description={t('Makes one wide cell out of this one and the one after it, like a title over several columns.')} onClick={() => props.onJoin('next')} />
+            <PlainButton icon={Combine} label={t('Join with the one below')} description={t('Makes one tall cell out of this one and the one under it.')} onClick={() => props.onJoin('below')} />
+          </div>
+        ) : (
+          <p className="text-[12px] leading-snug text-ink-2">{t('Click into a cell to color it, join it with another, or move its row or column.')}</p>
+        )}
 
         <div className="flex flex-wrap gap-1">
           <Toggle label={t('Heading row')} description={t('The top row is a heading: bold words on a colored row.')} on={table.header !== null} icon={Rows3} onChange={props.onHeading} />
@@ -191,6 +257,9 @@ export function TablePanel(props: TablePanelProps) {
         <div>
           <p className="mb-1.5 text-[11px] font-medium text-ink-2">{t('Colors: pick a part, then a color below')}</p>
           <div className="flex flex-wrap gap-1.5">
+            {props.cell && (
+              <PartSwatch label={t('This cell')} color={cellColor} active={props.colorPart === 'cell'} onClick={() => props.onColorPart('cell')} description={t('A color just for the cell you are typing in.')} />
+            )}
             <PartSwatch label={t('Words')} color={table.style.color} active={props.colorPart === 'words'} onClick={() => props.onColorPart('words')} description={t('The color of the words in every cell.')} />
             {table.header !== null && (
               <PartSwatch label={t('Heading')} color={table.header} active={props.colorPart === 'heading'} onClick={() => props.onColorPart('heading')} description={t('The color of the heading row.')} />
@@ -203,6 +272,11 @@ export function TablePanel(props: TablePanelProps) {
             )}
             <PartSwatch label={t('Background')} color={table.background} active={props.colorPart === 'background'} onClick={() => props.onColorPart('background')} description={t('The color under all the cells. Leave it empty to see the page through the table.')} />
           </div>
+          {props.colorPart === 'cell' && cellColor && (
+            <div className="mt-1.5">
+              <PlainButton icon={SquareSlash} label={t('No cell color')} description={t('The cell looks like the rest of its row again.')} onClick={props.onNoCellColor} />
+            </div>
+          )}
           {props.colorPart === 'background' && table.background !== null && (
             <Tooltip title={t('No background color')} description={t('Takes the color away from under the cells, so the page shows through.')} className="mt-1.5 flex self-start">
               <button
