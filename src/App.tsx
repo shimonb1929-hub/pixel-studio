@@ -2876,6 +2876,10 @@ export default function App() {
       problem(t('Only pictures and paint can be moved part by part. To move the whole thing, clear the selection first.'))
       return
     }
+    if (!d.selection && layer.locked) {
+      problem(t('“{name}” is locked. Click its lock in the Layers panel to unlock it first.', { name: layer.name }))
+      return
+    }
     if (!d.selection) {
       editor.change(t('Move layer'), (doc) => startMove(doc)?.commit(doc, dx, dy) ?? doc, { mergeKey })
       return

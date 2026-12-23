@@ -401,6 +401,20 @@ test('bring forward and send backward, with the buttons and the keyboard', async
   expect(await layerNames(page)).toEqual(['Rectangle 2', 'Rectangle 1'])
 })
 
+test('arrow keys leave a locked photo where it is, and say why', async ({ page }) => {
+  await page.locator('input[type=file]').setInputFiles({ name: 'beach.png', mimeType: 'image/png', buffer: await photo(page) })
+  const size = { width: 200, height: 100 }
+  await expect(page.getByRole('main').locator('canvas[aria-label]:not([data-preview])')).toHaveAttribute('aria-label', /200 by 100 pixels$/)
+  await page.keyboard.press('Control+Alt+0')
+  await page.keyboard.press('v')
+  await page.keyboard.press('Shift+ArrowRight')
+  await expect(page.getByRole('alert')).toContainText('“Picture” is locked')
+  expectColor(await designPixel(page, size, 4, 50), RED)
+  await page.getByRole('button', { name: 'Unlock Picture' }).click()
+  await page.keyboard.press('Shift+ArrowRight')
+  await expect.poll(async () => (await designPixel(page, size, 4, 50))[1]).toBeGreaterThan(200)
+})
+
 test('an opened photo is locked: painting goes on a drawing above it, and the eraser leaves it alone', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({ name: 'beach.png', mimeType: 'image/png', buffer: await photo(page) })
   const size = { width: 200, height: 100 }
