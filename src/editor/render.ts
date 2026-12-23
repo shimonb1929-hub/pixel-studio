@@ -434,6 +434,24 @@ export function renderScene(
   target.restore()
   if (page) ctx.drawImage(page, left, top)
 
+  // What hangs over the edge won't be on the finished page, so it only shows faintly: enough to pick
+  // it up and pull it back, while the page itself looks just like the download.
+  const hangsOver = (b: Rect) => b.x < -1 || b.y < -1 || b.x + b.width > doc.width + 1 || b.y + b.height > doc.height + 1
+  if (doc.layers.some((l) => l.visible && l.opacity > 0 && hangsOver(override && 'parts' in override && override.layerId === l.id ? partsBounds(override.parts) : layerBounds(l)))) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, 0, ctx.canvas.width, ctx.canvas.height)
+    ctx.rect(left, top, width, height)
+    if (facing) {
+      const rect = facingRect(doc, viewport, facing)
+      ctx.rect(rect.x * dpr, rect.y * dpr, rect.width * dpr, rect.height * dpr)
+    }
+    ctx.globalAlpha = 0.8
+    ctx.fillStyle = WORKSPACE_COLOR
+    ctx.fill('evenodd')
+    ctx.restore()
+  }
+
   ctx.strokeStyle = 'rgba(16, 24, 40, 0.10)'
   ctx.lineWidth = 1
   ctx.strokeRect(left - 0.5, top - 0.5, width + 1, height + 1)

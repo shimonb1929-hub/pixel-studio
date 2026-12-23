@@ -1,4 +1,4 @@
-import { Search, X } from 'lucide-react'
+import { GraduationCap, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { actionBlocker, NEEDS_DOCUMENT_HINT, type Action } from '../actions.ts'
 import type { ToolId } from '../editor/types.ts'
@@ -7,7 +7,6 @@ import { t } from '../i18n/i18n.ts'
 import { ALT_LABEL, shortcut } from '../keys.ts'
 import { PRO_NAMES } from '../proNames.ts'
 import { TOOLS, type ToolInfo } from '../tools.ts'
-import { TourButtons } from '../tour/TourButtons.tsx'
 import { Button } from './ui.tsx'
 
 type Tab = 'goals' | 'tools' | 'words'
@@ -17,8 +16,8 @@ interface HelpGuideProps {
   hasDocument: boolean
   onPickTool: (tool: ToolId) => void
   onClose: () => void
-  // Starts a guided tour.
-  onTour?: (id: string) => void
+  // Opens the list of lessons.
+  onLessons?: () => void
 }
 
 function normalize(text: string): string {
@@ -51,7 +50,7 @@ function wordList(): { plain: string; english: string; pro: string }[] {
 // "Help": what each tool does, when to use it and how, and which tool does what you have in mind.
 // For people who never used a design program, and for those who know the professional ones by
 // their own words.
-export function HelpGuide({ actions, hasDocument, onPickTool, onClose, onTour }: HelpGuideProps) {
+export function HelpGuide({ actions, hasDocument, onPickTool, onClose, onLessons }: HelpGuideProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const pressedBackdropRef = useRef(false)
   const [tab, setTab] = useState<Tab>('goals')
@@ -161,7 +160,12 @@ export function HelpGuide({ actions, hasDocument, onPickTool, onClose, onTour }:
         <div>
           <h2 className="text-base font-semibold tracking-tight">{t('Help')}</h2>
           <p className="mt-0.5 text-[13px] text-ink-2">{t('Find the right tool, and see when and how to use it.')}</p>
-          {onTour && <TourButtons onTour={onTour} className="mt-2 !justify-start" />}
+          {onLessons && (
+            <Button variant="secondary" className="mt-3 h-9 px-3.5 text-[13px]" onClick={onLessons} tip={{ title: t('Lessons'), description: t('Short lessons where you make something real, one small step at a time. A guide talks you through it, and shows you when you are stuck.'), pro: false }}>
+              <GraduationCap size={16} className="text-accent" />
+              {t('Learn by making something: the lessons')}
+            </Button>
+          )}
         </div>
         <button
           type="button"
