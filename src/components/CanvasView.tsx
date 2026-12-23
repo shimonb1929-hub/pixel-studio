@@ -1068,8 +1068,10 @@ export function CanvasView(props: CanvasViewProps) {
         const box = frameOf(p.doc.layers.filter((l) => pickedWith(p.doc, hovered.id).includes(l.id)))
         if (box) drawHoverOutline(ctx, box, p.viewport)
       }
-      // Each of several picked things gets a thin outline, inside one frame with handles.
-      if (many && !arrangeRef.current) {
+      // Each of several picked things gets a thin outline, inside one frame with handles. A chart
+      // or code is one thing to look at, so its many parts get none.
+      const made = many?.[0].group?.made && many.every((l) => l.group?.id === many[0].group!.id)
+      if (many && !made && !arrangeRef.current) {
         for (const layer of many) {
           const box = arrangeBox(layer)
           if (box) drawHoverOutline(ctx, box, p.viewport)

@@ -18,6 +18,11 @@ import { loadDesignFonts } from './text/textLayer.ts'
 import { FullScreenShow } from './components/FullScreenShow.tsx'
 import { shareFile } from './share.ts'
 import type { SheetKind } from './editor/sheets.ts'
+import { ChartDialog } from './components/ChartDialog.tsx'
+import { CodeDialog } from './components/CodeDialog.tsx'
+import type { CodeKind } from './editor/codes.ts'
+import { isLight } from './editor/color.ts'
+import { addMade, changeMade, chartColorsNow, chartInkNow, chartLayers, placeOfMade, type MadeFrom } from './editor/made.ts'
 import { ExportDialog, type ExportOptions } from './components/ExportDialog.tsx'
 import { LayersPanel } from './components/LayersPanel.tsx'
 import { NewDocumentDialog, type NewDocumentOptions } from './components/NewDocumentDialog.tsx'
@@ -167,7 +172,7 @@ import { colorMaskAt, paintedMaskAt } from './editor/colorSelect.ts'
 import type { StrokeResult } from './editor/stroke.ts'
 import { boxCorners, boxFromRect, describeChange, flipBox, frameAround, isIdentity, normalizeAngle, rotateBox90, type TransformBox } from './editor/transform.ts'
 import { commitTransform, startTransform, transformParts, type TransformSession } from './editor/transformSession.ts'
-import type { EditorDocument, Layer, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
+import type { EditorDocument, Layer, LayerGroup, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
 import { screenToDocument } from './editor/viewport.ts'
 import { centeredViewport, fitViewport, nextZoomLevel, panBy, zoomAtPoint } from './editor/viewport.ts'
 import { useAutosave } from './hooks/useAutosave.ts'
@@ -213,7 +218,7 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'lessons'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'lessons'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
@@ -564,6 +569,11 @@ export default function App() {
   // Bigger and sharper, or Words from a picture, open for a photo.
   const [pictureHelper, setPictureHelper] = useState<{ kind: PictureHelperKind; layerId: string } | null>(null)
   // What the Download window starts with.
+  // The chart or code being changed (missing for a new one), and what kind a new code starts as.
+  const [madePicked, setMadePicked] = useState<LayerGroup | null>(null)
+  const [codeStart, setCodeStart] = useState<CodeKind>('qr')
+  const [signsOpen, setSignsOpen] = useState(false)
+  const signWaiting = useRef<string | null>(null)
   const [exportStart, setExportStart] = useState<{ format: ExportFormat; picked?: boolean; sheet?: SheetKind }>({ format: 'png' })
   // A file made for sharing that took so long the browser wants Share pressed again.
   const readyToShare = useRef<{ doc: EditorDocument; key: string; blob: Blob } | null>(null)
@@ -1326,7 +1336,7 @@ export default function App() {
       return made
     }
     const bytes = d.layers.reduce((sum, l) => (ids.includes(l.id) ? sum + layerBytes(l) : sum), 0)
-    editor.change(t('Copy by dragging'), (doc) => duplicateLayers(doc, ids, copy, (g) => ({ id: createId('group'), name: t('{name} copy', { name: g.name }) })), { bytes })
+    editor.change(t('Copy by dragging'), (doc) => duplicateLayers(doc, ids, copy, (g) => ({ ...g, id: createId('group'), name: t('{name} copy', { name: g.name }) })), { bytes })
     if (copies.length > 1) pickMany(copies)
   }
 
@@ -1629,6 +1639,78 @@ export default function App() {
     setToolState('text')
     setTextEdit(typeInCell(table, 0, 0, 0, table))
   }
+
+  // Where a new chart or code goes: the middle of the page. One being changed stays where it is.
+  function madeArea(d: EditorDocument, kind: 'chart' | CodeKind): Rect {
+    const now = madePicked && placeOfMade(d, madePicked)
+    if (now) return now.rect
+    const side = Math.min(d.width, d.height)
+    const width = kind === 'chart' ? Math.min(d.width * 0.7, d.height * 1.1) : side * (kind === 'qr' ? 0.3 : 0.45)
+    const height = width * (kind === 'chart' ? 0.64 : kind === 'qr' ? 1 : 0.6)
+    return { x: (d.width - width) / 2, y: (d.height - height) / 2, width, height }
+  }
+
+  // The font and color of its words: what they are now, or something that reads well on the page.
+  function madeStyle(d: EditorDocument): TextStyle {
+    const now = madePicked && d.layers.find((l) => l.group?.id === madePicked.id && l.kind === 'text')
+    if (now?.kind === 'text' && madePicked?.made?.from.kind === 'chart') return { ...now.style, color: chartInkNow(d, madePicked) ?? now.style.color }
+    return { ...newTextStyle(d, 'body'), color: isLight(d.background ?? '#ffffff') ? '#1b1d23' : '#ffffff' }
+  }
+
+  function openMade(kind: 'chart' | CodeKind | 'picked') {
+    settle()
+    const d = current()
+    if (!d) return
+    const group = (kind === 'picked' && activeLayer(d)?.group) || null
+    if (kind === 'picked' && !group?.made) return problem(t('Pick a chart first.'))
+    if (group && d.layers.some((l) => l.group?.id === group.id && l.locked)) return problem(t('Something picked is locked. Unlock it first.'))
+    setMadePicked(group)
+    if (kind === 'qr' || kind === 'bars') setCodeStart(kind)
+    setDialog(kind === 'chart' || group?.made?.from.kind === 'chart' ? 'chart' : 'code')
+  }
+
+  // Puts a chart or code on the page, or changes the one that was opened.
+  function keepMade(from: MadeFrom, build: (area: Rect) => Layer[], name: string, label: string) {
+    setDialog(null)
+    const d = current()
+    if (!d) return
+    const place = madePicked && placeOfMade(d, madePicked)
+    const area = madeArea(d, from.kind === 'chart' ? 'chart' : from.code)
+    const made = build(area)
+    if (made.length === 0) return
+    editor.change(label, (doc) => (madePicked && place ? changeMade(doc, madePicked.id, made, from, place) : addMade(doc, made, from, area, name)))
+    setTool('move')
+    pickMany(made.map((l) => l.id))
+  }
+
+  // Puts a sign in the words being typed, at the end of the picked text, or in new text.
+  function putSign(sign: string) {
+    const d = current()
+    if (!d) return
+    if (!textEditRef.current) {
+      signWaiting.current = sign
+      if (pickedText && !pickedText.pageNumber) return editText(pickedText.id, pickedText.text.length)
+      setToolState('text')
+      return newTextAt({ x: d.width / 2, y: d.height / 2 }, null)
+    }
+    const typing = document.querySelector<HTMLElement>('[role="textbox"][contenteditable]')
+    if (!typing) return
+    if (document.activeElement !== typing) typing.focus({ preventScroll: true })
+    document.execCommand('insertText', false, sign)
+  }
+
+  // A sign picked before typing began goes in as soon as it has.
+  useEffect(() => {
+    const sign = signWaiting.current
+    if (!sign || !textEdit) return
+    // Once the cursor is in its place.
+    const timer = window.setTimeout(() => {
+      signWaiting.current = null
+      putSign(sign)
+    })
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textEdit])
 
   // Changes the table being typed in (kept as one step when typing ends), or the picked table.
   // `cell` is the cell being typed in, so rows and columns are added next to it.
@@ -3263,7 +3345,7 @@ export default function App() {
         return made
       }
       const bytes = d.layers.reduce((sum, l) => (ids.includes(l.id) ? sum + layerBytes(l) : sum), 0)
-      editor.change(ids.length > 1 ? t('Duplicate') : t('Duplicate layer'), (doc) => duplicateLayers(doc, ids, copy, (g) => ({ id: createId('group'), name: t('{name} copy', { name: g.name }) })), { bytes })
+      editor.change(ids.length > 1 ? t('Duplicate') : t('Duplicate layer'), (doc) => duplicateLayers(doc, ids, copy, (g) => ({ ...g, id: createId('group'), name: t('{name} copy', { name: g.name }) })), { bytes })
       if (copies.length > 1) pickMany(copies)
     },
     linkedCopy: () => {
@@ -3280,7 +3362,7 @@ export default function App() {
         copiesOf.set(layer.id, [made.id])
         return made
       }
-      editor.change(t('Linked copy'), (doc) => linkCopies(duplicateLayers(doc, ids, copy, (g) => ({ id: createId('group'), name: t('{name} copy', { name: g.name }) })), copiesOf))
+      editor.change(t('Linked copy'), (doc) => linkCopies(duplicateLayers(doc, ids, copy, (g) => ({ ...g, id: createId('group'), name: t('{name} copy', { name: g.name }) })), copiesOf))
       const copies = [...copiesOf.values()].flat()
       if (copies.length > 1) pickMany(copies)
       inform(t('Change the color, shape or words of one, and the other changes too.'))
@@ -3420,6 +3502,14 @@ export default function App() {
     },
     addText: (kind) => {
       if (current()) addText(kind)
+    },
+    addChart: () => openMade('chart'),
+    addCode: (kind: CodeKind) => openMade(kind),
+    changeMade: () => openMade('picked'),
+    signs: () => {
+      if (!current()) return
+      if (!textEditRef.current && !pickedText) setTool('text')
+      setSignsOpen(true)
     },
     addTable: () => {
       if (current()) addTable()
@@ -4054,12 +4144,12 @@ export default function App() {
     ? [
         actionsById(['cut', 'copy', 'paste', 'layer-duplicate', 'layer-delete']),
         actionsById(['layer-front', 'layer-up', 'layer-down', 'layer-back']),
-        [...fitting(['keep-together', 'take-apart']), ...actionsById(['layer-join', 'lock'])],
+        [...fitting(['change-chart', 'change-code', 'keep-together', 'take-apart']), ...actionsById(['layer-join', 'lock'])],
         // A photo has no color to go by, so there it's everything of its kind.
         fitting(canPickLike(activeNow, 'color') ? ['pick-same-color', 'pick-same-font'] : ['pick-same-kind']),
         [...actionsById(['effects', 'add-link']), ...fitting(['crop-photo', 'swap-photo', 'fill-page', 'remove-background', 'select-shape', 'download-picked'])],
       ]
-    : [[...actionsById(['paste', 'select-all']), ...fitting(['unlock-all'])], actionsById(['color-page', 'add-photo', 'add-table']), actionsById(['copy-picture', 'fit', 'full-screen'])]
+    : [[...actionsById(['paste', 'select-all']), ...fitting(['unlock-all'])], actionsById(['color-page', 'add-photo', 'add-table', 'add-chart', 'add-qr']), actionsById(['copy-picture', 'fit', 'full-screen'])]
 
   // Right-click on the design: picks what's under the pointer (with Arrange), or opens the page's menu.
   function openDesignMenu(event: ReactMouseEvent<HTMLElement>) {
@@ -4111,9 +4201,18 @@ export default function App() {
         // while typing, where Alt can switch keyboard languages or make letters).
         if (hasDoc && !dialogOpen && !isTypingTarget(event.target)) event.preventDefault()
       }
-      if (dialogOpen || isTypingTarget(event.target)) return
       const c = commandsRef.current
       const mod = event.ctrlKey || event.metaKey
+      if (dialogOpen || isTypingTarget(event.target)) {
+        // Saving works in the middle of typing too: what was typed is kept first. The browser's own
+        // "save page" window never opens.
+        if (!mod || event.code !== 'KeyS') return
+        event.preventDefault()
+        if (dialogOpen) return
+        ;(event.target as HTMLElement).blur()
+        c.download()
+        return
+      }
       // event.code names the physical key, so shortcuts work with any keyboard language.
       const code = event.code
       const plain = !mod && !event.altKey
@@ -4342,6 +4441,9 @@ export default function App() {
         ? adjustPreview
         : blurBackground.override)
 
+  // One chart or code picked, and nothing else.
+  const pickedMade = doc && picked && activeNow?.group?.made && doc.layers.every((l) => (l.group?.id === activeNow.group!.id) === picked.includes(l.id)) ? activeNow.group.made.from.kind : null
+
   // The Arrange bar: the selected part, or the selected object, or why nothing can be arranged.
   const arrangeBar = ((): ArrangeBarControls => {
     const base = {
@@ -4356,6 +4458,7 @@ export default function App() {
       rotate90: () => {},
       keepTogether: organize.keepTogether,
       takeApart: organize.takeApart,
+      changeMade: pickedMade ? { kind: pickedMade, run: commands.changeMade } : undefined,
       tidyUp: organize.tidyUp,
       lineUp: organize.lineUp,
       spreadOut: organize.spreadOut,
@@ -4729,6 +4832,8 @@ export default function App() {
         onDrawSteady={setDrawSteady}
         onAddText={commands.addText}
         onAddTable={commands.addTable}
+        onAddChart={commands.addChart}
+        onAddCode={() => commands.addCode('qr')}
         crop={{
           width: crop ? cropRect(crop.box).width : 0,
           height: crop ? cropRect(crop.box).height : 0,
@@ -5062,6 +5167,7 @@ export default function App() {
                     onFont={(id) => void changeFont(id)}
                     onPreviewFont={previewFont}
                     onStyle={changeTextStyle}
+                    signs={(tableTarget && !textEdit) || pickedText?.pageNumber ? undefined : { open: signsOpen, onOpenChange: setSignsOpen, onPick: putSign }}
                     onWrap={changeWrap}
                     onFillKind={changeTextFillKind}
                     onChoosePhoto={pickedText && pickedTexts <= 1 && !pickedText.pageNumber ? () => pickFile({ into: pickedText.id }) : undefined}
@@ -5340,6 +5446,29 @@ export default function App() {
           startWithPicked={exportStart.picked}
           onExport={download}
           onShare={(options) => void share(options)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'chart' && doc && (
+        <ChartDialog
+          doc={doc}
+          chart={madePicked?.made?.from.kind === 'chart' ? { ...madePicked.made.from.chart, ...chartColorsNow(doc, madePicked) } : undefined}
+          area={madeArea(doc, 'chart')}
+          style={madeStyle(doc)}
+          onMake={(chart) => keepMade({ kind: 'chart', chart }, (area) => chartLayers(chart, area, madeStyle(doc)), t('Chart'), madePicked ? t('Change the chart') : t('Add a chart'))}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'code' && doc && (
+        <CodeDialog
+          doc={doc}
+          code={madePicked?.made?.from.kind === 'code' ? madePicked.made.from : undefined}
+          startWith={codeStart}
+          place={(kind) => madeArea(doc, kind)}
+          style={madeStyle(doc)}
+          onMake={(code, build) =>
+            keepMade({ kind: 'code', ...code }, build, code.code === 'qr' ? t('QR code') : t('Barcode'), madePicked ? t('Change the code') : code.code === 'qr' ? t('Add a QR code') : t('Add a barcode'))
+          }
           onClose={() => setDialog(null)}
         />
       )}

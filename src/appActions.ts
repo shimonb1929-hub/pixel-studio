@@ -27,6 +27,10 @@ export interface AppCommands {
   addPhoto: () => void
   addText: (kind: TextKind) => void
   addTable: () => void
+  addChart: () => void
+  addCode: (kind: 'qr' | 'bars') => void
+  changeMade: () => void
+  signs: () => void
   // Picks the page, so the Color panel colors it.
   colorPage: () => void
   download: () => void
@@ -281,9 +285,68 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       group: 'Design',
       title: t('Add a table'),
       description: t('Rows and columns of words, for menus, price lists and timetables. Tab goes to the next cell; Hebrew and Yiddish tables read from the right.'),
-      keywords: ['table', 'grid', 'rows', 'columns', 'cells', 'menu', 'price list', 'timetable', 'schedule', 'spreadsheet', 'chart'],
+      keywords: ['table', 'grid', 'rows', 'columns', 'cells', 'menu', 'price list', 'timetable', 'schedule', 'spreadsheet'],
       needsDocument: true,
       run: c.addTable,
+    },
+    {
+      id: 'add-chart',
+      group: 'Design',
+      title: t('Add a chart'),
+      description: t('Type names and numbers, and get bars, a line or slices that show them. You can change the numbers later.'),
+      keywords: ['chart', 'graph', 'bar chart', 'column', 'pie', 'donut', 'line graph', 'numbers', 'statistics', 'compare', 'percent', 'report', 'infographic', 'spreadsheet', 'data'],
+      needsDocument: true,
+      run: c.addChart,
+    },
+    {
+      id: 'add-qr',
+      group: 'Design',
+      title: t('Add a QR code'),
+      description: t('A square that phones read with their camera, to open a web page, call a number or show words. Barcodes are here too.'),
+      keywords: ['qr', 'qr code', 'code', 'scan', 'link', 'website', 'phone', 'camera', 'square'],
+      needsDocument: true,
+      run: () => c.addCode('qr'),
+    },
+    {
+      id: 'add-barcode',
+      group: 'Design',
+      extra: true,
+      title: t('Add a barcode'),
+      description: t('The stripes shops scan, from a product number or from English letters and digits.'),
+      keywords: ['barcode', 'bar code', 'ean', 'upc', 'isbn', 'code 128', 'product', 'price', 'shop', 'label', 'scan'],
+      needsDocument: true,
+      run: () => c.addCode('bars'),
+    },
+    {
+      id: 'change-chart',
+      group: 'Design',
+      extra: true,
+      title: t('Change the chart…'),
+      description: t('Change its names and numbers, or show them another way. It stays where it is.'),
+      keywords: ['edit chart', 'chart data', 'graph', 'numbers', 'update'],
+      needsDocument: true,
+      disabledReason: active?.group?.made?.from.kind === 'chart' ? undefined : t('Pick a chart first.'),
+      run: c.changeMade,
+    },
+    {
+      id: 'change-code',
+      group: 'Design',
+      extra: true,
+      title: t('Change the code…'),
+      description: t('Change the link, number or words inside it. It stays where it is.'),
+      keywords: ['edit qr', 'edit barcode', 'link', 'update'],
+      needsDocument: true,
+      disabledReason: active?.group?.made?.from.kind === 'code' ? undefined : t('Pick a QR code or barcode first.'),
+      run: c.changeMade,
+    },
+    {
+      id: 'signs',
+      group: 'Design',
+      title: t('Letters and signs'),
+      description: t('Signs that aren’t on your keyboard: ₪, ©, ½, gershayim, vowel points, arrows and more. Click one to put it in your words.'),
+      keywords: ['symbol', 'symbols', 'special characters', 'glyphs', 'shekel', 'copyright', 'euro', 'fraction', 'arrow', 'nikud', 'nekudos', 'vowels', 'gershayim', 'accent', 'check mark', 'star', 'bullet', 'dash', 'quotes', 'character map', 'insert'],
+      needsDocument: true,
+      run: c.signs,
     },
     {
       id: 'download',

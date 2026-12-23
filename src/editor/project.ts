@@ -1,3 +1,5 @@
+import { MAX_CHART_COLUMNS, MAX_CHART_ROWS, type ChartType } from './charts.ts'
+import type { Made } from './made.ts'
 import { MAX_SOUNDS, readCaptions, readCharacter, readMotion, readScene, readSound, type SavedSound } from '../video/read.ts'
 import type { CaptionSettings, LayerMotion, Scene, Sound } from '../video/types.ts'
 import { WARP_KINDS, type WarpKind } from './warp.ts'
@@ -57,9 +59,10 @@ import { MAX_DESIGN_COLORS, MAX_TEXT_STYLES } from './designStyles.ts'
 // video: how each thing moves (motion) and how long each page lasts as a scene (scene).
 // Version 23 added cropped photos that keep their whole picture (whole), which comes right after the
 // photo's own pixels, and arrow heads at the start of a line, in other looks and sizes (arrowStart,
-// arrowLook, arrowSize), and page numbers that count in other ways (numbering). Older files still open.
+// arrowLook, arrowSize), and page numbers that count in other ways (numbering).
+// Version 24 added charts, QR codes and barcodes that can be changed again (a group's made). Older files still open.
 
-export const PROJECT_VERSION = 23
+export const PROJECT_VERSION = 24
 
 const MAGIC = 'PXSTUDIO'
 const HEADER_BYTES = MAGIC.length + 4
@@ -69,6 +72,8 @@ const MAX_DESCRIPTION_BYTES = 64 * 1024 * 1024
 // All layers together. Far beyond what a browser tab could hold anyway.
 const MAX_TOTAL_PIXELS = 1_000_000_000
 const MAX_NAME_LENGTH = 200
+const MAX_MADE_WORDS = 3000
+const CHART_TYPES: ChartType[] = ['columns', 'bars', 'line', 'pie', 'ring']
 
 interface ProjectLayerBase {
   name: string
@@ -699,7 +704,50 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
 function readGroup(group: unknown): { group?: LayerGroup } {
   if (group === undefined) return {}
   if (!isRecord(group) || typeof group.id !== 'string' || group.id.length > MAX_NAME_LENGTH || typeof group.name !== 'string') damaged()
-  return { group: { id: group.id, name: group.name.slice(0, MAX_NAME_LENGTH) } }
+  return { group: { id: group.id, name: group.name.slice(0, MAX_NAME_LENGTH), ...(group.made === undefined ? {} : { made: readMade(group.made) }) } }
+}
+
+function readWords(value: unknown, most: number): string[] {
+  if (!Array.isArray(value) || value.length > most || !value.every((v) => typeof v === 'string' && v.length <= MAX_MADE_WORDS)) damaged()
+  return value as string[]
+}
+
+// The colors of single bars, by "set:row".
+function readOwnColors(value: unknown): Record<string, string> {
+  if (!isRecord(value)) damaged()
+  const own = Object.entries(value)
+  if (own.length > MAX_CHART_ROWS * MAX_CHART_COLUMNS || own.some(([key]) => !/^\d+:\d+$/.test(key))) damaged()
+  return Object.fromEntries(own.map(([key, color]) => [key, readColor(color)]))
+}
+
+// What a chart or code was made from.
+function readMade(value: unknown): Made {
+  if (!isRecord(value) || !isRecord(value.from) || !isRecord(value.frame)) damaged()
+  const { from, frame } = value
+  if (!isBetween(frame.x, -1000, 1000) || !isBetween(frame.y, -1000, 1000) || !isBetween(frame.width, 0, 1000) || !isBetween(frame.height, 0, 1000)) damaged()
+  const place = { x: frame.x, y: frame.y, width: frame.width, height: frame.height }
+  if (from.kind === 'code') {
+    if ((from.code !== 'qr' && from.code !== 'bars') || typeof from.text !== 'string' || from.text.length > MAX_MADE_WORDS) damaged()
+    return { from: { kind: 'code', code: from.code, text: from.text }, frame: place }
+  }
+  const { chart } = from
+  if (from.kind !== 'chart' || !isRecord(chart) || !CHART_TYPES.includes(chart.type as ChartType) || typeof chart.numbers !== 'boolean' || typeof chart.scale !== 'boolean') damaged()
+  if (!Array.isArray(chart.cells) || chart.cells.length > MAX_CHART_ROWS) damaged()
+  return {
+    from: {
+      kind: 'chart',
+      chart: {
+        type: chart.type as ChartType,
+        cells: chart.cells.map((row) => readWords(row, MAX_CHART_COLUMNS + 1)),
+        titles: readWords(chart.titles, MAX_CHART_COLUMNS),
+        numbers: chart.numbers,
+        scale: chart.scale,
+        ...(chart.colors === undefined ? {} : { colors: readWords(chart.colors, MAX_CHART_ROWS).map(readColor) }),
+        ...(chart.own === undefined ? {} : { own: readOwnColors(chart.own) }),
+      },
+    },
+    frame: place,
+  }
 }
 
 // Checks one layer's description. Settings missing from version 1 files get their defaults.
@@ -1154,7 +1202,7 @@ export async function decodeProject(file: Blob, id = createDesignId()): Promise<
       const regrouped = layers.map((layer) => {
         if (!layer.group) return layer
         if (!groupIds.has(layer.group.id)) groupIds.set(layer.group.id, createId('group'))
-        return { ...layer, group: { id: groupIds.get(layer.group.id)!, name: layer.group.name } }
+        return { ...layer, group: { ...layer.group, id: groupIds.get(layer.group.id)! } }
       })
       const tidy = tidyGroups({ id, name: '', width: 1, height: 1, background: null, layers: regrouped, activeLayerId: regrouped[info.activeLayer]?.id ?? '', selection: null })
       return { id: createId('page'), width: info.width ?? manifest.width, height: info.height ?? manifest.height, background: info.background, pageGradient: info.pageGradient ?? null, layers: tidy.layers, activeLayerId: tidy.activeLayerId }
