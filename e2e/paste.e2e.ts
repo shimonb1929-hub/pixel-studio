@@ -177,3 +177,103 @@ test('several pictures opened together become one design with a page for each', 
   await expect(page.getByRole('button', { name: /^Page 2/ }).first()).toBeVisible()
   await expectDesignSize(page, 300, 200)
 })
+
+// What a copied page is read as: each line, with the letters that look different between marks.
+async function readPage(page: Page, html: string) {
+  return page.evaluate(async (web) => {
+    const { readPastedPage } = await import('/src/text/pastedWords.ts' as string)
+    const words = readPastedPage(new DOMParser().parseFromString(web, 'text/html'), 700)
+    if (!words) return null
+    const looks = words.spans.map((s: { start: number; end: number; style: object }) => `${words.text.slice(s.start, s.end).replace(/\n$/, '')}: ${JSON.stringify(s.style)}`)
+    return { text: words.text, looks }
+  }, html)
+}
+
+test('words from Word, Google Docs and web pages are read with their looks, headings and lists', async ({ page }) => {
+  await page.goto('/')
+  // Word writes lists as paragraphs with their markers inside.
+  const point = (level: number, marker: string, words: string) =>
+    `<p class=MsoListParagraph style='margin-left:.5in;text-indent:-.25in;mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>${marker}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>${words}<o:p></o:p></p>`
+  expect(
+    await readPage(
+      page,
+      `<html><head><style>p{color:red}</style></head><body lang=EN-US><!--StartFragment--><h1>Baking<o:p></o:p></h1><p class=MsoNormal>A <b>bold</b>
+and <i>slanted</i> word, <span style='background:yellow;mso-highlight:yellow'>marked</span>.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${point(1, '·', 'Flour')}${point(2, 'o', 'White')}${point(1, '1.', 'Mix')}<p class=MsoNormal align=center style='text-align:center'>The end</p><!--EndFragment--></body></html>`,
+    ),
+  ).toEqual({
+    text: 'Baking\nA bold and slanted word, marked.\n\nFlour\nWhite\nMix\nThe end',
+    looks: [
+      'Baking: {"weight":700,"scale":2}',
+      'bold: {"weight":700}',
+      'slanted: {"italic":true}',
+      'marked: {"highlight":"#ffff00"}',
+      'Flour: {"list":"bullet"}',
+      'White: {"list":"bullet","level":1}',
+      'Mix: {"list":"number"}',
+      'The end: {"align":"center"}',
+    ],
+  })
+  // Google Docs wraps everything in a bold tag that isn't bold.
+  expect(
+    await readPage(
+      page,
+      '<b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-size:11pt;color:#000000;font-weight:400;">Plain and </span><span style="font-size:11pt;color:#ff0000;font-weight:700;text-decoration:underline;">red</span></p><br><ol><li dir="ltr" aria-level="1"><p dir="ltr"><span style="font-size:11pt;">One</span></p></li><ol><li aria-level="2" style="list-style-type:lower-alpha"><p><span style="font-size:11pt;">Under one</span></p></li></ol><li><p><span style="font-size:22pt;">Two</span></p></li></ol></b>',
+    ),
+  ).toEqual({
+    text: 'Plain and red\n\nOne\nUnder one\nTwo',
+    looks: ['red: {"weight":700,"underline":true,"color":"#ff0000"}', 'One: {"list":"number"}', 'Under one: {"list":"number","level":1}', 'Two: {"list":"number","scale":2}'],
+  })
+  // A web page: links stay plain, its own black or white is left behind, and nothing in it runs.
+  expect(
+    await readPage(
+      page,
+      '<meta charset="utf-8"><script>window.bad = 1</script><p style="color: rgb(255, 255, 255); background-color: rgb(20, 20, 60)">See <a href="https://example.com" style="color: rgb(0, 0, 238); text-decoration: underline">this page</a>,\n  H<sub style="font-size: 9px">2</sub>O <s>old</s></p><div dir="rtl" style="text-align: right">שלום <strong>רב</strong><br>שורה שנייה</div><ul style="list-style-type: none"><li>No dot</li></ul><img src=x onerror="window.bad = 2">',
+    ),
+  ).toEqual({
+    text: 'See this page, H2O old\nשלום רב\nשורה שנייה\nNo dot',
+    looks: ['2: {"raise":"down"}', 'old: {"strike":true}', 'רב: {"weight":700}'],
+  })
+  expect(await page.evaluate(() => (window as { bad?: number }).bad)).toBeUndefined()
+})
+
+test('pasted words keep their looks in the text being typed, and take them along to another text', async ({ page }) => {
+  const size = await newDesign(page, 600, 500)
+  await copyWordsFromElsewhere(page, 'Shopping\nMilk\nBread\n', '<h2>Shopping</h2><ul><li>Milk</li><li><b>Bread</b></li></ul>')
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await page.keyboard.press('Control+v')
+  await expect(page.getByRole('status').filter({ hasText: 'Pasted as words' })).toBeVisible()
+  const box = page.getByRole('textbox', { name: 'Type your text' })
+  const markers = page.locator('[data-markers] > span')
+  const bold = () => box.evaluate((el) => [...el.querySelectorAll('span')].filter((s) => Number(getComputedStyle(s).fontWeight) >= 600).map((s) => s.textContent!.trim()).join('|'))
+  await page.keyboard.press('Enter')
+  await expect(markers).toHaveText(['•', '•'])
+  expect(await bold()).toBe('Shopping|Bread')
+
+  // Pasted in the middle of a line, the words join that line; the list stays a list.
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.type(' and ')
+  await copyWordsFromElsewhere(page, 'more red', 'more <span style="color:#ff0000">red</span>')
+  await page.keyboard.press('Control+v')
+  await page.keyboard.type('!')
+  await expect(box).toContainText('Bread and more red!')
+  await expect(markers).toHaveCount(2)
+  await expect(box.locator('span', { hasText: /^red!?$/ }).last()).toHaveCSS('color', 'rgb(255, 0, 0)')
+  // Undo takes back the typing, then the paste.
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
+  await expect(box).not.toContainText('red')
+  await expect(box).toContainText('Bread and')
+
+  // Copied here, the words keep their looks in another text, and in other programs.
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Control+c')
+  const html = await page.evaluate(async () => (await (await navigator.clipboard.read())[0].getType('text/html')).text())
+  expect(html).toContain('<ul>')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('t')
+  await clickAt(page, size, 20, 460)
+  await page.keyboard.press('Control+v')
+  await expect(markers).toHaveText(['•', '•'])
+  await expect(box).toContainText('Shopping')
+  await page.keyboard.press('Control+x')
+})

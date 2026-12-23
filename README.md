@@ -96,6 +96,9 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   tables as real tables and pictures as pictures, in the order they're read. The words run from page
   to page and can be changed anywhere. Hebrew and Yiddish documents keep their right-to-left
   paragraphs, fonts and sizes. It is read here in the browser, by `src/editor/docx.ts`.
+- **Pasted words keep their looks.** Words copied in Word, Google Docs, an email or a web page keep
+  their bold and colored words, headings and lists, in the design's own font and size; Ctrl+Shift+V
+  pastes just the words. Words copied here keep their looks too, in another text or another program.
 - **Long text fills pages by itself.** When a text runs off its page, "Go on over new pages" ends it
   at the margin and adds as many pages as the rest needs. A story runs through boxes on any pages:
   typing on page 2 moves the words on page 9, and deleting a page gives its words to the others.

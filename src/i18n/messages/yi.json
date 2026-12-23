@@ -4083,5 +4083,7 @@
  "Put under": "אונטערן פריערדיגן",
  "The numbers go on from the list before this one, instead of starting again from 1.": "די נומערן גייען ווייטער פון די פריערדיגע ליסטע, אנשטאט צו אנהייבן נאכאמאל פון 1.",
  "Double-click the text, pick the lines and choose dots, numbers or letters beside List in the Text panel. Press Tab to put a point under the one before it.": "קליקט צוויי מאל אויפן טעקסט, קלייבט אויס די שורות און קלייבט פינטלעך, נומערן אדער אותיות נעבן ליסטע אינעם טעקסט פאנעל. דרוקט Tab צו לייגן א פונקט אונטער דעם פריערדיגן.",
- "Make a list with dots or numbers": "מאכן א ליסטע מיט פינטלעך אדער נומערן"
+ "Make a list with dots or numbers": "מאכן א ליסטע מיט פינטלעך אדער נומערן",
+ "Bring in words from Word, an email or a web page": "אריינברענגען ווערטער פון Word, אן אימעיל אדער א וועבזייטל",
+ "Copy the words there, then press Ctrl+V here (Cmd+V on a Mac). Bold words, headings and lists stay. While typing, Ctrl+Shift+V pastes just the plain words.": "קאפיט דארט די ווערטער, און דרוקט דא Ctrl+V (אויף א Mac: Cmd+V). פעטע ווערטער, קעפלעך און ליסטעס בלייבן. בשעתן טייפן לייגט Ctrl+Shift+V אריין נאר די פלעינע ווערטער."
 }

@@ -4,6 +4,7 @@ import { createId, duplicateLayer } from './document.ts'
 import { layerBounds } from './objects.ts'
 import { unionRect, type Rect } from './geometry.ts'
 import { tidyGroups } from './layers.ts'
+import { copiedPage } from '../text/pastedWords.ts'
 import type { EditorDocument, Layer, LayerGroup } from './types.ts'
 
 // Copied things: words stay words, shapes stay shapes and photos keep all their pixels, so what is
@@ -47,6 +48,12 @@ export function thingsText({ layers }: Things): string | null {
   }
   const text = parts.join('\n')
   return text.trim() ? text : null
+}
+
+// The same words as a web page, with their looks. Tables stay rows of plain words.
+export function thingsPage({ layers }: Things): string | null {
+  const words = layers.map((layer) => (layer.kind === 'text' && layer.text.trim() ? copiedPage(layer) : null))
+  return words.length && words.every((html) => html !== null) ? words.join('') : null
 }
 
 function boundsOf(layers: Layer[]): Rect | null {

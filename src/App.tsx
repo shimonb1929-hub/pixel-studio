@@ -94,7 +94,7 @@ import { arrangeBox, changeBox, frameOf, layerInFrame, placeInBox, type BoxChang
 import { BRUSH_PRESETS, COPY_BRUSH, ERASER_PRESETS, stepBrushSize, type BrushSettings, type CopyBrush } from './editor/brushes.ts'
 import { clipboardIsOurs, getClipboard, ownCopyCheck, copyPicture, readSystemClipboard, setClipboard, type Clip, type Incoming } from './editor/clipboard.ts'
 import { columnShares, readPastedRows, rowsReadRtl } from './editor/pastedRows.ts'
-import { pasteThings, takeThings, thingsPicture, thingsText } from './editor/things.ts'
+import { pasteThings, takeThings, thingsPage, thingsPicture, thingsText } from './editor/things.ts'
 import { photoGrid } from './editor/photoGrid.ts'
 import {
   createBlankDocument,
@@ -215,6 +215,7 @@ import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, t
 import { straighten, textAlongShape } from './text/textAlong.ts'
 import { countOn, countsOn, hasList, listKey, listRange, movePoints, paragraphAt, styleParagraphs } from './text/listPoints.ts'
 import { addStep, noSteps, stepBack, stepForward, typingKind, type TypingSteps } from './text/typingSteps.ts'
+import { pastedWords, putWords, type PastedWords } from './text/pastedWords.ts'
 import { KEYS as SPAN_KEYS, PARAGRAPH_KEYS, sharedStyle, styleAt, styleRange, wholeParagraphs } from './text/spans.ts'
 import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
@@ -3340,16 +3341,29 @@ export default function App() {
     inform(t('Pasted. Drag it to put it where you want.'))
   }
 
+  // Gets the fonts of words with their own looks ready.
+  function loadWords({ text, spans }: PastedWords, base: TextStyle) {
+    for (const { start, end, style } of spans) if (style.font || style.weight || style.italic) void loadFont({ ...base, ...style }, text.slice(start, end))
+  }
+
   // Words copied anywhere else become words here that can be changed, and rows copied in a
   // spreadsheet become a table. Long words get smaller to fit the page.
   function pasteWords(incoming: string, html: string) {
     const d = current()
-    const text = incoming.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
+    let text = incoming.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
     if (!d) return problem(t('Open or make a design first, then paste the words into it.'))
     const rows = readPastedRows(incoming, html)
     // A few words stay on their own line, big enough to see; more go in a box that wraps them.
     const wrap = text.length > 40 || text.includes('\n')
     const base = rows || wrap ? newTextStyle(d, 'body') : newTextStyle(d)
+    // Bold words, headings and lists stay as they were copied.
+    const looks = rows ? null : pastedWords(html, incoming, base)
+    if (looks) {
+      text = looks.text
+      loadWords(looks, base)
+      // Paragraphs of a page have room between them.
+      if (/\n/.test(text)) base.paragraphSpace = 0.5
+    }
     void loadFont(base, text)
     if (rows) {
       const rtl = rowsReadRtl(rows)
@@ -3368,7 +3382,7 @@ export default function App() {
     const make = (size: number) => {
       const style = { ...base, size }
       const box = wrap ? { cx: d.width / 2, cy: d.height / 2, width: Math.round(d.width * 0.8), height: size, rotation: 0 } : newTextBox({ x: d.width / 2, y: d.height / 2 }, style)
-      return fitText(textObject(style, box, text, wrap))
+      return fitText({ ...textObject(style, box, text, wrap), ...(looks ? { spans: looks.spans } : {}) })
     }
     const layer = shrinkToFit(base.size, make, ({ box }) => box.height <= d.height * 0.92 && box.width <= d.width * 0.92)
     // Words taller than the page start at its top, so the beginning can be read.
@@ -3421,7 +3435,7 @@ export default function App() {
     if (ids.length === 1 && layer.kind === 'raster' && !selectedPiece()) return null
     const things = takeThings(d, ids)
     const picture = thingsPicture(d, things)
-    return picture && { picture, things, text: thingsText(things) }
+    return picture && { picture, things, text: thingsText(things), html: thingsPage(things) }
   }
 
   function moveBy(dx: number, dy: number, mergeKey?: string) {
@@ -4795,6 +4809,16 @@ export default function App() {
             },
         onPlace: textEdit.cell ? undefined : (layer) => updateTextEdit(() => layer, 'place'),
         select: textEdit.select,
+        onPaste: textEdit.cell
+          ? undefined
+          : (words, start, end) => {
+              const edit = textEditRef.current
+              if (!edit || !textEditing) return
+              loadWords(words, edit.layer.style)
+              const { text, spans, at } = putWords(edit.layer, start, end, words)
+              textEditing.onChange(text, spans)
+              setTextEdit({ ...textEditRef.current!, select: { start: at, end: at } }, false)
+            },
         onUndo: () => {
           if (stepTyping(stepBack) || !textEdit.cell) return
           // With no typing left to take back in a table's cell, the last change to the table is.

@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent } from 'react'
 import { cssGradient } from '../editor/gradient.ts'
 import { photoPlacement } from '../editor/photoFill.ts'
 import type { Point, TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
 import { fontStack } from '../text/fonts.ts'
 import { hasRtlLetters, resolveAlign, type DropCap, type ParagraphSteps, type TabGap, type TextLayout } from '../text/layout.ts'
 import type { ListKey } from '../text/listPoints.ts'
+import { copiedPage, pastedWords, type PastedWords } from '../text/pastedWords.ts'
 import { editSpans, lookAt, paragraphLook, raiseShift, scaleOf, styledPieces, tidySpans } from '../text/spans.ts'
 import { dropCapShift, dropCapStyle, flowEdges, highlightBars, straightBox, textLayout, textRowHeight } from '../text/textLayer.ts'
 import { avoidMargins } from '../text/avoid.ts'
@@ -31,6 +32,9 @@ export interface TextEditing {
   // Puts the text in a new place or size while typing goes on (the handles around it). Left out
   // where the box can't be changed while typing, like a table's cell.
   onPlace?: (layer: TextLayer) => void
+  // Words copied with their looks go in place of the picked letters. Left out where words all look
+  // the same, like in a table.
+  onPaste?: (words: PastedWords, start: number, end: number) => void
   // Letters to pick now (where they were before the step that was undone).
   select?: { start: number; end: number }
   onUndo: () => void
@@ -130,6 +134,16 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   function pressedInList(key: ListKey): boolean {
     const range = ref.current && selectedRange(ref.current)
     return !!range && !!editing.onListKey?.(key, range.start, range.end)
+  }
+
+  // Copied words take their looks along, for Word, an email or another text here.
+  function copyWords(event: ReactClipboardEvent): boolean {
+    const range = ref.current && selectedRange(ref.current)
+    if (!range || range.start === range.end) return false
+    event.preventDefault()
+    event.clipboardData.setData('text/plain', layer.text.slice(range.start, range.end))
+    event.clipboardData.setData('text/html', copiedPage(layer, range.start, range.end))
+    return true
   }
 
   // Reads what was typed: the letters, and which of them look different.
@@ -291,7 +305,17 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
         }}
         onPaste={(event) => {
           event.preventDefault()
-          document.execCommand('insertText', false, event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n'))
+          // The words are drawn again right away, so the page couldn't tell they were pasted here.
+          event.stopPropagation()
+          const plain = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+          const range = ref.current && selectedRange(ref.current)
+          const words = editing.onPaste && range && pastedWords(event.clipboardData.getData('text/html'), plain, style)
+          if (words) editing.onPaste!(words, range.start, range.end)
+          else document.execCommand('insertText', false, plain)
+        }}
+        onCopy={copyWords}
+        onCut={(event) => {
+          if (copyWords(event)) document.execCommand('delete')
         }}
         onDrop={(event) => event.preventDefault()}
         onKeyDown={(event) => {

@@ -498,6 +498,14 @@ export const GOALS: Goal[] = [
     keywords: ['find', 'replace', 'search', 'typo', 'name', 'date', 'everywhere'],
   },
   {
+    id: 'paste-words',
+    goal: msg('Bring in words from Word, an email or a web page'),
+    how: msg('Copy the words there, then press Ctrl+V here (Cmd+V on a Mac). Bold words, headings and lists stay. While typing, Ctrl+Shift+V pastes just the plain words.'),
+    action: 'paste',
+    pro: 'Paste, Paste without Formatting',
+    keywords: ['paste', 'copy', 'word', 'google docs', 'email', 'website', 'formatting', 'plain text', 'match style', 'bold', 'import text'],
+  },
+  {
     id: 'lists',
     goal: msg('Make a list with dots or numbers'),
     how: msg('Double-click the text, pick the lines and choose dots, numbers or letters beside List in the Text panel. Press Tab to put a point under the one before it.'),

@@ -777,6 +777,11 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
   return tidySpans(spans, base, length)
 }
 
+// Looks of words from the clipboard, checked the same way; it throws when they aren't right.
+export function checkSpans(value: unknown, base: TextStyle, length: number): TextSpan[] {
+  return readSpans(value, base, length) ?? []
+}
+
 function readGroup(group: unknown): { group?: LayerGroup } {
   if (group === undefined) return {}
   if (!isRecord(group) || typeof group.id !== 'string' || group.id.length > MAX_NAME_LENGTH || typeof group.name !== 'string') damaged()

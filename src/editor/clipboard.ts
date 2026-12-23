@@ -13,6 +13,8 @@ export interface Clip {
   things?: Things
   // The words, when there's nothing but words.
   text?: string | null
+  // The same words as a web page, so they keep their looks in other programs.
+  html?: string | null
 }
 
 let internal: Clip | null = null
@@ -36,7 +38,7 @@ export function setClipboard(clip: Clip): void {
   internal = clip
   leftSinceCopy = false
   systemCopy = 'pending'
-  void writeSystemClipboard(clip.picture.canvas, clip.text).then((ok) => {
+  void writeSystemClipboard(clip.picture.canvas, clip.text, clip.html).then((ok) => {
     if (internal === clip) systemCopy = ok ? 'written' : 'failed'
   })
 }
@@ -60,7 +62,7 @@ export function ownCopyCheck(): (size: { width: number; height: number } | null)
   }
 }
 
-async function writeSystemClipboard(canvas: HTMLCanvasElement, text?: string | null): Promise<boolean> {
+async function writeSystemClipboard(canvas: HTMLCanvasElement, text?: string | null, html?: string | null): Promise<boolean> {
   try {
     if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return false
     const blob = new Promise<Blob>((resolve, reject) =>
@@ -68,6 +70,7 @@ async function writeSystemClipboard(canvas: HTMLCanvasElement, text?: string | n
     )
     const parts: Record<string, Blob | Promise<Blob>> = { 'image/png': blob }
     if (text) parts['text/plain'] = new Blob([text], { type: 'text/plain' })
+    if (html) parts['text/html'] = new Blob([html], { type: 'text/html' })
     await navigator.clipboard.write([new ClipboardItem(parts)])
     return true
   } catch {

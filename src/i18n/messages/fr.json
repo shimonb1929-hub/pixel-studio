@@ -4083,5 +4083,7 @@
  "Put under": "Mettre sous",
  "The numbers go on from the list before this one, instead of starting again from 1.": "Les numéros continuent depuis la liste précédente au lieu de repartir de 1.",
  "Double-click the text, pick the lines and choose dots, numbers or letters beside List in the Text panel. Press Tab to put a point under the one before it.": "Double-cliquez sur le texte, choisissez les lignes et prenez des points, des numéros ou des lettres à côté de Liste dans le panneau Texte. Appuyez sur Tab pour mettre un point sous le précédent.",
- "Make a list with dots or numbers": "Faire une liste avec des points ou des numéros"
+ "Make a list with dots or numbers": "Faire une liste avec des points ou des numéros",
+ "Bring in words from Word, an email or a web page": "Apporter des mots depuis Word, un e-mail ou une page web",
+ "Copy the words there, then press Ctrl+V here (Cmd+V on a Mac). Bold words, headings and lists stay. While typing, Ctrl+Shift+V pastes just the plain words.": "Copiez les mots là-bas, puis appuyez ici sur Ctrl+V (Cmd+V sur Mac). Les mots en gras, les titres et les listes restent. Pendant la frappe, Ctrl+Maj+V colle seulement les mots."
 }
