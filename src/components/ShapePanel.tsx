@@ -1,14 +1,14 @@
 import { BendEditor } from './BendEditor.tsx'
 import { ReshapeTools } from './ReshapeTools.tsx'
 import type { Warp } from '../editor/warp.ts'
-import { ArrowRight, Blend, ChevronDown, CircleHelp, Grid2x2, Focus, ImagePlus, Move, PenTool, Square, X } from 'lucide-react'
+import { Blend, ChevronDown, CircleHelp, Grid2x2, Focus, ImagePlus, Move, PenTool, Square, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cssGradient, type Gradient } from '../editor/gradient.ts'
 import { GradientEditor } from './GradientEditor.tsx'
 import { PatternEditor } from './PatternEditor.tsx'
 import type { Pattern } from '../editor/pattern.ts'
 import { isLineShape } from '../editor/objects.ts'
-import type { OutlineCorners, OutlineDash, OutlineEnds, OutlinePlace, ShapeFill, ShapeGeometry, ShapeOutline, ThickThin } from '../editor/types.ts'
+import type { OutlineCorners, OutlineDash, OutlineEnds, OutlinePlace, ShapeFill, ShapeGeometry, ShapeOutline, ThickThin, ArrowLook } from '../editor/types.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Button, Slider } from './ui.tsx'
 import { msg, t } from '../i18n/i18n.ts'
@@ -200,6 +200,33 @@ const THICK_THIN: Choice<ThickChoice>[] = [
 ]
 const BY_HAND: Choice<ThickChoice> = { value: 'hand', label: msg('By hand'), description: msg('Thicker where your pen pressed harder, just as you drew it.'), icon: thickIcon('M4 8C10 4 14 4 20 6S32 12 40 8C32 10 26 12 20 10S10 10 4 8z') }
 
+type ArrowEnds = 'none' | 'end' | 'start' | 'both'
+const arrowIcon = (start: boolean, end: boolean) => (
+  <>
+    <line x1={start ? 10 : 5} y1="8" x2={end ? 34 : 39} y2="8" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+    {start && <path d="M4 8l9-5v10z" fill="currentColor" />}
+    {end && <path d="M40 8l-9-5v10z" fill="currentColor" />}
+  </>
+)
+const ARROW_ENDS: Choice<ArrowEnds>[] = [
+  { value: 'none', label: msg('No arrow head'), description: msg('A plain line.'), icon: arrowIcon(false, false) },
+  { value: 'end', label: msg('At the end'), description: msg('Points to where the line ends.'), icon: arrowIcon(false, true) },
+  { value: 'start', label: msg('At the start'), description: msg('Points back to where the line starts.'), icon: arrowIcon(true, false) },
+  { value: 'both', label: msg('At both ends'), description: msg('Points both ways, like for showing how long something is.'), icon: arrowIcon(true, true) },
+]
+const lookIcon = (head: ReactNode, end = 30) => (
+  <>
+    <line x1="6" y1="8" x2={end} y2="8" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+    {head}
+  </>
+)
+const ARROW_LOOKS: Choice<ArrowLook | 'point'>[] = [
+  { value: 'point', label: msg('Filled point'), description: msg('A solid arrow head.'), icon: lookIcon(<path d="M40 8l-11-6v12z" fill="currentColor" />) },
+  { value: 'open', label: msg('Open point'), description: msg('Two strokes, like an arrow drawn by hand.'), icon: lookIcon(<path d="M31 2l7 6-7 6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />, 37) },
+  { value: 'dot', label: msg('Round dot'), description: msg('A round dot, good for pointing at a spot in a picture.'), icon: lookIcon(<circle cx="35" cy="8" r="5" fill="currentColor" />) },
+  { value: 'bar', label: msg('Short bar'), description: msg('A short line across, good for showing where something starts and stops.'), icon: lookIcon(<path d="M37 2v12" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />, 37) },
+]
+
 // Words in the lists above are shown through t().
 function translated<T>(choices: Choice<T>[]): Choice<T>[] {
   return choices.map((c) => ({ ...c, label: t(c.label), description: t(c.description) }))
@@ -372,20 +399,31 @@ export function ShapePanel(props: ShapePanelProps) {
           />
         )}
         {line && (
-          <Tooltip title={t("Arrow head")} description={t("Put an arrow head on the end of the line.")} className="flex">
-            <button
-              type="button"
-              aria-pressed={geometry.arrow}
-              aria-label={t("Arrow head")}
-              onClick={() => props.onGeometry({ arrow: !geometry.arrow })}
-              className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${
-                geometry.arrow ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'
-              }`}
-            >
-              <ArrowRight size={15} />
-              {t('Arrow head')}
-            </button>
-          </Tooltip>
+          <ChoiceRow<ArrowEnds>
+            label={t('Arrow heads')}
+            help={t('Put an arrow head on the end of the line, on its start, or on both.')}
+            value={geometry.arrow ? (geometry.arrowStart ? 'both' : 'end') : geometry.arrowStart ? 'start' : 'none'}
+            choices={translated(ARROW_ENDS)}
+            onChange={(value) => props.onGeometry({ arrow: value === 'end' || value === 'both', arrowStart: value === 'start' || value === 'both' || undefined })}
+          />
+        )}
+        {line && (geometry.arrow || geometry.arrowStart) && (
+          <>
+            <ChoiceRow<ArrowLook | 'point'>
+              label={t('Arrow head look')}
+              help={t('What the arrow heads look like.')}
+              value={geometry.arrowLook ?? 'point'}
+              choices={translated(ARROW_LOOKS)}
+              onChange={(value) => props.onGeometry({ arrowLook: value === 'point' ? undefined : value })}
+            />
+            <Slider
+              label={t('Arrow head size')}
+              help={t('How big the arrow heads are next to the line. They also grow when the line gets thicker.')}
+              value={((geometry.arrowSize ?? 1) - 0.5) / 2.5}
+              display={`${Math.round((geometry.arrowSize ?? 1) * 100)}%`}
+              onChange={(position) => props.onGeometry({ arrowSize: Math.round((0.5 + position * 2.5) * 20) / 20 })}
+            />
+          </>
         )}
         {(outline || line) && (
           <Tooltip

@@ -9,6 +9,8 @@ import { photoSources } from './editor/palette.ts'
 import { layerPhoto } from './editor/photoFill.ts'
 import { hasPageNumbers } from './editor/everyPage.ts'
 import type { LineUpEdge } from './editor/organize.ts'
+import type { MatchSide } from './editor/matchSize.ts'
+import { canPickLike, type LikeBy } from './editor/similar.ts'
 import type { EditorDocument, ToolId } from './editor/types.ts'
 import { shortcut } from './keys.ts'
 import { TEXT_KINDS, type TextKind } from './text/presets.ts'
@@ -32,6 +34,8 @@ export interface AppCommands {
   videoStudio: () => void
   downloadVideo: () => void
   // Opens the window of objects and icons to add.
+  // Opens the ready shapes (hearts, speech bubbles, arrows…) of the Shapes tool.
+  readyShapes: () => void
   addObject: () => void
   addCharacter: () => void
   downloadProject: () => void
@@ -69,6 +73,10 @@ export interface AppCommands {
   deleteArea: () => void
   toNewLayer: () => void
   copyLook: () => void
+  downloadPicked: () => void
+  sheets: (kind: 'many' | 'booklet') => void
+  copyAsPicture: () => void
+  fullScreen: () => void
   pasteLook: () => void
   // Why the look can't be pasted yet, or null.
   pasteLookBlocked: () => string | null
@@ -89,6 +97,7 @@ export interface AppCommands {
   spreads: () => void
   deletePage: () => void
   movePage: (direction: 1 | -1) => void
+  movePageTo: (from: number, to: number) => void
   goToPage: (direction: 1 | -1) => void
   layerAdd: () => void
   layerDuplicate: () => void
@@ -105,6 +114,10 @@ export interface AppCommands {
   tidyUp: () => void
   lineUp: (edge: LineUpEdge) => void
   spreadOut: (axis: 'x' | 'y') => void
+  matchSize: (side: MatchSide) => void
+  pickLike: (by: LikeBy) => void
+  lock: () => void
+  unlockAll: () => void
   zoomIn: () => void
   zoomOut: () => void
   // Opens "Your panels": which panels show beside the design, their order and width.
@@ -171,6 +184,12 @@ interface ActionState {
   view?: { grid: boolean; rulers: boolean }
 }
 
+const MATCH_SIZES: { id: string; side: MatchSide; title: string; description: string; keywords: string[] }[] = [
+  { id: 'same-width', side: 'width', title: msg('Same width'), description: msg('Makes the picked things as wide as the widest one. Each keeps its proportions.'), keywords: ['same width', 'as wide as'] },
+  { id: 'same-height', side: 'height', title: msg('Same height'), description: msg('Makes the picked things as tall as the tallest one. Each keeps its proportions.'), keywords: ['same height', 'as tall as'] },
+  { id: 'same-both', side: 'both', title: msg('Same size'), description: msg('Makes the picked things exactly as wide and as tall as each other. Photos are cropped to fit, and you can crop them another way later.'), keywords: ['photo grid', 'same photo size'] },
+]
+
 const LINE_UPS: { edge: LineUpEdge; title: string; description: string; keywords: string[] }[] = [
   { edge: 'left', title: msg('Line up left edges'), description: msg('Move what is picked so their left edges line up. One thing on its own goes to the left edge of the page.'), keywords: ['align left', 'left'] },
   { edge: 'center', title: msg('Line up centers'), description: msg('Move what is picked so they line up through their centers, one above the other. One thing on its own goes to the middle of the page, left to right.'), keywords: ['align center', 'center horizontally', 'centre'] },
@@ -197,6 +216,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
   const onlyPage = doc && pageCount(doc) < 2 ? t('This design has only one page.') : undefined
   const join = doc && active ? layersToJoin(doc, organize.picked ?? [active.id]) : null
   const joinBlocker = join && !Array.isArray(join) ? join.reason : undefined
+  const pickFirst = t('Pick something on your design first.')
   const pickSeveral = t('Pick two or more things first: drag a box around them on your design, or hold Shift and click each one.')
 
   return [
@@ -285,6 +305,46 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       run: c.print,
     },
     {
+      id: 'full-screen',
+      group: 'Design',
+      title: t('Show full screen'),
+      description: t('Look at your design on the whole screen with nothing around it, or show it to a room. Turn the pages with a click or the arrow keys.'),
+      keywords: ['full screen', 'fullscreen', 'present', 'presentation', 'slideshow', 'slides', 'show', 'preview', 'projector', 'view', 'play'],
+      needsDocument: true,
+      run: c.fullScreen,
+    },
+    {
+      id: 'many-on-a-sheet',
+      group: 'Design',
+      extra: true,
+      title: t('Many on one sheet of paper…'),
+      description: t('Fill a sheet of paper with as many of your cards, labels or tickets as fit, with lines that show where to cut.'),
+      keywords: ['business cards', 'cards', 'labels', 'stickers', 'tickets', 'name tags', 'place cards', 'n-up', 'imposition', 'gang', 'sheet', 'avery', 'print many', 'repeat', 'cut'],
+      needsDocument: true,
+      run: () => c.sheets('many'),
+    },
+    {
+      id: 'booklet',
+      group: 'Design',
+      extra: true,
+      title: t('Make a booklet…'),
+      description: t('Print your pages as a little book: two on each side of the paper, in the right order for folding in the middle. It can open from the right for Hebrew and Yiddish.'),
+      keywords: ['booklet', 'book', 'fold', 'bencher', 'program', 'pamphlet', 'zine', 'staple', 'saddle stitch', 'kuntres', 'imposition', 'both sides', 'duplex'],
+      needsDocument: true,
+      run: () => c.sheets('booklet'),
+    },
+    {
+      id: 'download-picked',
+      group: 'Design',
+      extra: true,
+      title: t('Download just this…'),
+      description: t('Save only what is picked, with nothing around it: a logo, a drawing or a cut-out photo.'),
+      keywords: ['export selection', 'export layer', 'save selected', 'only this', 'logo', 'transparent', 'see-through', 'cut out', 'sticker', 'asset'],
+      needsDocument: true,
+      disabledReason: doc && !active ? t('Pick something first: click it with Arrange.') : undefined,
+      run: c.downloadPicked,
+    },
+    {
       id: 'download-pdf',
       group: 'Design',
       extra: true,
@@ -322,6 +382,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'motion', 'timeline', 'scenes', 'transition', 'mp4', 'animaker', 'reel', 'story'],
       needsDocument: true,
       run: () => c.videoStudio(),
+    },
+    {
+      id: 'more-shapes',
+      group: 'Design',
+      title: t('Hearts, arrows, speech bubbles and more shapes…'),
+      description: t('Opens the ready shapes: signs, speech bubbles, arrows, badges and labels. Pick one, then drag on the page to draw it.'),
+      keywords: ['shape', 'shapes', 'heart', 'speech bubble', 'callout', 'thought bubble', 'cloud', 'block arrow', 'check mark', 'tick', 'x mark', 'lightning', 'moon', 'drop', 'leaf', 'flower', 'egg', 'gear', 'cog', 'burst', 'starburst', 'badge', 'seal', 'shield', 'ribbon', 'banner', 'bookmark', 'price tag', 'ticket', 'coupon', 'ring', 'donut', 'half circle', 'semicircle', 'pie', 'arch', 'diamond', 'parallelogram', 'trapezoid', 'plus', 'frame', 'custom shape'],
+      needsDocument: true,
+      run: () => c.readyShapes(),
     },
     {
       id: 'add-object',
@@ -528,6 +597,16 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['paste', 'insert', 'put', 'clipboard', 'from word', 'from excel', 'spreadsheet', 'paste text', 'paste table'],
       shortcut: shortcut('mod', 'V'),
       run: c.paste,
+    },
+    {
+      id: 'copy-picture',
+      group: 'Edit',
+      extra: true,
+      title: t('Copy the page as a picture'),
+      description: t('Copy this page just as it looks, to paste into a message, an email or a document in another program.'),
+      keywords: ['copy merged', 'copy image', 'copy picture', 'screenshot', 'clipboard', 'paste into word', 'whatsapp', 'email', 'send', 'share'],
+      needsDocument: true,
+      run: c.copyAsPicture,
     },
     {
       id: 'copy-look',
@@ -884,6 +963,70 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       disabledReason: organize.picked ? undefined : pickSeveral,
       run: () => c.spreadOut('y'),
     },
+    ...MATCH_SIZES.map(({ id, side, title, description, keywords }): Action => ({
+      id,
+      group: 'Line up',
+      title: t(title),
+      description: t(description),
+      keywords: [...keywords, 'same size', 'match size', 'equal', 'resize'],
+      needsDocument: true,
+      disabledReason: organize.picked ? undefined : pickSeveral,
+      run: () => c.matchSize(side),
+    })),
+    {
+      id: 'pick-same-kind',
+      group: 'Layers',
+      extra: true,
+      title: t('Pick everything of this kind'),
+      description: t('Picks all the photos, all the words, all the shapes or all the lines on this page, like the thing you picked.'),
+      keywords: ['select same', 'select similar', 'all photos', 'all text', 'all shapes', 'pick all', 'same kind'],
+      needsDocument: true,
+      disabledReason: canPickLike(active, 'kind') ? undefined : pickFirst,
+      run: () => c.pickLike('kind'),
+    },
+    {
+      id: 'pick-same-color',
+      group: 'Layers',
+      extra: true,
+      title: t('Pick everything in this color'),
+      description: t('Picks everything on this page that has the same color as the thing you picked, so you can change them all at once.'),
+      keywords: ['select same', 'same fill color', 'select similar', 'same color', 'change all colors', 'recolor'],
+      needsDocument: true,
+      disabledReason: canPickLike(active, 'color') ? undefined : pickFirst,
+      run: () => c.pickLike('color'),
+    },
+    {
+      id: 'pick-same-font',
+      group: 'Layers',
+      extra: true,
+      title: t('Pick all words in this font'),
+      description: t('Picks all the words on this page that have the same font as the words you picked, so you can change them all at once.'),
+      keywords: ['select same', 'same font', 'select similar', 'change all fonts'],
+      needsDocument: true,
+      disabledReason: canPickLike(active, 'font') ? undefined : t('Pick some words first.'),
+      run: () => c.pickLike('font'),
+    },
+    {
+      id: 'lock',
+      group: 'Layers',
+      title: active?.locked ? t('Unlock layer') : t('Lock layer'),
+      description: active?.locked ? t('Let this layer be picked and moved again.') : t('Keep it where it is, so it can’t be moved or changed by accident.'),
+      keywords: ['lock', 'unlock', 'freeze', 'fix in place', 'protect', 'pin'],
+      needsDocument: true,
+      disabledReason: noLayerPicked,
+      run: c.lock,
+    },
+    {
+      id: 'unlock-all',
+      group: 'Layers',
+      extra: true,
+      title: t('Unlock everything'),
+      description: t('Lets everything that is locked on this page be picked and moved again.'),
+      keywords: ['unlock all', 'unlock', 'locked'],
+      needsDocument: true,
+      disabledReason: doc?.layers.some((l) => l.locked) ? undefined : t('Nothing on this page is locked.'),
+      run: c.unlockAll,
+    },
     {
       id: 'resize-design',
       group: 'Whole design',
@@ -964,11 +1107,13 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'page-numbers',
       group: 'Pages',
-      title: t('Add page numbers'),
-      description: t('A number at the bottom of every page that counts itself: 1, 2, 3. Move it, or change its font and color, on any page.'),
-      keywords: ['page number', 'page numbers', 'numbering', 'number pages', 'footer', 'folio', 'count'],
+      title: doc && hasPageNumbers(doc) ? t('Page number options') : t('Add page numbers'),
+      description:
+        doc && hasPageNumbers(doc)
+          ? t('Choose how the pages count: 1 2 3, א ב ג or i ii iii, the first number, words before it, and no number on the first page.')
+          : t('A number at the bottom of every page that counts itself: 1, 2, 3. Move it, or change its font and color, on any page.'),
+      keywords: ['page number', 'page numbers', 'numbering', 'number pages', 'footer', 'folio', 'count', 'roman numerals', 'hebrew letters', 'start at'],
       needsDocument: true,
-      disabledReason: doc && hasPageNumbers(doc) ? t('This design already has page numbers. To take them off, pick one and delete it.') : undefined,
       run: c.pageNumbers,
     },
     {

@@ -54,6 +54,16 @@ export interface PdfPage {
   links?: { box: PdfBox; url: string }[]
 }
 
+// A sheet of paper with several pages on it, each made to fit its place: from the page's own points
+// to the sheet's by `scale`, with the page's top-left corner at (x, y). Only the part in `show`
+// (sheet points) prints.
+export interface PdfSheet {
+  width: number
+  height: number
+  places: { page: number; x: number; y: number; scale: number; show: PdfBox }[]
+  marks?: [number, number, number, number][]
+}
+
 export interface PdfTextLine {
   // From the line's own space (x along the baseline, y up, in units of `size`) to the page, in
   // PDF coordinates (y counted from the bottom).
@@ -108,7 +118,16 @@ function utf16Hex(text: string): string {
   return hex
 }
 
-export function buildPdf(pages: PdfPage[], title: string, date = new Date()): Uint8Array<ArrayBuffer> {
+function markLines(marks: [number, number, number, number][], height: number, inks: boolean): string {
+  // Cut lines print in every ink (registration), so they show on each printing plate.
+  let content = inks ? '1 1 1 1 K 0.25 w [] 0 d 0 J\n' : '0 G 0.25 w\n'
+  for (const [x1, y1, x2, y2] of marks) content += `${num(x1)} ${num(height - y1)} m ${num(x2)} ${num(height - y2)} l S\n`
+  return content
+}
+
+// With `sheets`, the pages aren't pages of the PDF themselves: they're put on the sheets, each kept
+// in the file only once however many times it's printed.
+export function buildPdf(pages: PdfPage[], title: string, date = new Date(), sheets?: PdfSheet[]): Uint8Array<ArrayBuffer> {
   const objects: PdfObject[] = []
   // Object numbers are handed out first and filled in later, so objects can point at each other.
   const reserve = () => objects.push('') // returns the new object's number
@@ -137,7 +156,7 @@ export function buildPdf(pages: PdfPage[], title: string, date = new Date()): Ui
 
   const pageRefs = pages.map((page) => {
     const ref = reserve()
-    const contents = reserve()
+    const contents = sheets ? 0 : reserve()
     const h = page.height
     const { image, imageBox, drawing } = page
     const xObjects: string[] = []
@@ -166,9 +185,7 @@ export function buildPdf(pages: PdfPage[], title: string, date = new Date()): Ui
       content += `q ${num(imageBox.width)} 0 0 ${num(imageBox.height)} ${num(imageBox.x)} ${num(h - imageBox.y - imageBox.height)} cm /Im0 Do Q\n`
     }
     if (page.marks?.length) {
-      // Cut lines print in every ink (registration), so they show on each printing plate.
-      content += drawing ? '1 1 1 1 K 0.25 w [] 0 d 0 J\n' : '0 G 0.25 w\n'
-      for (const [x1, y1, x2, y2] of page.marks) content += `${num(x1)} ${num(h - y1)} m ${num(x2)} ${num(h - y2)} l S\n`
+      content += markLines(page.marks, h, !!drawing)
     }
     if (page.text?.length) {
       // Render mode 3 draws nothing: the letters are only there to be found.
@@ -198,17 +215,39 @@ export function buildPdf(pages: PdfPage[], title: string, date = new Date()): Ui
     const pictures = xObjects.length ? `/XObject << ${xObjects.join(' ')} >>` : ''
     // See-through parts and blend modes are mixed in print inks, as a press would.
     const group = drawing ? ' /Group << /Type /Group /S /Transparency /CS /DeviceCMYK >>' : ''
+    const resources = `/Resources << ${pictures}${states}${fonts} >>${group}`
+    if (sheets) {
+      set(ref, stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${num(page.width)} ${num(h)}] ${resources}`, encoder.encode(content)))
+      return ref
+    }
     const links = (page.links ?? []).map((link) => {
       const annotation = reserve()
       set(annotation, `<< /Type /Annot /Subtype /Link /Rect ${rect(link.box, h)} /Border [0 0 0] /A << /Type /Action /S /URI /URI ${linkString(link.url)} >> >>`)
       return `${annotation} 0 R`
     })
     const annots = links.length ? ` /Annots [${links.join(' ')}]` : ''
-    set(ref, `<< /Type /Page /Parent ${pageList} 0 R ${boxes.join(' ')} /Resources << ${pictures}${states}${fonts} >>${group} /Contents ${contents} 0 R${annots} >>`)
+    set(ref, `<< /Type /Page /Parent ${pageList} 0 R ${boxes.join(' ')} ${resources} /Contents ${contents} 0 R${annots} >>`)
     set(contents, stream('', encoder.encode(content)))
     return ref
   })
-  set(pageList, `<< /Type /Pages /Kids [${pageRefs.map((r) => `${r} 0 R`).join(' ')}] /Count ${pages.length} >>`)
+  const sheetRefs = sheets?.map((sheet) => {
+    const ref = reserve()
+    const contents = reserve()
+    const h = sheet.height
+    let content = ''
+    for (const { page, x, y, scale, show } of sheet.places) {
+      content += `q ${num(show.x)} ${num(h - show.y - show.height)} ${num(show.width)} ${num(show.height)} re W n ${scale.toFixed(6)} 0 0 ${scale.toFixed(6)} ${num(x)} ${num(h - y - pages[page].height * scale)} cm /P${page} Do Q\n`
+    }
+    const inks = pages.some((page) => page.drawing)
+    if (sheet.marks?.length) content += markLines(sheet.marks, h, inks)
+    const used = [...new Set(sheet.places.map((place) => place.page))]
+    const group = inks ? ' /Group << /Type /Group /S /Transparency /CS /DeviceCMYK >>' : ''
+    set(ref, `<< /Type /Page /Parent ${pageList} 0 R /MediaBox [0 0 ${num(sheet.width)} ${num(h)}] /Resources << /XObject << ${used.map((page) => `/P${page} ${pageRefs[page]} 0 R`).join(' ')} >> >>${group} /Contents ${contents} 0 R >>`)
+    set(contents, stream('', encoder.encode(content)))
+    return ref
+  })
+  const kids = sheetRefs ?? pageRefs
+  set(pageList, `<< /Type /Pages /Kids [${kids.map((r) => `${r} 0 R`).join(' ')}] /Count ${kids.length} >>`)
 
   if (hasText) {
     const cidFont = reserve()

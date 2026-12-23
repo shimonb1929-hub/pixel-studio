@@ -60,8 +60,8 @@ test('pressing and dragging makes a smooth curve; Enter finishes an open line', 
   expectColor(await designPixel(page, size, 200, 150), WHITE)
   // The Shape panel treats it as a line: a color and a thickness, and an arrow head if wanted.
   await expect(shapePanel(page).getByRole('button', { name: 'Line color' })).toBeVisible()
-  await shapePanel(page).getByRole('button', { name: 'Arrow head' }).click()
-  expect(await undoLabel(page)).toContain('Undo arrow head')
+  await shapePanel(page).getByRole('radio', { name: 'At the end' }).click()
+  expect(await undoLabel(page)).toContain('Undo arrow heads')
 })
 
 test('points of a drawn shape can be moved, added, made smooth and deleted', async ({ page }) => {

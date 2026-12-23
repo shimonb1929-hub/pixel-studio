@@ -282,6 +282,26 @@ function handlesLineUp(n: PathNode): boolean {
   return (ax * bx + ay * by) / (la * lb) < -0.999
 }
 
+// The same path drawn the other way.
+export function reversePath(path: ShapePath): ShapePath {
+  return { closed: path.closed, nodes: [...path.nodes].reverse().map((n) => ({ ...n, in: n.out, out: n.in })) }
+}
+
+// The path without its first `distance`, so an arrow head at its start has room.
+export function trimPathStart(path: ShapePath, distance: number): ShapePath {
+  if (distance <= 0 || segmentCount(path) === 0) return path
+  const [, rest] = splitSegment(segmentAt(path, 0), 1 - trimForArrow(reversePath(path), distance))
+  const [first, second, ...others] = path.nodes
+  return {
+    closed: path.closed,
+    nodes: [
+      { ...first, x: rest.p0.x, y: rest.p0.y, in: { x: rest.p0.x, y: rest.p0.y }, out: rest.p1 },
+      { ...second, in: rest.p2 },
+      ...others,
+    ],
+  }
+}
+
 // The direction a path ends in, for an arrow head.
 export function endDirection(path: ShapePath): Point {
   const s = segmentAt(path, segmentCount(path) - 1)

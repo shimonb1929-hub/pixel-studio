@@ -76,6 +76,11 @@ async function writeSystemClipboard(canvas: HTMLCanvasElement, text?: string | n
   }
 }
 
+// Puts a finished picture on the computer's clipboard, for pasting into a message or a document.
+export function copyPicture(canvas: HTMLCanvasElement): Promise<boolean> {
+  return writeSystemClipboard(canvas)
+}
+
 export interface Incoming {
   files: File[]
   text: string

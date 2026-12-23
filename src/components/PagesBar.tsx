@@ -1,5 +1,5 @@
 import { Ellipsis, Plus, Proportions } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { drawLayer } from '../editor/compose.ts'
 import { getContext2d } from '../editor/document.ts'
 import { paintPage } from '../editor/gradient.ts'
@@ -52,17 +52,19 @@ interface PagesBarProps {
   onOtherSizes: () => void
   onCopy: () => void
   onMove: (direction: 1 | -1) => void
+  // A page was dragged to another place in the row.
+  onMoveTo: (from: number, to: number) => void
   onDelete: () => void
   // Puts the picked thing on every page, or back on this page only.
   everyPage: { label: string; disabled: boolean; run: () => void }
-  pageNumbers: { disabled: boolean; run: () => void }
+  pageNumbers: { label: string; run: () => void }
   contentsList: { label: string; run: () => void }
   // Facing pages side by side, like an open book.
   spreads: { on: boolean; run: () => void }
 }
 
 // The pages of the design, in a row at the bottom. With one page it's just a button to add more.
-export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, onMove, onDelete, everyPage, pageNumbers, contentsList, spreads }: PagesBarProps) {
+export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, onMove, onMoveTo, onDelete, everyPage, pageNumbers, contentsList, spreads }: PagesBarProps) {
   const pages = allPages(doc)
   const current = pageIndex(doc)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -77,6 +79,86 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
     return () => window.removeEventListener('pointerdown', close)
   }, [menuOpen])
 
+  // Dragging a page along the row: which one, and the gap it would land in (0 is before the first).
+  const [drag, setDrag] = useState<{ from: number; gap: number } | null>(null)
+  const rowRef = useRef<HTMLOListElement>(null)
+  // Set right after a drag, so letting go isn't also taken as a click.
+  const draggedRef = useRef(false)
+
+  function gapAt(x: number): number {
+    const row = rowRef.current
+    if (!row) return 0
+    const rtl = getComputedStyle(row).direction === 'rtl'
+    const middles = Array.from(row.children, (item) => {
+      const rect = item.getBoundingClientRect()
+      return rect.left + rect.width / 2
+    })
+    const at = middles.findIndex((middle) => (rtl ? x > middle : x < middle))
+    return at < 0 ? middles.length : at
+  }
+
+  // The mouse drags right away; a finger holds for a moment first, so sliding still scrolls the row.
+  function startDrag(event: ReactPointerEvent, from: number) {
+    if (event.button !== 0) return
+    const touch = event.pointerType === 'touch'
+    const start = { x: event.clientX, y: event.clientY }
+    let x = start.x
+    let on = false
+    let gap = from
+    const begin = () => {
+      on = true
+      gap = gapAt(x)
+      setDrag({ from, gap })
+    }
+    const hold = touch ? window.setTimeout(begin, 350) : 0
+    const move = (e: PointerEvent) => {
+      x = e.clientX
+      const far = Math.hypot(e.clientX - start.x, e.clientY - start.y)
+      if (!on) {
+        if (touch) {
+          if (far > 8) stop()
+          return
+        }
+        if (far < 5) return
+        begin()
+      }
+      const row = rowRef.current
+      if (row) {
+        const rect = row.getBoundingClientRect()
+        if (x < rect.left + 24) row.scrollLeft -= 12
+        else if (x > rect.right - 24) row.scrollLeft += 12
+      }
+      gap = gapAt(x)
+      setDrag({ from, gap })
+    }
+    // While a page is held, the finger moves it instead of scrolling.
+    const still = (e: TouchEvent) => {
+      if (on) e.preventDefault()
+    }
+    const stop = () => {
+      window.clearTimeout(hold)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', drop)
+      window.removeEventListener('pointercancel', stop)
+      window.removeEventListener('touchmove', still)
+      setDrag(null)
+    }
+    const drop = () => {
+      const dragged = on
+      stop()
+      if (!dragged) return
+      draggedRef.current = true
+      window.setTimeout(() => (draggedRef.current = false), 0)
+      const to = gap > from ? gap - 1 : gap
+      if (to !== from) onMoveTo(from, to)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', drop)
+    window.addEventListener('pointercancel', stop)
+    window.addEventListener('touchmove', still, { passive: false })
+  }
+
+  const landing = drag && drag.gap !== drag.from && drag.gap !== drag.from + 1 ? drag.gap : null
   const several = pages.length > 1
   const sizes = new Set(pages.map((page) => `${page.width}x${page.height}`)).size > 1
   const [unit] = useUnit()
@@ -86,7 +168,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
     { label: t('Move page earlier'), run: () => onMove(-1), disabled: current === 0 },
     { label: t('Move page later'), run: () => onMove(1), disabled: current === pages.length - 1 },
     { label: everyPage.label, run: everyPage.run, disabled: everyPage.disabled },
-    { label: t('Add page numbers'), run: pageNumbers.run, disabled: pageNumbers.disabled },
+    { label: pageNumbers.label, run: pageNumbers.run },
     ...(several ? [{ label: contentsList.label, run: contentsList.run }] : []),
     ...(pages.length > 2 || spreads.on ? [{ label: spreads.on ? t('See one page at a time') : t('See pages side by side'), run: spreads.run }] : []),
     { label: t('Delete this page'), run: onDelete },
@@ -98,14 +180,21 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
       className="absolute bottom-3 end-3 z-10 flex max-w-[40%] items-center gap-1 rounded-xl border border-line bg-surface/95 p-1 shadow-card backdrop-blur"
     >
       {several && (
-        <ol className="flex min-w-0 items-center gap-1 overflow-x-auto">
+        <ol
+          ref={rowRef}
+          onClickCapture={(event) => {
+            if (draggedRef.current) event.stopPropagation()
+          }}
+          className="flex min-w-0 select-none items-center gap-1 overflow-x-auto">
           {pages.map((page, i) => (
             // Side by side, each pair of pages that face each other sits together.
-            <li key={page.id} className={`shrink-0 ${spreads.on && i > 0 && i % 2 === 1 ? 'ms-2' : ''}`}>
+            <li key={page.id} onPointerDown={(event) => startDrag(event, i)} className={`relative shrink-0 ${spreads.on && i > 0 && i % 2 === 1 ? 'ms-2' : ''} ${drag?.from === i ? 'opacity-50' : ''}`}>
+              {landing === i && <span aria-hidden className="pointer-events-none absolute inset-y-1 -start-[3px] z-10 w-0.5 rounded-full bg-accent" />}
+              {landing === pages.length && i === pages.length - 1 && <span aria-hidden className="pointer-events-none absolute inset-y-1 end-0 z-10 w-0.5 rounded-full bg-accent" />}
               <Tooltip
                 side="top"
                 title={sizes ? `${t('Page {number}', { number: i + 1 })} · ${formatInUnit(page.width, unit, ppi)} × ${formatInUnit(page.height, unit, ppi)} ${unitShort(unit)}` : t('Page {number}', { number: i + 1 })}
-                description={t('Click to work on this page. Page Up and Page Down go to the page before or after.')}
+                description={t('Click to work on this page, or drag it to another place in the row. Page Up and Page Down go to the page before or after.')}
               >
                 <button
                   type="button"

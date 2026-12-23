@@ -9,7 +9,7 @@ import { canvasGradient } from './gradient.ts'
 import { photoPlacement } from './photoFill.ts'
 import { patternPath, type Pattern } from './pattern.ts'
 import { thickThinOutline, thicknessAt, outlineCap, outlineIsPlain, outlineJoin } from './outlineStyle.ts'
-import { cornerNode, endDirection, mapPath, segmentCount, trimForArrow, tracePath, type ShapePath } from './path.ts'
+import { cornerNode, endDirection, mapPath, reversePath, segmentCount, trimForArrow, trimPathStart, tracePath, type ShapePath } from './path.ts'
 import { layerVersion } from './pixelVersion.ts'
 import { drawSharp, sharpMisses } from './sharp.ts'
 import { applyAffine, boxCorners, boxMatrix, invertAffine, multiplyAffine, type Affine, type TransformBox } from './transform.ts'
@@ -36,7 +36,7 @@ export function isTextLayer(layer: Layer | null | undefined): layer is TextLayer
 function shapeReach(layer: ShapeLayer): number {
   const width = layer.outline?.width ?? 0
   const outside = layer.outline && outlinePlace(layer.geometry, layer.outline) === 'outside'
-  return (outside ? width : width / 2) + (hasArrow(layer.geometry) ? width * 2.5 : 0) + 1
+  return (outside ? width : width / 2) + (hasArrow(layer.geometry) ? arrowLength(width, layer.geometry) * 0.6 : 0) + 1
 }
 
 // The area a layer covers, in whole design pixels.
@@ -48,9 +48,14 @@ export function layerBounds(layer: Layer): Rect {
   return snapRect({ x: bounds.x - reach, y: bounds.y - reach, width: bounds.width + 2 * reach, height: bounds.height + 2 * reach })
 }
 
-// Lines, and pen paths that don't close, can end in an arrow head.
+// The arrow heads of a line, to give them to another one.
+export function arrowsOf({ arrow, arrowStart, arrowLook, arrowSize }: ShapeGeometry): Pick<ShapeGeometry, 'arrow' | 'arrowStart' | 'arrowLook' | 'arrowSize'> {
+  return { arrow, ...(arrowStart ? { arrowStart } : {}), ...(arrowLook ? { arrowLook } : {}), ...(arrowSize !== undefined ? { arrowSize } : {}) }
+}
+
+// Lines, and pen paths that don't close, can have an arrow head at their end, their start or both.
 export function hasArrow(geometry: ShapeGeometry): boolean {
-  if (!geometry.arrow) return false
+  if (!geometry.arrow && !geometry.arrowStart) return false
   if (geometry.type === 'line') return true
   return geometry.type === 'path' && !!geometry.path && !geometry.path.closed && segmentCount(geometry.path) > 0
 }
@@ -98,9 +103,19 @@ function fittedPoints(points: Point[], w: number, h: number): Point[] {
 export const STAR_INNER = 0.45
 
 // How long a line's arrow head is.
-export function arrowLength(outlineWidth: number): number {
-  return Math.max(outlineWidth * 3.5, 12)
+export function arrowLength(outlineWidth: number, geometry?: ShapeGeometry): number {
+  return Math.max(outlineWidth * 3.5, 12) * (geometry?.arrowSize ?? 1)
 }
+
+// How far before the tip the line itself stops, so its thick end doesn't poke through the head.
+function arrowRoom(outlineWidth: number, geometry: ShapeGeometry): number {
+  const length = arrowLength(outlineWidth, geometry)
+  if (geometry.arrowLook === 'open') return Math.min(outlineWidth * 1.4, length)
+  if (geometry.arrowLook === 'dot') return length * DOT_RADIUS
+  if (geometry.arrowLook === 'bar') return outlineWidth
+  return length * 0.8
+}
+const DOT_RADIUS = 0.36
 
 // A shape made by joining or cutting shapes has holes where an even number of its outlines go around.
 export function fillRule(geometry: ShapeGeometry): CanvasFillRule {
@@ -125,13 +140,17 @@ export function shapePath(geometry: ShapeGeometry, w: number, h: number, outline
     path.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2)
   } else if (geometry.type === 'line') {
     // With an arrow head, the line stops short of the tip so its thick end doesn't poke through.
-    const end = geometry.arrow ? w / 2 - arrowLength(outlineWidth) * 0.8 : w / 2
-    path.moveTo(-w / 2, 0)
-    path.lineTo(Math.max(-w / 2, end), 0)
+    const room = arrowRoom(outlineWidth, geometry)
+    const end = Math.max(-w / 2, geometry.arrow ? w / 2 - room : w / 2)
+    const start = geometry.arrowStart ? -w / 2 + room : -w / 2
+    path.moveTo(Math.min(start, Math.max(end, 0)), 0)
+    path.lineTo(geometry.arrowStart ? Math.max(end, 0) : end, 0)
   } else if (geometry.type === 'path') {
     // With an arrow head, the path stops short of the tip, as a line does.
-    const pen = scaledPath(geometry, w, h)
-    tracePath(path, pen, hasArrow(geometry) ? trimForArrow(pen, arrowLength(outlineWidth) * 0.8) : 1)
+    const arrows = hasArrow(geometry)
+    const room = arrows ? arrowRoom(outlineWidth, geometry) : 0
+    const pen = arrows && geometry.arrowStart ? trimPathStart(scaledPath(geometry, w, h), room) : scaledPath(geometry, w, h)
+    tracePath(path, pen, arrows && geometry.arrow ? trimForArrow(pen, room) : 1)
     for (const part of geometry.parts ?? []) tracePath(path, mapPath(part, (p) => ({ x: p.x * w, y: p.y * h })))
   } else {
     polygonPoints(geometry, w, h).forEach((p, i) => (i === 0 ? path.moveTo(p.x, p.y) : path.lineTo(p.x, p.y)))
@@ -169,8 +188,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, layer: ShapeLayer): voi
       ctx.fill(path, fillRule(geometry))
     } else if (fill.kind === 'gradient') {
       ctx.fillStyle = canvasGradient(ctx, fill.gradient, w, h)
-      // An arrow's path stops short, so the fill uses the whole path.
-      ctx.fill(hasArrow(geometry) ? shapePath({ ...geometry, arrow: false }, w, h) : path, fillRule(geometry))
+      ctx.fill(path, fillRule(geometry))
     } else if (fill.kind === 'pattern') {
       ctx.save()
       ctx.clip(path, fillRule(geometry))
@@ -219,12 +237,8 @@ export function drawShape(ctx: CanvasRenderingContext2D, layer: ShapeLayer): voi
       ctx.setLineDash([])
     }
     if (hasArrow(geometry)) {
-      const head = arrowHead(geometry, arrowWidth(outline), w, h)
       ctx.fillStyle = paint
-      ctx.beginPath()
-      head.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
-      ctx.closePath()
-      ctx.fill()
+      ctx.fill(arrowHeads(geometry, outline, w, h, new Path2D()))
     }
   }
   ctx.restore()
@@ -259,35 +273,58 @@ export function thickThinPath(geometry: ShapeGeometry, outline: ShapeOutline, w:
   if (!outline.thickThin || outline.width <= 0) return null
   const line = linePath(geometry, w, h)
   if (!line) return null
-  const short = hasArrow(geometry) ? arrowLength(arrowWidth(outline)) * 0.8 : 0
-  if (sink) return thickThinOutline(line, outline, sink, short)
+  const arrows = hasArrow(geometry)
+  const short = arrows && geometry.arrow ? arrowRoom(arrowWidth(outline), geometry) : 0
+  const startShort = arrows && geometry.arrowStart ? arrowRoom(arrowWidth(outline, 0), geometry) : 0
+  if (sink) return thickThinOutline(line, outline, sink, short, startShort)
   const cached = thinCache.get(outline)
   if (cached && cached.geometry === geometry && cached.w === w && cached.h === h) return cached.path
-  const path = thickThinOutline(line, outline, new Path2D(), short)
+  const path = thickThinOutline(line, outline, new Path2D(), short, startShort)
   thinCache.set(outline, { geometry, w, h, path })
   return path
 }
 const thinCache = new WeakMap<ShapeOutline, { geometry: ShapeGeometry; w: number; h: number; path: Path2D }>()
 
 // How thick a line is where its arrow head sits: a line that thins out gets a smaller head.
-export function arrowWidth(outline: ShapeOutline): number {
+function arrowWidth(outline: ShapeOutline, at = 1): number {
   if (!outline.thickThin) return outline.width
-  return outline.width * Math.max(0.35, thicknessAt(outline.thickThin, 1, outline.widths))
+  return outline.width * Math.max(0.35, thicknessAt(outline.thickThin, at, outline.widths))
 }
 
-// The three corners of a line's arrow head: the tip at its end, pointing the way the line goes there.
-export function arrowHead(geometry: ShapeGeometry, outlineWidth: number, w: number, h: number): Point[] {
-  const length = arrowLength(outlineWidth)
-  let tip = { x: w / 2, y: 0 }
-  let dir = { x: 1, y: 0 }
-  if (geometry.type === 'path') {
-    const pen = scaledPath(geometry, w, h)
-    tip = pen.nodes[pen.nodes.length - 1]
-    dir = endDirection(pen)
+// A line's arrow heads as shapes to fill, each with its tip at an end of the line and pointing the
+// way the line goes there.
+export function arrowHeads<T extends PathSink>(geometry: ShapeGeometry, outline: ShapeOutline, w: number, h: number, sink: T): T {
+  const line = geometry.type === 'path' ? scaledPath(geometry, w, h) : { closed: false, nodes: [cornerNode({ x: -w / 2, y: 0 }), cornerNode({ x: w / 2, y: 0 })] }
+  if (geometry.arrow) arrowHead(line, geometry, arrowWidth(outline), sink)
+  if (geometry.arrowStart) arrowHead(reversePath(line), geometry, arrowWidth(outline, 0), sink)
+  return sink
+}
+
+function arrowHead(line: ShapePath, geometry: ShapeGeometry, width: number, sink: PathSink): void {
+  const tip = line.nodes[line.nodes.length - 1]
+  const dir = geometry.type === 'path' ? endDirection(line) : { x: Math.sign(tip.x) || 1, y: 0 }
+  const length = arrowLength(width, geometry)
+  // A spot `back` before the tip and `side` to the side of the line.
+  const at = (back: number, side: number) => ({ x: tip.x - dir.x * back - dir.y * side, y: tip.y - dir.y * back + dir.x * side })
+  const trace = (points: Point[]) => {
+    points.forEach((p, i) => (i === 0 ? sink.moveTo(p.x, p.y) : sink.lineTo(p.x, p.y)))
+    sink.closePath()
   }
-  const back = { x: tip.x - dir.x * length, y: tip.y - dir.y * length }
-  const side = { x: -dir.y * length * 0.6, y: dir.x * length * 0.6 }
-  return [tip, { x: back.x + side.x, y: back.y + side.y }, { x: back.x - side.x, y: back.y - side.y }]
+  const half = length * 0.6
+  if (geometry.arrowLook === 'dot') {
+    const r = length * DOT_RADIUS
+    const middle = at(r, 0)
+    sink.moveTo(middle.x + r, middle.y)
+    sink.ellipse(middle.x, middle.y, r, r, 0, 0, Math.PI * 2)
+  } else if (geometry.arrowLook === 'bar') {
+    trace([at(0, half), at(width, half), at(width, -half), at(0, -half)])
+  } else if (geometry.arrowLook === 'open') {
+    // Two strokes as thick as the line, meeting at the tip.
+    const inner = Math.min(width * 1.94, length * 0.9)
+    trace([at(0, 0), at(length, half), at(length + inner, half), at(inner, 0), at(length + inner, -half), at(length, -half)])
+  } else {
+    trace([at(0, 0), at(length, half), at(length, -half)])
+  }
 }
 
 export { outlineCap, outlineIsPlain, outlineJoin }
@@ -558,8 +595,7 @@ export function hitsLayer(layer: Layer, point: Point, slack = 0): boolean {
     const reach = outline && outlinePlace(geometry, outline) !== 'middle' ? outline.width * 2 : (outline?.width ?? 0)
     ctx.lineWidth = reach + slack * 2
     if (ctx.lineWidth > 0 && ctx.isPointInStroke(path, x, y)) return true
-    if (geometry.type === 'line' && geometry.arrow && outline) return Math.hypot(x - w / 2, y) <= arrowLength(outline.width) + slack
-    return false
+    return !!outline && hasArrow(geometry) && ctx.isPointInPath(arrowHeads(geometry, outline, w, h, new Path2D()), x, y)
   }
   const local = layer.box ? applyAffine(invertAffine(boxMatrix(layer.box, layer.canvas.width, layer.canvas.height)), point) : { x: point.x - layer.x, y: point.y - layer.y }
   const px = Math.floor(local.x)

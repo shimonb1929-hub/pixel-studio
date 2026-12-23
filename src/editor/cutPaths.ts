@@ -1,6 +1,6 @@
 import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping'
 import { shapeArea, tidyRing } from './combine.ts'
-import { canFill, polygonPoints } from './objects.ts'
+import { arrowHeads, arrowsOf, canFill, hasArrow, polygonPoints, shapePath, type PathSink } from './objects.ts'
 import { geometryToPath, insertNode, isStraight, nearestOnPath, pathInDesign, pointOnSegment, segmentAt, segmentCount, cornerNode, type PathNode, type ShapePath } from './path.ts'
 import { shapeFromPaths } from './traceLayers.ts'
 import type { Point, ShapeGeometry, ShapeLayer } from './types.ts'
@@ -31,7 +31,7 @@ export function designPaths(layer: ShapeLayer): ShapePath[] {
 export function shapeWithPaths(look: ShapeLayer, paths: ShapePath[], id: string, name: string): ShapeLayer {
   const { box, path, parts } = shapeFromPaths(paths, look.box.rotation)
   const open = !path.closed
-  const geometry: ShapeGeometry = { type: 'path', corners: 0, sides: look.geometry.sides, arrow: open && look.geometry.arrow, path, ...(parts.length ? { parts } : {}) }
+  const geometry: ShapeGeometry = { type: 'path', corners: 0, sides: look.geometry.sides, ...(open ? arrowsOf(look.geometry) : { arrow: false }), path, ...(parts.length ? { parts } : {}) }
   return { ...look, id, name, box, geometry }
 }
 
@@ -373,10 +373,55 @@ export function simplify(points: Point[], tolerance: number): Point[] {
 export function outlineArea(layer: ShapeLayer): ShapePath[] | null {
   const outline = layer.outline
   if (!outline || outline.width <= 0) return null
-  const lines = designPaths(layer).map((path) => pathPoints(path))
-  const area = strokeArea(lines, outline.width / 2)
+  let area: MultiPolygon
+  if (hasArrow(layer.geometry)) {
+    // The line stops short of its arrow heads, and the heads join it as part of the shape.
+    const w = Math.abs(layer.box.width)
+    const h = Math.abs(layer.box.height)
+    const inDesign = (points: Point[]) => points.map((p) => placeInDesign(p, layer.box))
+    const line = shapePath(layer.geometry, w, h, outline.width, new PointLines()).lines.map(inDesign)
+    const heads = arrowHeads(layer.geometry, outline, w, h, new PointLines()).lines.filter((l) => l.length > 2).map((l): Polygon => [inDesign(l).map((p): Pair => [p.x, p.y])])
+    area = polygonClipping.union(strokeArea(line, outline.width / 2), ...heads)
+  } else {
+    area = strokeArea(designPaths(layer).map((path) => pathPoints(path)), outline.width / 2)
+  }
   const paths = multiPaths(area)
   return paths.length ? paths : null
+}
+
+function placeInDesign(p: Point, box: ShapeLayer['box']): Point {
+  const x = p.x * (box.width < 0 ? -1 : 1)
+  const y = p.y * (box.height < 0 ? -1 : 1)
+  const cos = Math.cos(box.rotation)
+  const sin = Math.sin(box.rotation)
+  return { x: box.cx + x * cos - y * sin, y: box.cy + x * sin + y * cos }
+}
+
+// Collects what a shape traces as rows of points, with curves followed closely.
+class PointLines implements PathSink {
+  lines: Point[][] = []
+  private add(x: number, y: number) {
+    this.lines[this.lines.length - 1].push({ x, y })
+  }
+  moveTo(x: number, y: number) {
+    this.lines.push([{ x, y }])
+  }
+  lineTo(x: number, y: number) {
+    this.add(x, y)
+  }
+  bezierCurveTo(x1: number, y1: number, x2: number, y2: number, x: number, y: number) {
+    const line = this.lines[this.lines.length - 1]
+    const curve = { p0: line[line.length - 1], p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 }, p3: { x, y } }
+    const length = dist(curve.p0, curve.p1) + dist(curve.p1, curve.p2) + dist(curve.p2, curve.p3)
+    const steps = Math.max(2, Math.min(600, Math.ceil(length / STEP)))
+    for (let k = 1; k <= steps; k++) line.push(pointOnSegment(curve, k / steps))
+  }
+  closePath() {}
+  // Lines have no round corners of this kind.
+  roundRect() {}
+  ellipse(cx: number, cy: number, rx: number, ry: number) {
+    this.lines.push(Array.from({ length: 48 }, (_, i) => ({ x: cx + Math.cos((i / 48) * Math.PI * 2) * rx, y: cy + Math.sin((i / 48) * Math.PI * 2) * ry })))
+  }
 }
 
 // The shape grown (or shrunk, when `amount` is below 0) by `amount` all round, with round corners

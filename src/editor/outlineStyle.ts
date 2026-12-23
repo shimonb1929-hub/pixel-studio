@@ -104,7 +104,7 @@ function circle(sink: PolySink, c: Point, r: number): void {
 // A line that gets thicker and thinner along the way, as a filled shape: pieces between spots along
 // the path, each as wide as the line is there, with round pieces filling the corners. `stopShort`
 // ends it that far before the end, for an arrow head. Dashes and dots follow the line too.
-export function thickThinOutline<T extends PolySink>(path: ShapePath, outline: ShapeOutline, sink: T, stopShort = 0): T {
+export function thickThinOutline<T extends PolySink>(path: ShapePath, outline: ShapeOutline, sink: T, stopShort = 0, startShort = 0): T {
   const kind = outline.thickThin
   if (!kind) return sink
   const width = outline.width
@@ -112,12 +112,13 @@ export function thickThinOutline<T extends PolySink>(path: ShapePath, outline: S
   if (spots.length < 2) return sink
   const total = spots[spots.length - 1].at
   const end = Math.max(0, total - stopShort)
+  const start = Math.min(startShort, end)
   const radius = (at: number) => Math.max(0.25, (width / 2) * thicknessAt(kind, total > 0 ? at / total : 0, outline.widths))
   // Dashes: three widths on, two off. Dots: a round dot every two widths.
   if (outline.dash === 'dotted') {
     const gap = Math.max(width * 2, 1)
     let j = 0
-    for (let d = 0; d <= end; d += gap) {
+    for (let d = start; d <= end; d += gap) {
       while (j < spots.length - 2 && spots[j + 1].at < d) j++
       const a = spots[j]
       const b = spots[j + 1]
@@ -139,6 +140,7 @@ export function thickThinOutline<T extends PolySink>(path: ShapePath, outline: S
     const a = spots[i]
     const b = spots[i + 1]
     if (a.at >= end) break
+    if (b.at <= start) continue
     if (!on((a.at + b.at) / 2)) continue
     // At a corner, each piece uses its own direction, and a round piece covers the gap.
     const dx = b.x - a.x
@@ -151,24 +153,26 @@ export function thickThinOutline<T extends PolySink>(path: ShapePath, outline: S
     const f = stop ? (end - a.at) / (b.at - a.at || 1) : 1
     const bx = a.x + dx * f
     const by = a.y + dy * f
-    const ra = radius(a.at)
+    const g = a.at < start ? (start - a.at) / (b.at - a.at || 1) : 0
+    const ax = a.x + dx * g
+    const ay = a.y + dy * g
+    const ra = radius(Math.max(a.at, start))
     const rb = radius(stop ? end : b.at)
     polygon(sink, [
-      { x: a.x + na.x * ra, y: a.y + na.y * ra },
+      { x: ax + na.x * ra, y: ay + na.y * ra },
       { x: bx + nb.x * rb, y: by + nb.y * rb },
       { x: bx - nb.x * rb, y: by - nb.y * rb },
-      { x: a.x - na.x * ra, y: a.y - na.y * ra },
+      { x: ax - na.x * ra, y: ay - na.y * ra },
     ])
     if (b.corner && !stop) circle(sink, b, rb)
   }
   // Round ends, for a line that is still thick at an end.
   if ((outline.ends ?? 'round') === 'round') {
-    for (const at of [0, end]) {
+    for (const at of [start, end]) {
       const r = radius(at)
       if (r < width * 0.2) continue
-      const k = at === 0 ? 0 : spots.findIndex((s) => s.at >= end)
-      const s = spots[Math.max(0, k)]
-      circle(sink, at === 0 ? spots[0] : { x: s.x, y: s.y }, r)
+      const s = spots[Math.max(0, spots.findIndex((spot) => spot.at >= at))]
+      circle(sink, { x: s.x, y: s.y }, r)
     }
   }
   return sink

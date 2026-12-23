@@ -1,5 +1,6 @@
 import { allPages, pageIndex } from './pages.ts'
-import type { DesignPage, EditorDocument, TextLayer } from './types.ts'
+import { pageCounter } from './pageNumbers.ts'
+import type { DesignPage, EditorDocument, PageNumbering, TextLayer } from './types.ts'
 
 // Contents (pro: Table of Contents): a list of the headings in a design with several pages, each
 // with the number of its page. Headings are the words clearly bigger than most of the text. Making
@@ -48,9 +49,9 @@ export function headingsOf(doc: EditorDocument): Heading[] {
   return headings
 }
 
-// One line for each heading: its words, then its page.
-export function contentsText(headings: Heading[]): string {
-  return headings.map((h) => `${h.text} … ${h.page}`).join('\n')
+// One line for each heading: its words, then its page, counted like the design's page numbers.
+export function contentsText(headings: Heading[], numbering?: PageNumbering): string {
+  return headings.map((h) => `${h.text} … ${pageCounter(h.page - 1, numbering) ?? h.page}`).join('\n')
 }
 
 // Where the contents list already is: its page and id.

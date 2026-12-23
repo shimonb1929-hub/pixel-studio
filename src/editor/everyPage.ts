@@ -1,4 +1,5 @@
 import { createId } from './document.ts'
+import { pageNumberText } from './pageNumbers.ts'
 import { pageIndex } from './pages.ts'
 import { changeText } from '../text/textLayer.ts'
 import type { EditorDocument, Layer } from './types.ts'
@@ -16,10 +17,10 @@ export function canBeOnEveryPage(layer: Layer): boolean {
   return !(layer.kind === 'text' && layer.flow)
 }
 
-// A page number shows the number of the page it's on.
-function numbered(layer: Layer, number: number): Layer {
+// A page number shows the number of the page it's on (`index` counts from 0).
+function numbered(layer: Layer, index: number, pages: number): Layer {
   if (layer.kind !== 'text' || !layer.pageNumber) return layer
-  const text = String(number)
+  const text = pageNumberText(index, pages, layer.numbering)
   return layer.text === text ? layer : changeText(layer, { text })
 }
 
@@ -43,11 +44,11 @@ function sameCopy(a: Layer, b: Layer): boolean {
 }
 
 // A copy of `source` for a page, keeping the copy's own id and grouping.
-function copyFor(source: Layer, copy: Layer | null, number: number): Layer {
+function copyFor(source: Layer, copy: Layer | null, index: number, pages: number): Layer {
   const { group: _, ...rest } = source
   const next = { ...rest, id: copy?.id ?? createId('layer') } as Layer
   if (copy?.group) next.group = copy.group
-  return numbered(next, number)
+  return numbered(next, index, pages)
 }
 
 // Brings every page the size of the open one in line with it: its things-on-every-page are copied to the other
@@ -63,17 +64,18 @@ export function syncEveryPage(doc: EditorDocument): EditorDocument {
   if (!anywhere) return doc
 
   let changed = false
-  const own = (layers: Layer[], number: number) => {
+  const total = pages?.length ?? 1
+  const own = (layers: Layer[], at: number) => {
     let mine = false
     const next = layers.map((l) => {
-      const n = numbered(l, number)
+      const n = numbered(l, at, total)
       if (n !== l) mine = true
       return n
     })
     return mine ? next : layers
   }
 
-  const layers = own(doc.layers, index + 1)
+  const layers = own(doc.layers, index)
   if (layers !== doc.layers) changed = true
   if (!pages) return changed ? { ...doc, layers } : doc
 
@@ -81,7 +83,7 @@ export function syncEveryPage(doc: EditorDocument): EditorDocument {
   const nextPages = pages.map((page, i) => {
     if (i === index) return page
     if (page.width !== doc.width || page.height !== doc.height) {
-      const numberedLayers = own(page.layers, i + 1)
+      const numberedLayers = own(page.layers, i)
       if (numberedLayers === page.layers) return page
       changed = true
       return { ...page, layers: numberedLayers }
@@ -96,14 +98,14 @@ export function syncEveryPage(doc: EditorDocument): EditorDocument {
         return []
       }
       seen.add(l.everyPage)
-      const copy = copyFor(from, l, i + 1)
+      const copy = copyFor(from, l, i, total)
       if (sameCopy(copy, l)) return [l]
       pageChanged = true
       return [copy]
     })
     for (const [link, from] of links) {
       if (seen.has(link)) continue
-      kept.push(copyFor(from, null, i + 1))
+      kept.push(copyFor(from, null, i, total))
       pageChanged = true
     }
     if (!pageChanged) return page
@@ -124,7 +126,7 @@ export function setOnEveryPage(doc: EditorDocument, ids: string[], on: boolean):
     const { everyPage: _, ...rest } = l
     // Off every page, a page number is ordinary text again.
     if (rest.kind === 'text' && rest.pageNumber) {
-      const { pageNumber: __, ...text } = rest
+      const { pageNumber: __, numbering: ___, ...text } = rest
       return text
     }
     return rest as Layer

@@ -1,13 +1,17 @@
-import { ChevronDown } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
-import { exportFileName, formatFileSize, stripExtension, type ExportFormat } from '../editor/fileNames.ts'
+import { ChevronDown, Share2 } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { pickedDocument } from '../editor/compose.ts'
+import { EXPORT_FORMATS, exportFileName, formatFileSize, stripExtension, type ExportFormat } from '../editor/fileNames.ts'
 import { exportDocument, type ExportExtras } from '../editor/io.ts'
 import type { PdfPurpose, PdfSettings } from '../editor/pdfLayout.ts'
 import { documentPpi, inchesToUnit, unitToInches, useUnit, type Unit } from '../editor/units.ts'
-import { pageCount, pageIndex } from '../editor/pages.ts'
+import { pageCount, pageIndex, readsRightToLeft } from '../editor/pages.ts'
+import { fitsPicture, scaledSize, scaleForSide, SIZE_CHOICES } from '../editor/pictureSize.ts'
+import { sheetGrid, type PaperId, type SheetKind } from '../editor/sheets.ts'
+import { canShare } from '../share.ts'
 import type { EditorDocument } from '../editor/types.ts'
 import { ChoiceGroup, Dialog, Field } from './Dialog.tsx'
-import { inputClass } from './ui.tsx'
+import { Button, inputClass } from './ui.tsx'
 import { unitShort } from './unitWords.ts'
 import { live, msg, t } from '../i18n/i18n.ts'
 
@@ -98,6 +102,28 @@ const PURPOSES: { value: PdfPurpose; label: string; description: string }[] = li
   },
 ])
 
+const SIZE_WORDS: { value: string; scale: number; label: string; description: string }[] = live([
+  { value: '0.5', scale: SIZE_CHOICES[0], label: msg('Half'), description: msg('Half as wide and half as tall. A smaller file, good for sending.') },
+  { value: '1', scale: SIZE_CHOICES[1], label: msg('As it is'), description: msg('As big as your design.') },
+  { value: '2', scale: SIZE_CHOICES[2], label: msg('Twice'), description: msg('Twice as wide and twice as tall. Words and shapes stay sharp. Good for big screens.') },
+  { value: '3', scale: SIZE_CHOICES[3], label: msg('3 times'), description: msg('Three times as wide and as tall, for zooming in close or printing big.') },
+  { value: 'own', scale: 0, label: msg('My own'), description: msg('Type how wide or how tall it should be. The other side follows, so nothing gets stretched.') },
+])
+
+const SHEETS: { value: SheetKind; label: string; description: string }[] = live([
+  { value: 'one', label: msg('One'), description: msg('Every page of your design is a page of its own.') },
+  { value: 'many', label: msg('As many as fit'), description: msg('Fills each sheet of paper with as many as fit, to cut apart. Good for cards, labels, tickets and name tags.') },
+  { value: 'booklet', label: msg('Booklet'), description: msg('Puts the pages in the right order for a little book: print on both sides, fold the pile in the middle, and staple.') },
+])
+
+const PAPER_NAMES: { value: PaperId; label: string; description: string }[] = live([
+  { value: 'letter', label: msg('Letter'), description: msg('The usual paper in America, 8.5 × 11 inches.') },
+  { value: 'legal', label: msg('Legal'), description: msg('Longer paper, 8.5 × 14 inches.') },
+  { value: 'tabloid', label: '11 × 17', description: msg('Twice as big as Letter, 11 × 17 inches.') },
+  { value: 'a4', label: 'A4', description: msg('The usual paper in Israel and Europe, 210 × 297 mm.') },
+  { value: 'a3', label: 'A3', description: msg('Twice as big as A4, 297 × 420 mm.') },
+])
+
 // Below this many design pixels for each inch of paper, photos start to look soft when printed.
 const SOFT_PPI = 150
 
@@ -151,37 +177,61 @@ function describeQuality(quality: number): string {
 interface ExportDialogProps {
   doc: EditorDocument
   initialFormat?: ExportFormat
+  // The things that are picked, when only they could be saved, and whether to start with that.
+  picked?: string[]
+  startWithPicked?: boolean
+  // Starts with several on a sheet of paper, or a booklet.
+  initialSheet?: SheetKind
   onExport: (options: ExportOptions) => void
+  // Hands the file to the share window of the computer or phone.
+  onShare: (options: ExportOptions) => void
   onClose: () => void
 }
 
-export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: ExportDialogProps) {
+export function ExportDialog({ doc: design, initialFormat = 'png', picked, startWithPicked = false, initialSheet = 'one', onExport, onShare, onClose }: ExportDialogProps) {
+  const [onlyPicked, setOnlyPicked] = useState(startWithPicked)
   const [format, setFormat] = useState<ExportFormat>(initialFormat)
+  // Only what is picked is saved as a little design of its own, so everything below goes by it.
+  const pickedDoc = useMemo(() => (picked?.length ? pickedDocument(design, picked) : null), [design, picked])
+  const only = onlyPicked && !!pickedDoc && format !== 'project'
+  const doc = only ? pickedDoc : design
   const [quality, setQuality] = useState(90)
-  const [baseName, setBaseName] = useState(() => stripExtension(doc.name))
+  // How big a picture is: 1 is the design's own size. A typed side is kept as typed.
+  const [scale, setScale] = useState(1)
+  const [typedSide, setTypedSide] = useState<{ side: 'width' | 'height'; text: string } | null>(null)
+  const [baseName, setBaseName] = useState(() => stripExtension(design.name))
   const [estimate, setEstimate] = useState<{ key: string; size: number } | null>(null)
   const [purpose, setPurpose] = useState<PdfPurpose>('print')
   // Paper is measured in the unit chosen for the app; someone counting in pixels gets inches.
   const [unit] = useUnit()
   const paperUnit: PaperUnit = unit === 'px' ? 'in' : unit
   // Typed as text so "8." can be on the way to "8.5"; the other side follows the design's shape.
-  const [paperWidth, setPaperWidth] = useState(() => paperText(doc.width / documentPpi(doc), paperUnit))
-  const [paperHeight, setPaperHeight] = useState(() => paperText((doc.width / documentPpi(doc) * doc.height) / doc.width, paperUnit))
+  const [typedPaper, setTypedPaper] = useState({ width: '', height: '' })
   // The side typed last is kept exact; the other is rounded for showing. Untouched, the size is the
   // exact one at 300 pixels per inch, so an A4 design prints exactly A4.
   const [paperSide, setPaperSide] = useState<'width' | 'height' | null>(null)
+  const paperWidth = paperSide ? typedPaper.width : paperText(doc.width / documentPpi(doc), paperUnit)
+  const paperHeight = paperSide ? typedPaper.height : paperText(doc.height / documentPpi(doc), paperUnit)
   const [showPrintShop, setShowPrintShop] = useState(false)
+  const [sheetKind, setSheetKind] = useState<SheetKind>(initialSheet)
+  const [paper, setPaper] = useState<PaperId>(paperUnit === 'in' ? 'letter' : 'a4')
+  const [fillSheets, setFillSheets] = useState(false)
+  const [fromTheRight, setFromTheRight] = useState(() => readsRightToLeft(design))
   const [bleed, setBleed] = useState(false)
   const [cropMarks, setCropMarks] = useState(false)
-  const pages = pageCount(doc)
   const [showMore, setShowMore] = useState(() => MORE_FORMATS.some((f) => f.value === initialFormat))
   const [everyPage, setEveryPage] = useState(false)
+  const pages = pageCount(doc)
   // How long each page shows in a moving picture, in tenths of a second, and whether it plays again.
   const [frameTenths, setFrameTenths] = useState(10)
   const [loop, setLoop] = useState(true)
   const picture = format === 'png' || format === 'jpeg' || format === 'webp'
+  const sized = picture || format === 'gif'
+  const pictureScale = sized ? (typedSide ? scaleForSide(doc[typedSide.side], Number(typedSide.text)) : scale) : 1
+  const pictureFits = !sized || fitsPicture(doc.width, doc.height, pictureScale)
+  const pictureSize = scaledSize(doc.width, doc.height, pictureScale)
   const zipped = picture && everyPage && pages > 1
-  const extras: ExportExtras = { everyPage: zipped, gif: format === 'gif' && pages > 1 ? { delay: frameTenths * 100, loop } : undefined, baseName }
+  const extras: ExportExtras = { everyPage: zipped, gif: format === 'gif' && pages > 1 ? { delay: frameTenths * 100, loop } : undefined, baseName, scale: pictureScale, only: only ? picked : undefined }
 
   const widthInches =
     paperSide === 'width'
@@ -190,25 +240,28 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
         ? (unitToInches(Number(paperHeight), paperUnit) * doc.width) / doc.height
         : doc.width / documentPpi(doc)
   const paperError = purpose === 'print' && !(widthInches > 0 && Number(paperHeight) > 0) ? t('Type how big it should be on paper.') : null
-  const pdf: PdfSettings = { purpose, widthInches, bleed, cropMarks }
+  const together = format === 'pdf' && purpose === 'print' && sheetKind !== 'one'
+  const pdf: PdfSettings = { purpose, widthInches, bleed, cropMarks, sheet: together ? { kind: sheetKind, paper, repeat: fillSheets, rightToLeft: fromTheRight } : undefined }
+  const grid = sheetKind === 'many' ? sheetGrid(paper, widthInches * 72, ((widthInches * doc.height) / doc.width) * 72, bleed) : null
+  const sheetError = together && sheetKind === 'many' && !paperError && !grid ? t('That’s too big for this paper. Make it smaller, or pick bigger paper.') : null
 
   // Printing makes a big file that takes a while, so its size is only measured for screens.
-  const canEstimate = doc.width * doc.height <= ESTIMATE_PIXEL_LIMIT && !(format === 'pdf' && purpose === 'print') && !zipped && !(format === 'gif' && pages > 1)
-  const estimateKey = `${format}:${quality}:${purpose}`
+  const canEstimate = pictureFits && pictureSize.width * pictureSize.height <= ESTIMATE_PIXEL_LIMIT && !(format === 'pdf' && purpose === 'print') && !zipped && !(format === 'gif' && pages > 1)
+  const estimateKey = `${format}:${quality}:${purpose}:${pictureScale}:${only}`
 
   useEffect(() => {
     if (!canEstimate) return
     let cancelled = false
     const timer = window.setTimeout(() => {
-      exportDocument(doc, format, quality / 100, { purpose, widthInches: 0, bleed: false, cropMarks: false })
-        .then((blob) => !cancelled && setEstimate({ key: `${format}:${quality}:${purpose}`, size: blob.size }))
+      exportDocument(doc, format, quality / 100, { purpose, widthInches: 0, bleed: false, cropMarks: false }, { scale: pictureScale })
+        .then((blob) => !cancelled && setEstimate({ key: estimateKey, size: blob.size }))
         .catch(() => {})
     }, 250)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [doc, format, quality, purpose, canEstimate])
+  }, [doc, format, quality, purpose, pictureScale, estimateKey, canEstimate])
 
   const fileName = zipped ? `${exportFileName(baseName, format).replace(/\.[^.]+$/, '')}.zip` : exportFileName(baseName, format)
 
@@ -222,6 +275,26 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
     if (picture) return ''
     return ` ${t('A picture holds one page, so this saves page {number} of {count}. Pick Page to get every page.', { number: pageIndex(doc) + 1, count })}`
   }
+
+  function sheetNote(): ReactNode {
+    if (sheetError) return <span className="text-danger">{sheetError}</span>
+    if (sheetKind === 'booklet') {
+      const sheets = Math.ceil(pages / 4)
+      const paperCount = sheets === 1 ? t('It takes 1 sheet of paper.') : t('It takes {count} sheets of paper.', { count: sheets })
+      return `${SHEETS[2].description} ${paperCount} ${t('In the print window, choose both sides and flip on the short edge.')}`
+    }
+    if (sheetKind === 'many' && grid) {
+      const each = grid.across * grid.down
+      const sheets = fillSheets || pages === 1 ? pages : Math.ceil(pages / each)
+      return `${t('{count} fit on each sheet, {across} across and {down} down.', { count: each, across: grid.across, down: grid.down })} ${sheets === 1 ? t('It takes 1 sheet of paper.') : t('It takes {count} sheets of paper.', { count: sheets })}`
+    }
+    return SHEETS.find((s) => s.value === sheetKind)!.description
+  }
+
+  const options: ExportOptions = { format, quality, fileName, pdf, extras }
+  const blocked = !pictureFits || (format === 'pdf' && purpose === 'print' && ((sheetKind !== 'booklet' && !!paperError) || !!sheetError))
+  const file = zipped ? { mime: 'application/zip', extension: 'zip' } : EXPORT_FORMATS[format]
+  const shareable = canShare(file.mime, file.extension)
 
   function paperSizeNote(): ReactNode {
     if (paperError) return <span className="text-danger">{paperError}</span>
@@ -252,8 +325,21 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
       title={t("Download your design")}
       subtitle={t("Save it to your computer as a picture to share or print, or as a project to keep editing later.")}
       submitLabel={t("Download")}
-      submitDisabled={format === 'pdf' && !!paperError}
-      onSubmit={() => onExport({ format, quality, fileName, pdf, extras })}
+      submitDisabled={blocked}
+      onSubmit={() => onExport(options)}
+      extraButton={
+        shareable && (
+          <Button
+            className="h-9 gap-1.5 px-4"
+            disabled={blocked}
+            onClick={() => onShare(options)}
+            tip={{ title: t('Share'), description: t('Send it straight to someone, in a message, an email or another app, without saving it first.') }}
+          >
+            <Share2 size={15} />
+            {t('Share')}
+          </Button>
+        )
+      }
       onClose={onClose}
     >
       <Field
@@ -277,6 +363,60 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
           </div>
         )}
       </Field>
+
+      {pickedDoc && format !== 'project' && (
+        <Check
+          checked={onlyPicked}
+          onChange={setOnlyPicked}
+          label={t('Only what is picked')}
+          help={
+            picked!.length === 1
+              ? t('Saves just “{name}”, with nothing around it.', { name: design.layers.find((l) => l.id === picked![0])?.name ?? '' })
+              : t('Saves just the {count} things you picked, with nothing around them.', { count: picked!.length })
+          }
+        />
+      )}
+
+      {sized && (
+        <Field
+          label={t('How big')}
+          help={t('How many pixels wide and tall the picture is. Words and shapes are drawn again at that size, so they stay sharp.')}
+          note={
+            pictureFits ? (
+              `${t('{width} × {height} pixels.', pictureSize)} ${SIZE_WORDS.find((s) => s.value === (typedSide ? 'own' : String(scale)))!.description}`
+            ) : (
+              <span className="text-danger">{pictureScale > 0 ? t('That’s too big for a picture. Pick a smaller size.') : t('Type how many pixels wide or tall it should be.')}</span>
+            )
+          }
+        >
+          <ChoiceGroup
+            name={t('How big')}
+            value={typedSide ? 'own' : String(scale)}
+            options={SIZE_WORDS}
+            onChange={(value) => {
+              if (value === 'own') return setTypedSide({ side: 'width', text: String(pictureSize.width) })
+              setScale(Number(value))
+              setTypedSide(null)
+            }}
+          />
+          {typedSide && (
+          <div className="mt-2 flex items-center gap-2">
+            {(['width', 'height'] as const).map((side) => (
+              <div key={side} className="relative flex-1">
+                <input
+                  aria-label={side === 'width' ? t('Picture width in pixels') : t('Picture height in pixels')}
+                  className={`${inputClass} pe-14`}
+                  inputMode="numeric"
+                  value={typedSide.side === side ? typedSide.text : pictureScale > 0 ? String(pictureSize[side]) : ''}
+                  onChange={(e) => setTypedSide({ side, text: e.target.value.replace(/\D/g, '').slice(0, 5) })}
+                />
+                <span className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-xs text-ink-3">{side === 'width' ? t('wide') : t('tall')}</span>
+              </div>
+            ))}
+          </div>
+          )}
+        </Field>
+      )}
 
       {picture && pages > 1 && (
         <Check
@@ -339,6 +479,36 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
       )}
 
       {format === 'pdf' && purpose === 'print' && (
+        <Field label={t('On each sheet of paper')} help={t('Print one at a time, put many small ones on one sheet to cut apart, or make a booklet that folds.')} note={sheetNote()}>
+          <ChoiceGroup name={t('On each sheet of paper')} value={sheetKind} options={SHEETS} onChange={setSheetKind} />
+          {together && (
+            <div className="mt-2 space-y-3">
+              <ChoiceGroup name={t('Paper')} value={paper} options={PAPER_NAMES} onChange={setPaper} />
+              {sheetKind === 'many' && (
+                <Check checked={cropMarks} onChange={setCropMarks} label={t('Cut lines')} help={t('Short lines around the edge of the paper that show where to cut.')} />
+              )}
+              {sheetKind === 'many' && pages > 1 && (
+                <Check
+                  checked={fillSheets}
+                  onChange={setFillSheets}
+                  label={t('A full sheet of each page')}
+                  help={fillSheets ? t('Every page of your design fills a sheet of its own.') : t('The pages go one after another. Tick this to fill a sheet with each one.')}
+                />
+              )}
+              {sheetKind === 'booklet' && (
+                <Check
+                  checked={fromTheRight}
+                  onChange={setFromTheRight}
+                  label={t('Opens from the right')}
+                  help={t('Like Hebrew and Yiddish books. Leave it off for English.')}
+                />
+              )}
+            </div>
+          )}
+        </Field>
+      )}
+
+      {format === 'pdf' && purpose === 'print' && sheetKind !== 'booklet' && (
         <Field
           label={t("Size on paper")}
           help={t('How big your design prints, in {unit}. Change one side and the other follows, so nothing gets stretched.', { unit: unitShort(paperUnit) })}
@@ -356,8 +526,7 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
                     const typed = decimalInput(e.target.value)
                     const ratio = side === 'width' ? doc.height / doc.width : doc.width / doc.height
                     const other = Number(typed) > 0 ? paperText(unitToInches(Number(typed) * ratio, paperUnit), paperUnit) : ''
-                    setPaperWidth(side === 'width' ? typed : other)
-                    setPaperHeight(side === 'width' ? other : typed)
+                    setTypedPaper(side === 'width' ? { width: typed, height: other } : { width: other, height: typed })
                     setPaperSide(side)
                   }}
                 />
@@ -368,7 +537,7 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
         </Field>
       )}
 
-      {format === 'pdf' && purpose === 'print' && (
+      {format === 'pdf' && purpose === 'print' && sheetKind !== 'booklet' && (
         <div>
           <button
             type="button"
@@ -387,12 +556,14 @@ export function ExportDialog({ doc, initialFormat = 'png', onExport, onClose }: 
                 label={t('Extra edge for cutting')}
                 help={t('Adds a thin strip of your design around the edges, an eighth of an inch (3 mm). Print shops cut a little inside it, so no white line shows. Ask for it if your design has color up to the edge.')}
               />
-              <Check
-                checked={cropMarks}
-                onChange={setCropMarks}
-                label={t('Cut lines')}
-                help={t('Short lines in the corners, outside your design, that show the print shop exactly where to cut.')}
-              />
+              {sheetKind === 'one' && (
+                <Check
+                  checked={cropMarks}
+                  onChange={setCropMarks}
+                  label={t('Cut lines')}
+                  help={t('Short lines in the corners, outside your design, that show the print shop exactly where to cut.')}
+                />
+              )}
             </div>
           )}
         </div>
