@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp, Layers, PanelsTopLeft, RotateCcw, X, type LucideIcon } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEscape } from '../hooks/useEscape.ts'
 import { t } from '../i18n/i18n.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Button, ScrollRegion } from './ui.tsx'
@@ -294,6 +295,7 @@ function YourPanels({ layout, onChange, onPutBack, canPutBack }: YourPanelsProps
     window.addEventListener('pointerdown', away)
     return () => window.removeEventListener('pointerdown', away)
   }, [open])
+  useEscape(open, () => setOpen(false))
 
   const iconButton =
     'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-subtle hover:text-ink disabled:pointer-events-none disabled:opacity-30'
@@ -308,9 +310,8 @@ function YourPanels({ layout, onChange, onPutBack, canPutBack }: YourPanelsProps
       ref={boxRef}
       className="relative mt-2 flex shrink-0 justify-center"
       onKeyDown={(event) => {
-        // Keys pressed here stay here, so they never change the design.
-        event.stopPropagation()
-        if (event.key === 'Escape') setOpen(false)
+        // Keys pressed in the open list stay in it, so they never change the design.
+        if (open) event.stopPropagation()
       }}
     >
       <Tooltip side="top" title={t('Your panels')} description={t('Choose which panels you see here, their order, and how wide they are.')}>

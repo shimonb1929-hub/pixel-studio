@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { actionBlocker, groupName, NEEDS_DOCUMENT_HINT, type Action, type ActionGroup } from '../actions.ts'
 import { inSentence, msg, t } from '../i18n/i18n.ts'
 import type { SaveStatus } from '../hooks/useAutosave.ts'
+import { useEscape } from '../hooks/useEscape.ts'
 import { useRememberedChoice } from '../hooks/useRememberedChoice.ts'
 import { shortcut } from '../keys.ts'
 import { LanguagePicker } from './LanguagePicker.tsx'
@@ -34,6 +35,7 @@ function MainMenu({ actions, hasDocument }: { actions: Action[]; hasDocument: bo
     window.addEventListener('pointerdown', onPointerDown)
     return () => window.removeEventListener('pointerdown', onPointerDown)
   }, [open])
+  useEscape(open, () => close(true))
 
   function close(returnFocus: boolean) {
     setOpen(false)
@@ -50,9 +52,6 @@ function MainMenu({ actions, hasDocument }: { actions: Action[]; hasDocument: bo
     } else if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
       items[event.key === 'Home' ? 0 : items.length - 1]?.focus()
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      close(true)
     } else if (event.key === 'Tab') {
       close(false)
     }
