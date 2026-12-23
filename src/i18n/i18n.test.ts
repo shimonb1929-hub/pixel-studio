@@ -47,6 +47,11 @@ describe('translations', () => {
 describe('t', () => {
   afterEach(() => setLanguage('en'))
 
+  it('writes Yiddish the way it is written every day, without vowel marks', () => {
+    const pointed = Object.entries(LISTS['./messages/yi.json']).filter(([, words]) => /[\u05b0-\u05bc\u05bf\u05c1\u05c2\u05c7]/.test(words))
+    expect(pointed.map(([english]) => english)).toEqual([])
+  })
+
   it('fills in {marks} and keeps an English name apart in Hebrew', async () => {
     expect(t('Layer: {name}', { name: 'Sky' })).toBe('Layer: Sky')
     await setLanguage('he')
