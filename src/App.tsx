@@ -2797,10 +2797,13 @@ export default function App() {
       const out = createCanvas(source.width, source.height)
       const ctx = getContext2d(out)
       ctx.drawImage(source, 0, 0)
+      // Put back afterwards: this becomes the layer, and later painting on it expects a fresh context.
+      ctx.save()
       ctx.globalCompositeOperation = 'destination-in'
       ctx.imageSmoothingEnabled = true
       ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(mask, 0, 0, source.width, source.height)
+      ctx.restore()
       setNotice(null)
       editor.change(t('Remove background'), (next) => {
         const now = next.layers.find((l) => l.id === layerId)

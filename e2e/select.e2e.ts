@@ -403,3 +403,22 @@ test('undo keys wait until a drag is let go', async ({ page }) => {
   await expect.poll(async () => (await designPixel(page, size, 110, 150)).slice(0, 3)).toEqual(RED)
   expectColor(await designPixel(page, size, 290, 150), WHITE)
 })
+
+test('a copy of everything selected can be painted on like any drawing', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await selectRect(page, size, 100, 50, 200, 100)
+  await page.keyboard.press('Alt+Backspace')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Control+j')
+  await page.keyboard.press('Control+d')
+  await page.getByRole('button', { name: 'Delete Drawing 1', exact: true }).click()
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await paintDot(page, size, 300, 200)
+  // The new paint is there, and so is what was copied.
+  expectColor(await designPixel(page, size, 300, 200), GREEN)
+  expectColor(await designPixel(page, size, 150, 75), RED)
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await designPixel(page, size, 300, 200)).slice(0, 3)).toEqual(WHITE)
+  expectColor(await designPixel(page, size, 150, 75), RED)
+})
