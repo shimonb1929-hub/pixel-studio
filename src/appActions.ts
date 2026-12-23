@@ -177,6 +177,7 @@ export interface AppCommands {
   wordsIntoShapes: () => void
   // Shapes in between the two picked shapes, shown first.
   stepsBetween: () => void
+  collage: () => void
   // What is picked becomes a brush tip.
   makeBrush: () => void
 }
@@ -981,6 +982,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: organize.takeApart ?? undefined,
       run: c.takeApart,
+    },
+    {
+      id: 'collage',
+      group: 'Photo',
+      title: t('Photo collage…'),
+      description: t('Lays photos out neatly together on the page, each cropped around its main thing. Takes the picked photos, or every photo on the page, or lets you choose some.'),
+      keywords: ['collage', 'photo grid', 'grid', 'mosaic', 'album', 'photos together', 'several photos', 'contact sheet', 'picture package', 'gallery', 'scrapbook', 'lay out photos', 'gridify'],
+      needsDocument: true,
+      run: c.collage,
     },
     {
       id: 'tidy-up',

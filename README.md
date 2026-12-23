@@ -199,6 +199,10 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   words in English, Hebrew or Yiddish are found and put where they were, about the same size and
   color, kept together above the photo. The word reader comes from Pixel Studio's own site (never
   another one, so it works behind filters like NetFree), the first time it is used.
+- **Photo collage.** Pick several photos and press Photo collage: rows, columns, all the same size, or
+  one big photo with the others beside or under it, shown on the page with any space between. Every
+  photo is cropped around its main thing and keeps its whole picture, so it can be moved, cropped
+  another way or swapped afterwards.
 - **Match another photo.** In Adjust, "Match another photo" shows the other photos on the design
   (photos inside shapes too) as small tiles; pick one and the picked photo takes on its light and
   colors (pro: Match Color), so photos side by side belong together. It only sets the red, green

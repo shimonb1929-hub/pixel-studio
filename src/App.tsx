@@ -183,11 +183,13 @@ import { StraightenPanel } from './components/StraightenPanel.tsx'
 import { CleanScanPanel } from './components/CleanScanPanel.tsx'
 import { useCleanScan } from './hooks/useCleanScan.ts'
 import { RepeatPanel } from './components/RepeatPanel.tsx'
+import { CollagePanel } from './components/CollagePanel.tsx'
 import { StepsPanel } from './components/StepsPanel.tsx'
 import { FindDialog } from './components/FindDialog.tsx'
 import { softTint, startingPattern, type Pattern } from './editor/pattern.ts'
 import { replaceEverywhere } from './editor/findReplace.ts'
 import { useRepeat } from './hooks/useRepeat.ts'
+import { isCollagePhoto, useCollage } from './hooks/useCollage.ts'
 import { useSteps } from './hooks/useSteps.ts'
 import { stepPair } from './editor/blend.ts'
 import { useCorners } from './hooks/useCorners.ts'
@@ -703,7 +705,7 @@ export default function App() {
   const workspaceRef = useRef<HTMLElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // What the next picked file is for: opening a design, adding a photo, or filling a shape (its id).
-  const fileModeRef = useRef<'open' | 'place' | 'pages' | { into: string } | { swap: string }>('open')
+  const fileModeRef = useRef<'open' | 'place' | 'pages' | 'collage' | { into: string } | { swap: string }>('open')
   const strokeActiveRef = useRef(false)
   const pendingDiscardRef = useRef<(() => void) | null>(null)
   // After picking a color, go back to the drawing tool you came from.
@@ -721,6 +723,7 @@ export default function App() {
   // Make copies: copies of what is picked in a row, a grid or around a circle, shown before they're kept.
   const repeat = useRepeat(editor, problem)
   const steps = useSteps(editor, problem)
+  const collage = useCollage(editor, problem)
   // Commands read the design through this, so they see changes made earlier in the same click.
   const current = () => editor.getDoc()
 
@@ -2276,6 +2279,38 @@ export default function App() {
     if (d) pickMany(pickedWith(d, d.activeLayerId))
   }
 
+  function applyCollage() {
+    const ids = collage.apply()
+    if (ids) pickMany(ids)
+  }
+
+  // Lays photos out together: the picked ones, or every photo on the page. With fewer than two, it asks
+  // for some first.
+  function makeCollage() {
+    const d = current()
+    if (!d) return
+    const photos = (ids: string[]) => d.layers.filter((l) => ids.includes(l.id) && l.visible && isCollagePhoto(l)).map((l) => l.id)
+    const picked = photos(targets())
+    const ids = picked.length > 1 ? picked : photos(d.layers.map((l) => l.id))
+    settle()
+    if (tool !== 'move') setTool('move')
+    if (ids.length > 1) {
+      pickMany(ids)
+      collage.start(ids)
+    } else pickFile('collage')
+  }
+
+  // Photos picked for a collage: placed on the page, then laid out with any that were there.
+  async function collageFiles(files: File[]) {
+    await placePhotos(files)
+    const d = current()
+    const ids = d?.layers.filter((l) => l.visible && isCollagePhoto(l)).map((l) => l.id) ?? []
+    if (ids.length > 1) {
+      pickMany(ids)
+      collage.start(ids)
+    }
+  }
+
   // Keeps the steps between two shapes, and picks them all, kept together with the two.
   function applySteps() {
     if (!steps.apply()) return
@@ -2294,6 +2329,7 @@ export default function App() {
     if (corners.pending) corners.apply()
     if (repeat.pending) applyRepeat()
     if (steps.pending) applySteps()
+    if (collage.pending) applyCollage()
     return true
   }
 
@@ -2626,12 +2662,12 @@ export default function App() {
   }
 
   // Opens the computer's file picker for one of the jobs a picked file can have.
-  function pickFile(mode: 'open' | 'place' | 'pages' | { into: string } | { swap: string }) {
+  function pickFile(mode: 'open' | 'place' | 'pages' | 'collage' | { into: string } | { swap: string }) {
     const input = fileInputRef.current
     if (!input) return
     fileModeRef.current = mode
     input.accept = mode === 'open' || mode === 'pages' ? `${OPEN_FILES},.${EXPORT_FORMATS.project.extension}` : PICTURE_FILES
-    input.multiple = mode === 'open' || mode === 'place' || mode === 'pages'
+    input.multiple = mode === 'open' || mode === 'place' || mode === 'pages' || mode === 'collage'
     input.click()
   }
 
@@ -2641,6 +2677,7 @@ export default function App() {
     if (mode === 'open') void openFiles(files)
     else if (mode === 'place') void placePhotos(files)
     else if (mode === 'pages') void addFilePages(files)
+    else if (mode === 'collage') void collageFiles(files)
     else if ('swap' in mode) void swapWith(files[0], mode.swap)
     else void photoInto(files[0], mode.into)
   }
@@ -3844,11 +3881,12 @@ export default function App() {
       if (corners.pending) return corners.cancel()
       if (repeat.pending) return repeat.cancel()
       if (steps.pending) return steps.cancel()
+      if (collage.pending) return collage.cancel()
       editor.undo()
     },
     redo: () => {
       if (pen.drawing) return
-      if (strokeActiveRef.current || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
+      if (strokeActiveRef.current || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending) return
       if (stepTyping(stepForward)) return
       finishText()
       editor.redo()
@@ -4060,6 +4098,7 @@ export default function App() {
       if (corners.pending) return corners.apply(), true
       if (repeat.pending) return applyRepeat(), true
       if (steps.pending) return applySteps(), true
+      if (collage.pending) return applyCollage(), true
       if (edgeShown) return applyEdge(), true
       return false
     },
@@ -4069,6 +4108,7 @@ export default function App() {
       if (transformChanged) return cancelTransform(), true
       if (photoMoving) return setPhotoMoving(false), true
       if (steps.pending) return steps.cancel(), true
+      if (collage.pending) return collage.cancel(), true
       if (picked) return pickOne(''), true
       if (tool === 'crop' && cropChanged) return setCropEdit(null), true
       if (adjustChanged) return cancelAdjust(), true
@@ -4307,6 +4347,7 @@ export default function App() {
     },
     wordsIntoShapes: () => void wordsIntoShapes(),
     makeBrush: () => makeBrush(),
+    collage: makeCollage,
     stepsBetween: () => {
       const ids = targets()
       settle()
@@ -4341,7 +4382,7 @@ export default function App() {
   )
 
   // The quick bar shows next to what is picked with Arrange, unless something else is going on.
-  const quickPicked = doc && tool === 'move' && !doc.selection && !pressing && !textEdit && !transformEdit && !cropEdit && !contextMenu ? (manyIn(doc) ?? (activeLayer(doc) ? [doc.activeLayerId] : [])) : []
+  const quickPicked = doc && tool === 'move' && !doc.selection && !pressing && !textEdit && !transformEdit && !cropEdit && !contextMenu && !collage.pending ? (manyIn(doc) ?? (activeLayer(doc) ? [doc.activeLayerId] : [])) : []
   const quickFrame = quickPicked.length && doc ? frameOf(doc.layers.filter((l) => quickPicked.includes(l.id) && l.visible)) : null
   // Around the frame that is drawn, so the bar never covers the handles of something tiny.
   const quickBounds = quickFrame ? polygonBounds(boxCorners(frameAround(quickFrame, viewport.zoom))) : null
@@ -4788,7 +4829,7 @@ export default function App() {
   }
 
   const arrangeControls: ArrangeControls | null =
-    tool === 'move' && doc && !doc.selection
+    tool === 'move' && doc && !doc.selection && !collage.pending
       ? {
           keepProportions,
           picked,
@@ -5177,7 +5218,7 @@ export default function App() {
                   editor.goToPage(index)
                 }}
                 grid={showGrid}
-                doc={smart.shown ?? repeat.shown ?? steps.shown ?? shownDoc ?? doc}
+                doc={smart.shown ?? repeat.shown ?? steps.shown ?? collage.shown ?? shownDoc ?? doc}
                 revision={editor.revision}
                 viewport={viewport}
                 onViewportChange={setViewport}
@@ -5256,7 +5297,7 @@ export default function App() {
                 onEditTable={editTable}
               />
               {quickAround && (
-                <QuickBar around={quickAround} width={workspace.width} height={workspace.height} actions={actions} onMore={(x, y) => setContextMenu({ x, y, thing: true })} />
+                <QuickBar photos={quickPicked.length > 1 && !!doc && doc.layers.every((l) => !quickPicked.includes(l.id) || isCollagePhoto(l))} around={quickAround} width={workspace.width} height={workspace.height} actions={actions} onMore={(x, y) => setContextMenu({ x, y, thing: true })} />
               )}
               {showRulers && <Rulers doc={doc} viewport={viewport} width={workspace.width} height={workspace.height} />}
               {(showRulers || hasGuides(doc.guides)) && (
@@ -5275,6 +5316,7 @@ export default function App() {
               {cleanScan.panel && <CleanScanPanel state={cleanScan.panel} />}
               {repeat.panel && <RepeatPanel state={{ ...repeat.panel, apply: applyRepeat }} />}
               {steps.panel && <StepsPanel state={{ ...steps.panel, apply: applySteps }} />}
+              {collage.panel && <CollagePanel state={{ ...collage.panel, apply: applyCollage }} />}
               {corners.dots && <CornerHandles state={corners.dots} viewport={viewport} />}
               {corners.panel && <CornersPanel state={corners.panel} />}
               {doc.layers.length === 0 && tool === 'move' && !textEdit && !lesson ? (

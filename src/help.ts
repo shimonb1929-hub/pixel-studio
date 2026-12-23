@@ -498,6 +498,14 @@ export const GOALS: Goal[] = [
     keywords: ['find', 'replace', 'search', 'typo', 'name', 'date', 'everywhere'],
   },
   {
+    id: 'collage',
+    goal: msg('Put several photos together in a collage'),
+    how: msg('Add the photos (you can pick many at once), then press Photo collage in the small bar under them. Choose a layout and the space between, and press Apply.'),
+    action: 'collage',
+    pro: 'Contact Sheet, Gridify, Photo Grid',
+    keywords: ['collage', 'grid', 'photo grid', 'mosaic', 'album', 'many photos', 'several pictures', 'scrapbook', 'family', 'event'],
+  },
+  {
     id: 'join-files',
     goal: msg('Join several files into one design'),
     how: msg('Open one of them, then open the page options (⋯ beside the pages) and choose Add pages from a file. You can pick PDFs, Word documents, photos and Pixel Studio projects together.'),
