@@ -106,7 +106,7 @@ export async function openDesignFileWithNote(file: File): Promise<{ doc: EditorD
     }
   }
   if (file.type && !file.type.startsWith('image/') && !(await isHeic(file))) {
-    throw new Error(`"${file.name}" is not a picture or a Pixel Studio project.`)
+    throw new Error(t('"{name}" is not a picture or a Pixel Studio project.', { name: file.name }))
   }
   const canvas = await imageFileToCanvas(file)
   if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {

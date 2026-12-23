@@ -1455,6 +1455,7 @@
  "This browser isn't letting Pixel Studio keep designs (it may be a private window).": "Ce navigateur ne permet pas à Pixel Studio de garder des créations (c’est peut-être une fenêtre privée).",
  "This design already has page numbers. To take them off, pick one and delete it.": "Ce design a déjà des numéros de page. Pour les enlever, choisissez-en un et supprimez-le.",
  "This design has only one page.": "Cette création n’a qu’une page.",
+ "\"{name}\" is not a picture or a Pixel Studio project.": "“{name}” n’est ni une image ni un projet Pixel Studio.",
  "This file couldn't be opened. Try a PNG, JPG, HEIC, GIF, WebP or BMP image.": "Ce fichier n’a pas pu être ouvert. Essayez une image PNG, JPG, HEIC, GIF, WebP ou BMP.",
  "This font comes in one boldness.": "Cette police n’existe qu’en une seule graisse.",
  "This font couldn’t be added. Try another file.": "Impossible d’ajouter cette police. Essayez un autre fichier.",

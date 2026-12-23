@@ -41,3 +41,12 @@ for (const [lang, name] of [['yi', 'אידיש'], ['es', 'Español'], ['fr', 'Fr
     await expect(page.getByRole('button', { name: list['{tool} tool'].replace('{tool}', list['Curve']) })).toBeVisible()
   })
 }
+
+test('a file that cannot be opened is explained in Hebrew too', async ({ page }) => {
+  await newDesign(page)
+  await pickLanguage(page, 'עברית')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  await page.locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
+  await expect(page.getByRole('alert')).toContainText('אינו תמונה או פרויקט של Pixel Studio')
+  await expect(page.getByRole('alert')).toContainText('notes.txt')
+})

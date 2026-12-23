@@ -1455,6 +1455,7 @@
  "This browser isn't letting Pixel Studio keep designs (it may be a private window).": "הדפדפן הזה לא מאפשר ל־Pixel Studio לשמור עיצובים (אולי זה חלון פרטי).",
  "This design already has page numbers. To take them off, pick one and delete it.": "בעיצוב הזה כבר יש מספרי עמודים. כדי להוריד אותם, בוחרים אחד ומוחקים אותו.",
  "This design has only one page.": "לעיצוב הזה יש רק עמוד אחד.",
+ "\"{name}\" is not a picture or a Pixel Studio project.": "“{name}” אינו תמונה או פרויקט של Pixel Studio.",
  "This file couldn't be opened. Try a PNG, JPG, HEIC, GIF, WebP or BMP image.": "לא ניתן לפתוח את הקובץ הזה. נסה תמונת PNG,‏ JPG,‏ HEIC,‏ GIF,‏ WebP או BMP.",
  "This font comes in one boldness.": "הגופן הזה מגיע בעובי אחד בלבד.",
  "This font couldn’t be added. Try another file.": "לא ניתן היה להוסיף את הגופן. נסה קובץ אחר.",
