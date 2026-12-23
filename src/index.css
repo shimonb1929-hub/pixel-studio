@@ -31,6 +31,8 @@
 
   --color-danger: #c4320a;
   --color-danger-soft: #fff4ed;
+  /* A step of a lesson done well. */
+  --color-success: #12965f;
 
   --radius-card: 16px;
   --shadow-card: 0 1px 2px rgb(16 24 40 / 0.03), 0 2px 10px rgb(16 24 40 / 0.04);
@@ -169,35 +171,30 @@ input[type='range'] {
   display: none;
 }
 
-/* Guided tours: the spotlight breathes, the card slides up, the guide dot pulses while it talks,
-   and little shapes burst out where the spotlight lands. Nothing moves when the system asks for
-   less motion. */
-@keyframes tour-burst {
+/* Lessons: the light around the button to press breathes, the number turns into a check with a small
+   pop, and little shapes burst out at the end. Nothing moves when the system asks for less motion. */
+@keyframes lesson-burst {
   0% { transform: translate(0, 0) scale(0.4) rotate(0deg); opacity: 1; }
   100% { transform: translate(var(--dx), var(--dy)) scale(1) rotate(200deg); opacity: 0; }
 }
-@keyframes tour-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgb(51 102 255 / 0.45); }
-  50% { box-shadow: 0 0 0 10px rgb(51 102 255 / 0); }
+@keyframes lesson-ring {
+  0% { box-shadow: 0 0 0 0 rgb(51 102 255 / 0.5); }
+  70%, 100% { box-shadow: 0 0 0 14px rgb(51 102 255 / 0); }
 }
-@keyframes tour-card {
+@keyframes lesson-card {
   from { transform: translateY(14px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
-@keyframes tour-orb {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.18); }
-}
-@keyframes tour-pop {
-  0% { transform: scale(0.6); opacity: 0; }
-  70% { transform: scale(1.06); opacity: 1; }
+@keyframes lesson-pop {
+  0% { transform: scale(0.7); }
+  60% { transform: scale(1.14); }
   100% { transform: scale(1); }
 }
-.tour-burst { animation: tour-burst 700ms cubic-bezier(.15,.7,.3,1) forwards; }
-.tour-glow { animation: tour-glow 1.6s ease-in-out infinite; }
-.tour-card { animation: tour-card 320ms cubic-bezier(.2,.8,.2,1); }
-.tour-orb { animation: tour-orb 0.9s ease-in-out infinite; }
-.tour-pop { animation: tour-pop 380ms cubic-bezier(.2,.8,.2,1) both; }
+.lesson-burst { animation: lesson-burst 900ms cubic-bezier(.15,.7,.3,1) forwards; }
+.lesson-ring { animation: lesson-ring 1.8s ease-out infinite; }
+.lesson-card { animation: lesson-card 320ms cubic-bezier(.2,.8,.2,1); }
+.lesson-pop { animation: lesson-pop 320ms cubic-bezier(.2,.8,.2,1); }
+.lesson-nudge { animation: lesson-ring 1.8s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .tour-burst, .tour-glow, .tour-card, .tour-orb, .tour-pop { animation: none; }
+  .lesson-burst, .lesson-ring, .lesson-card, .lesson-pop, .lesson-nudge { animation: none; }
 }

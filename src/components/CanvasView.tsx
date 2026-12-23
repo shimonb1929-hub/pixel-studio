@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type PointerEvent, type SetStateAction } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent, type SetStateAction } from 'react'
 import { arrangeBox, frameOf, previewInBox, previewInFrame } from '../editor/arrange.ts'
 import { lightColor, type BrushSettings } from '../editor/brushes.ts'
 import { coverRect } from '../editor/document.ts'
@@ -9,7 +9,7 @@ import { layerPhoto, withPhoto } from '../editor/photoFill.ts'
 import { HideStroke, type HideBrush, type HideMode } from '../editor/hide.ts'
 import { onGapFilled } from '../editor/gapFill.ts'
 import { startMove, type MoveSession } from '../editor/move.ts'
-import { facingRect, renderScene, type FacingPage, type LayerOverride } from '../editor/render.ts'
+import { facingRect, OVER_THE_EDGE, renderScene, type FacingPage, type LayerOverride } from '../editor/render.ts'
 import { allPages, facingPage } from '../editor/pages.ts'
 import { sampleColor } from '../editor/sample.ts'
 import { layoutFrames } from '../editor/pageLayout.ts'
@@ -34,8 +34,11 @@ import {
   describeChange,
   dragHandle,
   HANDLE_REACH,
+  frameAround,
+  frameGap,
   HANDLE_SIGNS,
   hitHandle,
+  showsHandle,
   isIdentity,
   normalizeAngle,
   rotationKnob,
@@ -106,6 +109,20 @@ export interface ShapeDrawing {
   onDraw: (box: TransformBox) => void
   // A click on a shape or text that's already there picks it instead of dropping a new shape.
   onPick: (layerId: string) => void
+}
+
+// Shows what is on the page (or on the one facing it) in full, and what is past its edge faintly.
+function onPages(doc: EditorDocument, viewport: Viewport): CSSProperties {
+  const facing = facingOf(doc)
+  const pages = [{ x: viewport.panX, y: viewport.panY, width: doc.width * viewport.zoom, height: doc.height * viewport.zoom }]
+  if (facing) pages.push(facingRect(doc, viewport, facing))
+  const faint = `rgba(0, 0, 0, ${OVER_THE_EDGE})`
+  return {
+    maskImage: [...pages.map(() => 'linear-gradient(#000, #000)'), `linear-gradient(${faint}, ${faint})`].join(', '),
+    maskPosition: [...pages.map((r) => `${Math.round(r.x)}px ${Math.round(r.y)}px`), '0 0'].join(', '),
+    maskSize: [...pages.map((r) => `${Math.round(r.width)}px ${Math.round(r.height)}px`), '100% 100%'].join(', '),
+    maskRepeat: 'no-repeat',
+  }
 }
 
 // The page beside the open one when pages show side by side, like an open book.
@@ -605,7 +622,8 @@ function toScreen(p: Point, viewport: Viewport): Point {
 
 // The Arrange handles or the crop frame.
 function drawBox(ctx: CanvasRenderingContext2D, box: Pick<BoxEditing, 'kind' | 'value'> & { edges: EdgeHandles }, viewport: Viewport, width: number, height: number) {
-  const corners = boxCorners(box.value).map((p) => toScreen(p, viewport))
+  const frame = box.kind === 'transform' ? frameAround(box.value, viewport.zoom) : box.value
+  const corners = boxCorners(frame).map((p) => toScreen(p, viewport))
   const outline = () => {
     ctx.beginPath()
     corners.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
@@ -645,8 +663,8 @@ function drawBox(ctx: CanvasRenderingContext2D, box: Pick<BoxEditing, 'kind' | '
     ctx.lineWidth = 1.5
     ctx.stroke()
     // The stem and round knob for turning.
-    const top = toScreen(boxPoint(box.value, 0, -1), viewport)
-    const knob = toScreen(rotationKnob(box.value, viewport.zoom), viewport)
+    const top = toScreen(boxPoint(frame, 0, -1), viewport)
+    const knob = toScreen(rotationKnob(frame, viewport.zoom), viewport)
     ctx.beginPath()
     ctx.moveTo(top.x, top.y)
     ctx.lineTo(knob.x, knob.y)
@@ -661,7 +679,8 @@ function drawBox(ctx: CanvasRenderingContext2D, box: Pick<BoxEditing, 'kind' | '
   for (const [sx, sy] of Object.values(HANDLE_SIGNS)) {
     if (!box.edges && (sx === 0 || sy === 0)) continue
     if (box.edges === 'sides' && sx === 0) continue
-    const p = toScreen(boxPoint(box.value, sx, sy), viewport)
+    if (box.kind === 'transform' && !showsHandle(box.value, viewport.zoom, box.edges, sx, sy)) continue
+    const p = toScreen(boxPoint(frame, sx, sy), viewport)
     ctx.fillStyle = '#ffffff'
     ctx.strokeStyle = '#3366ff'
     ctx.lineWidth = 1.5
@@ -2108,7 +2127,8 @@ export function CanvasView(props: CanvasViewProps) {
         // Several things always grow evenly, so nothing in them gets squashed.
         const keepProportions = arrange.kind === 'frame' || (props.arrange?.keepProportions ?? true) !== event.shiftKey
         const options = { keepProportions, snapAngle: event.shiftKey }
-        arrange.box = dragHandle(arrange.startBox, arrange.handle, arrange.start, point, options)
+        const gap = frameGap(arrange.startBox, arrange.handle, viewport.zoom)
+        arrange.box = dragHandle(arrange.startBox, arrange.handle, arrange.start, { x: point.x - gap.x, y: point.y - gap.y }, options)
         arrange.lined = null
         // A pulled edge or corner of something straight clicks into line too (Alt pulls freely).
         if (arrange.snap && !event.altKey && arrange.handle !== 'rotate' && Math.abs(normalizeAngle(arrange.startBox.rotation)) < 1e-6) {
@@ -2207,7 +2227,8 @@ export function CanvasView(props: CanvasViewProps) {
       if (!boxDrag.moved && Math.hypot(event.clientX - boxDrag.startClient.x, event.clientY - boxDrag.startClient.y) >= clickSlop(event)) boxDrag.moved = true
       if (boxDrag.moved) {
         const keepProportions = props.box.keepProportions !== event.shiftKey
-        boxDrag.box = dragHandle(boxDrag.startBox, boxDrag.handle, boxDrag.start, point, { keepProportions, snapAngle: event.shiftKey })
+        const gap = props.box.kind === 'transform' ? frameGap(boxDrag.startBox, boxDrag.handle, viewport.zoom) : { x: 0, y: 0 }
+        boxDrag.box = dragHandle(boxDrag.startBox, boxDrag.handle, boxDrag.start, { x: point.x - gap.x, y: point.y - gap.y }, { keepProportions, snapAngle: event.shiftKey })
         props.box.onChange(boxDrag.box)
       }
       return
@@ -2462,7 +2483,12 @@ export function CanvasView(props: CanvasViewProps) {
         }}
         onAuxClick={(event) => event.preventDefault()}
       />
-      {props.textEditing && <TextEditBox key={props.textEditing.layer.id} editing={props.textEditing} viewport={viewport} />}
+      {props.textEditing && (
+        // Words past the edge of the page are faint while typing too, just as they'll be afterwards.
+        <div className="pointer-events-none absolute inset-0" style={onPages(doc, viewport)}>
+          <TextEditBox key={props.textEditing.layer.id} editing={props.textEditing} viewport={viewport} />
+        </div>
+      )}
       {props.columnLines && <ColumnLines {...props.columnLines} viewport={viewport} />}
     </>
   )

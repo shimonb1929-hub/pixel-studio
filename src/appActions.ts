@@ -130,8 +130,9 @@ export interface AppCommands {
   actualSize: () => void
   search: () => void
   help: () => void
-  // Starts a guided tour (see src/tour/tours.ts).
-  tour: (id: string) => void
+  // Opens the list of lessons, or starts one (see src/lessons/lessons.ts).
+  lessons: () => void
+  lesson: (id: string) => void
   biggerBrush: () => void
   smallerBrush: () => void
   setTool: (tool: ToolId) => void
@@ -567,20 +568,12 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       run: c.help,
     },
     {
-      id: 'tour-tools',
+      id: 'lessons',
       group: 'Design',
-      title: t('Guided tour: meet the tools'),
-      description: t('A quick, spoken walk past every tool: what it does, in one sentence each. About two minutes.'),
-      keywords: ['tour', 'guided', 'tutorial', 'learn', 'intro', 'introduction', 'walkthrough', 'video', 'show me', 'teach', 'beginner', 'start'],
-      run: () => c.tour('tools'),
-    },
-    {
-      id: 'tour-poster',
-      group: 'Design',
-      title: t('Guided tour: make a poster'),
-      description: t('Watch a whole poster being made, from an empty page to a download, with a tip at every step.'),
-      keywords: ['tour', 'guided', 'tutorial', 'learn', 'poster', 'flyer', 'example', 'walkthrough', 'show me', 'teach', 'step by step', 'how to make'],
-      run: () => c.tour('poster'),
+      title: t('Lessons'),
+      description: t('Short lessons where you make something real, one small step at a time. A guide talks you through it, and shows you when you are stuck.'),
+      keywords: ['lesson', 'lessons', 'tour', 'guided', 'tutorial', 'learn', 'intro', 'introduction', 'walkthrough', 'show me', 'teach', 'beginner', 'start', 'practice', 'course', 'how to', 'step by step'],
+      run: c.lessons,
     },
     {
       id: 'earlier-versions',

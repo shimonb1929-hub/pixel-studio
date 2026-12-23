@@ -1,0 +1,55 @@
+import { afterAll, describe, expect, it, vi } from 'vitest'
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { setLanguage } from '../i18n/i18n.ts'
+import { nextLesson, lessonAfter, CHAPTERS, LESSONS } from './lessons.ts'
+import { plainWords } from './lesson.ts'
+import { spokenLines } from './spoken.ts'
+import { hasRecording, recordingName } from './voice.ts'
+
+vi.stubGlobal('CSS', { escape: (text: string) => text })
+
+describe('lessons', () => {
+  it('each have their own name, their own steps, and an end', () => {
+    expect(new Set(LESSONS.map((l) => l.id)).size).toBe(LESSONS.length)
+    for (const lesson of LESSONS) {
+      const steps = lesson.steps()
+      expect(steps.length, lesson.id).toBeGreaterThan(5)
+      expect(new Set(steps.map((s) => s.id)).size, `${lesson.id}: two steps with one name`).toBe(steps.length)
+      expect(lesson.end(), lesson.id).toBeTruthy()
+      expect(lesson.learn().length, lesson.id).toBeGreaterThan(1)
+      expect(CHAPTERS.map((c) => c.id)).toContain(lesson.chapter)
+    }
+  })
+
+  it('say one short thing at a time', () => {
+    for (const line of spokenLines(LESSONS)) expect(line.length, line).toBeLessThanOrEqual(100)
+  })
+
+  it('go on to the next one not done yet', () => {
+    expect(nextLesson([])?.id).toBe(LESSONS[0].id)
+    expect(nextLesson([LESSONS[0].id])?.id).toBe(LESSONS[1].id)
+    expect(nextLesson(LESSONS.map((l) => l.id))).toBeNull()
+    expect(lessonAfter(LESSONS[0])?.id).toBe(LESSONS[1].id)
+  })
+})
+
+// A changed line needs its recording made again. Always a man's voice: English is Liam, Hebrew is
+// Itamar (ElevenLabs). Save it as src/lessons/voice/<language>/<name in the message>.mp3.
+describe('the voice of the guide', () => {
+  afterAll(() => setLanguage('en'))
+
+  it.each(['en', 'he'] as const)('has every line recorded: %s', async (lang) => {
+    await setLanguage(lang)
+    const lines = spokenLines(LESSONS)
+    expect(lines.filter((line) => !hasRecording(line, lang)).map((line) => `${recordingName(line)}: ${line}`)).toEqual([])
+    // And keeps no recordings of words that are not said anymore.
+    const names = new Set(lines.map((line) => `${recordingName(line)}.mp3`))
+    expect(readdirSync(join(import.meta.dirname, 'voice', lang)).filter((file) => !names.has(file))).toEqual([])
+  })
+
+  it('reads the words without the marks around button names', () => {
+    expect(plainWords('Press *Shapes*.')).toBe('Press Shapes.')
+    expect(recordingName('Press *Shapes*.')).toBe(recordingName('Press Shapes.'))
+  })
+})

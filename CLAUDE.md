@@ -42,6 +42,10 @@ Pixel Studio is Photoshop, Illustrator and InDesign in one program, in the brows
 - **Every tool explains itself**: a new tool in `src/tools.ts` needs `description` (what it does),
   `when` (when to use it), `hint` (how) and `pro`. A new kind of task people come to do gets a line
   in `GOALS` in `src/help.ts` ("I want to…", how, and the tool or action that does it).
+- **Lessons** (`src/lessons/`): the learner does every step alone, and the guide only waits, points and,
+  when asked, shows how. Together they teach every tool, so a new tool gets a step in one of them.
+  Lines are short and plain, never with people in them. A changed line in English or Hebrew has to be
+  recorded again (a man's voice): `lessons.test.ts` names the missing file.
 - Hover tips stay short: one or two sentences of what it does, in everyday words.
 
 When choosing what to build next, ask: what is the biggest gap between what a professional can make

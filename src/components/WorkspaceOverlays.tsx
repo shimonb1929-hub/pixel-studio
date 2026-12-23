@@ -16,9 +16,11 @@ const PILL = 'absolute z-10 items-center border border-line bg-surface/95 shadow
 // Always says what the current tool will do, right where you're looking. `below` sits just under
 // it (the bar that says something is selected). On a narrow screen it sits under the buttons that
 // open the panels, or `beside` them where there is hardly any height.
-export function ToolHint({ tool, extra, below, panelButtons }: { tool: ToolId; extra?: string; below?: ReactNode; panelButtons?: 'above' | 'beside' }) {
+export function ToolHint({ tool, extra, below, panelButtons, lesson }: { tool: ToolId; extra?: string; below?: ReactNode; panelButtons?: 'above' | 'beside'; lesson?: boolean }) {
   const info = TOOLS.find((t) => t.id === tool)!
   const Icon = info.icon
+  // During a lesson only what is under the hint shows, lower down, clear of the lesson's own words.
+  if (lesson) return below ? <div className={`pointer-events-none absolute inset-x-3 z-10 flex flex-col items-center gap-2 ${panelButtons === 'above' ? 'top-[132px]' : 'top-[84px]'}`}>{below}</div> : null
   // Centered with auto margins rather than left: 50%, which would limit it to half the width.
   return (
     <div className={`pointer-events-none absolute inset-x-3 z-10 flex flex-col items-center gap-2 ${panelButtons === 'above' ? 'top-[60px]' : 'top-3'}`}>

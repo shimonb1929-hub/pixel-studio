@@ -408,6 +408,7 @@ function PanelSheet({ panels, layers, settingsName, settingsIcon: SettingsIcon, 
     <button
       type="button"
       role="tab"
+      data-tour={open === panel ? undefined : `open-${panel}`}
       aria-selected={open === panel}
       onClick={() => onOpen(panel)}
       className={`flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors ${
@@ -438,6 +439,7 @@ function PanelSheet({ panels, layers, settingsName, settingsIcon: SettingsIcon, 
           <button
             type="button"
             aria-label={t('Close panels')}
+            data-tour="close-panels"
             onClick={() => onOpen(null)}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-ink-2 transition-colors hover:bg-surface hover:text-ink"
           >
@@ -482,13 +484,13 @@ export function PanelButtons({ settingsName, settingsIcon: SettingsIcon, onOpen 
   return (
     <div role="group" aria-label={t('Panels')} className="absolute end-3 top-3 z-20 flex gap-0.5 rounded-xl border border-line bg-surface/95 p-1 shadow-card backdrop-blur">
       <Tooltip side="bottom" title={t('Settings for {thing}', { thing: settingsName })} description={t('Open the settings for what you picked: its color, size, style and more.')}>
-        <button type="button" onClick={() => onOpen('settings')} className={`${button} ${fresh ? 'bg-accent-soft text-accent' : ''}`}>
+        <button type="button" data-tour="open-settings" onClick={() => onOpen('settings')} className={`${button} ${fresh ? 'bg-accent-soft text-accent' : ''}`}>
           <SettingsIcon size={16} />
           {settingsName}
         </button>
       </Tooltip>
       <Tooltip side="bottom" title={t('Layers')} description={t('Everything on your design, from front to back. Drag a layer by its handle to put it in front of or behind others.')}>
-        <button type="button" onClick={() => onOpen('layers')} className={button}>
+        <button type="button" data-tour="open-layers" onClick={() => onOpen('layers')} className={button}>
           <Layers size={16} />
           {t('Layers')}
         </button>

@@ -13,8 +13,6 @@ const BAR_HEIGHT = 40
 const GAP = 12
 // A finger needs more room around the handles than a mouse, so the bar keeps further away.
 const FINGER_GAP = 26
-// Half as wide as the bar gets with all its buttons, so it never sticks out of the view.
-const HALF_WIDTH = 80
 const KNOB_RADIUS = 7
 
 interface QuickBarProps {
@@ -48,17 +46,19 @@ export function QuickBar({ around, knob, topRoom, bottomRoom, width, height, act
   const below = Math.max(around.y + around.height, knob ? knob.y + KNOB_RADIUS : -Infinity) + gap
   const above = Math.min(around.y, knob ? knob.y - KNOB_RADIUS : Infinity) - gap - BAR_HEIGHT
   const top = below + BAR_HEIGHT <= height - bottomRoom ? Math.max(below, topRoom) : above >= topRoom ? Math.min(above, onIt) : onIt
-  const middle = Math.max(Math.min(around.x + around.width / 2, width - HALF_WIDTH), HALF_WIDTH)
   // Nothing to choose for something that is out of sight.
   if (around.x >= width || around.y >= height || around.x + around.width <= 0 || around.y + around.height <= 0) return null
   const items = ITEMS.map((item) => ({ ...item, action: actions.find((a) => a.id === item.id) })).filter((item) => item.action && !item.action.disabledReason)
+  // Half of the bar: its buttons (32 wide, 2 apart), its edge, and a little room beside it.
+  const half = Math.min(((items.length + 1) * 34 + 8) / 2 + 8, width / 2)
+  const middle = Math.min(Math.max(around.x + around.width / 2, half), width - half)
   return (
     <div
       role="group"
       aria-label={t('Quick choices for what is picked')}
       data-quickbar
       onPointerDown={(event) => event.stopPropagation()}
-      className="pointer-events-auto absolute z-[2] flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-line bg-surface/95 p-1 shadow-float backdrop-blur"
+      className="pointer-events-auto absolute z-[2] flex w-max -translate-x-1/2 items-center gap-0.5 rounded-xl border border-line bg-surface/95 p-1 shadow-float backdrop-blur"
       style={{ left: middle, top, height: BAR_HEIGHT, maxWidth: width - 16 }}
     >
       {items.map(({ id, label, icon: Icon, danger, action }) => (

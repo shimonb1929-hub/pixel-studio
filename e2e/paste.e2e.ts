@@ -85,7 +85,7 @@ test('copied shapes and words stay shapes and words, on another page too', async
   await page.keyboard.press('Control+v')
   await expect.poll(() => layerNames(page)).toEqual(['Hello', 'Rectangle 1', 'Hello', 'Rectangle 1'])
   // The words really are words: other programs get them as text.
-  // They reach the computer's clipboard a moment later.
+  // (Putting them there takes a moment longer than pasting here does.)
   await expect.poll(() => page.evaluate(() => navigator.clipboard.read().then((items) => items[0].types.includes('image/png')))).toBe(true)
 
   // On a new page, they go to the very spot they were copied from.
@@ -162,6 +162,8 @@ test('several photos added at once go side by side, as one step', async ({ page 
   await newDesign(page)
   const files = [await pictureFile(page, 'one.png', 300, 200, '#ff0000'), await pictureFile(page, 'two.png', 300, 200, '#00ff00'), await pictureFile(page, 'three.png', 300, 200, '#0000ff')]
   const chooser = page.waitForEvent('filechooser')
+  // Listening has really started once the page answers this.
+  await page.evaluate(() => true)
   await page.keyboard.press('Control+Shift+o')
   await (await chooser).setFiles(files)
   await expect.poll(() => layerNames(page)).toEqual(['three', 'two', 'one'])
@@ -173,6 +175,8 @@ test('several photos added at once go side by side, as one step', async ({ page 
 test('several pictures opened together become one design with a page for each', async ({ page }) => {
   const files = [await pictureFile(page, 'one.png', 300, 200, '#ff0000'), await pictureFile(page, 'two.png', 200, 300, '#00ff00')]
   const chooser = page.waitForEvent('filechooser')
+  // Listening has really started once the page answers this.
+  await page.evaluate(() => true)
   await page.getByRole('button', { name: 'Open a picture…' }).click()
   await (await chooser).setFiles(files)
   await expect(page.getByRole('button', { name: /^Page 2/ }).first()).toBeVisible()

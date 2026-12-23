@@ -1,4 +1,3 @@
-import { unlockVoice } from './tour/voice.ts'
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import type { Action } from './actions.ts'
 import { ContextMenu } from './components/ContextMenu.tsx'
@@ -53,9 +52,11 @@ import { OPEN_YOUR_PANELS, PanelButtons, SidePanels, type OpenPanel } from './co
 import { PHONE_SCREEN, SHORT_SCREEN, useMediaQuery, WIDE_SCREEN } from './hooks/useMediaQuery.ts'
 import { TopBar } from './components/TopBar.tsx'
 import { WelcomeScreen } from './components/WelcomeScreen.tsx'
-import { TourPlayer } from './tour/TourPlayer.tsx'
-import type { Tour, TourHost } from './tour/tour.ts'
-import { TOURS } from './tour/tours.ts'
+import { LessonPlayer } from './lessons/LessonPlayer.tsx'
+import type { Lesson, LessonHost } from './lessons/lesson.ts'
+import { LessonsDialog } from './lessons/LessonsDialog.tsx'
+import { LESSONS, lessonAfter } from './lessons/lessons.ts'
+import { unlockVoice } from './lessons/voice.ts'
 import { InstallDialog } from './components/InstallDialog.tsx'
 import { VersionsDialog } from './components/VersionsDialog.tsx'
 import { Rulers } from './components/Rulers.tsx'
@@ -169,7 +170,7 @@ import type { LayerOverride } from './editor/render.ts'
 import { invertSelection, refineSelection, selectAll, selectionInfo, type Selection, type SelectionMode, type SelectionShape } from './editor/selection.ts'
 import { colorMaskAt, paintedMaskAt } from './editor/colorSelect.ts'
 import type { StrokeResult } from './editor/stroke.ts'
-import { boxCorners, boxFromRect, describeChange, flipBox, isIdentity, normalizeAngle, rotateBox90, rotationKnob, type TransformBox } from './editor/transform.ts'
+import { boxCorners, boxFromRect, describeChange, flipBox, frameAround, isIdentity, normalizeAngle, rotateBox90, rotationKnob, type TransformBox } from './editor/transform.ts'
 import { commitTransform, startTransform, transformParts, type TransformSession } from './editor/transformSession.ts'
 import type { EditorDocument, Layer, LayerGroup, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
 import { screenToDocument } from './editor/viewport.ts'
@@ -218,10 +219,12 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'lessons'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
+// Room around a fitted page. On a phone the page may go nearly to the sides: every bit of it counts.
+const fitRoom = (width: number) => ({ padding: FIT_PADDING, paddingX: width < 560 ? 20 : FIT_PADDING })
 const MAX_RECENT_COLORS = 9
 const NOTICE_MS = 3500
 
@@ -605,7 +608,7 @@ export default function App() {
   })
   const app = useInstallApp()
   const [viewport, setViewport] = useState<Viewport>({ zoom: 1, panX: 0, panY: 0 })
-  // For the tour's pointer, which needs the latest view between draws.
+  // For a lesson's arrow, which needs the latest view between draws.
   const viewportRef = useRef(viewport)
   viewportRef.current = viewport
   const panelColorRef = useRef<(hex: string) => void>(() => {})
@@ -626,8 +629,10 @@ export default function App() {
     }
   }, [])
   const [dialog, setDialog] = useState<DialogId | null>(null)
-  // The guided tour playing now, if any.
-  const [tour, setTour] = useState<Tour | null>(null)
+  // The lesson going on now, if any. `go` counts them, so the same lesson can start over.
+  const [lessonOn, setLesson] = useState<{ lesson: Lesson; watch: boolean; go: number; docId: string } | null>(null)
+  // Opening another design, or closing this one, ends it.
+  const lesson = lessonOn && lessonOn.docId === doc?.id ? lessonOn : null
   // Wide screens keep the panels beside the design; narrower ones open one over it when asked.
   const wide = useMediaQuery(WIDE_SCREEN)
   const phone = useMediaQuery(PHONE_SCREEN)
@@ -2342,7 +2347,7 @@ export default function App() {
     // The newest size, even when called after waiting (opening a file), when `workspace` from
     // back then may be out of date.
     const area = lastWorkspaceRef.current
-    return fitViewport(next.width, next.height, area.width, area.height, { allowUpscale, padding: FIT_PADDING })
+    return fitViewport(next.width, next.height, area.width, area.height, { allowUpscale, ...fitRoom(area.width) })
   }
 
   // `stored` means the design is already kept in this browser (it was opened from Your designs).
@@ -2368,7 +2373,7 @@ export default function App() {
     const element = workspaceRef.current
     const size = element ? { width: element.clientWidth, height: element.clientHeight } : workspace
     if (!fitPending || !size.width || !size.height) return
-    setViewport(fitViewport(fitPending.width, fitPending.height, size.width, size.height, { allowUpscale: false, padding: FIT_PADDING }))
+    setViewport(fitViewport(fitPending.width, fitPending.height, size.width, size.height, { allowUpscale: false, ...fitRoom(size.width) }))
     // When `workspace` catches up, the view is already right for it.
     lastWorkspaceRef.current = size
     setFitPending(null)
@@ -2675,36 +2680,38 @@ export default function App() {
     }
   }
 
-  // Starts a guided tour; tours that show things on a design get a new, empty one first.
-  function startTour(next: Tour) {
+  // Starts a lesson on a new page of its own, so nothing the learner made before is touched.
+  async function startLesson(next: Lesson, watch = false) {
     // Right inside the click, so the browser lets the guide's voice play.
     unlockVoice()
     setDialog(null)
-    if (!next.design) {
-      setTour(next)
-      return
-    }
     try {
-      const blank = createBlankDocument(next.design.name, next.design.width, next.design.height, 'white')
-      void leaveDesign(() => {
+      const names = await savedNames()
+      const page = typeof next.page === 'function' ? await next.page() : createBlankDocument(next.title(), next.page.width, next.page.height, 'white')
+      page.name = uniqueName(next.title(), names)
+      await leaveDesign(() => {
+        setVideoMode(false)
+        setOpenPanel(null)
         setTool('move')
-        showDocument(blank)
-        setTour(next)
+        showDocument(page)
+        setLesson((before) => ({ lesson: next, watch, go: (before?.go ?? 0) + 1, docId: page.id }))
       })
     } catch (e) {
       problem(errorMessage(e))
     }
   }
 
-  const tourHost: TourHost = {
-    pickTool: setTool,
+  const lessonHost: LessonHost = {
     getDoc: editor.getDoc,
-    change: (label, update, mergeKey) => editor.change(label, update, mergeKey ? { mergeKey, mergeAlways: true } : undefined),
-    select: editor.select,
-    paint: editor.paint,
+    getTool: () => tool,
+    getRevision: () => editor.revision,
+    typing: () => textEditRef.current?.layer.text ?? null,
+    canRedo: () => editor.redoLabel !== null,
+    copying: () => !!copySource,
     getViewport: () => viewportRef.current,
+    change: (label, update) => editor.change(label, update),
+    select: editor.select,
     pickColor: (hex) => panelColorRef.current(hex),
-    setBrush: (change) => setBrush((b) => ({ ...b, settings: { ...b.settings, ...change } })),
   }
 
   // Names already used by designs kept in this browser, so a new one never looks like an old one.
@@ -4214,9 +4221,10 @@ export default function App() {
     actualSize: () => doc && setViewport(centeredViewport(doc.width, doc.height, workspace.width, workspace.height, 1)),
     search: () => setDialog('search'),
     help: () => setDialog('help'),
-    tour: (id) => {
-      const found = TOURS.find((one) => one.id === id)
-      if (found) startTour(found.start())
+    lessons: () => setDialog('lessons'),
+    lesson: (id) => {
+      const found = LESSONS.find((one) => one.id === id)
+      if (found) void startLesson(found)
     },
     biggerBrush: () => changeBrushSize(1),
     smallerBrush: () => changeBrushSize(-1),
@@ -4316,7 +4324,8 @@ export default function App() {
   // The quick bar shows next to what is picked with Arrange, unless something else is going on.
   const quickPicked = doc && tool === 'move' && !doc.selection && !pressing && !textEdit && !transformEdit && !cropEdit && !contextMenu ? (manyIn(doc) ?? (activeLayer(doc) ? [doc.activeLayerId] : [])) : []
   const quickFrame = quickPicked.length && doc ? frameOf(doc.layers.filter((l) => quickPicked.includes(l.id) && l.visible)) : null
-  const quickBounds = quickFrame ? polygonBounds(boxCorners(quickFrame)) : null
+  // Around the frame that is drawn, so the bar never covers the handles of something tiny.
+  const quickBounds = quickFrame ? polygonBounds(boxCorners(frameAround(quickFrame, viewport.zoom))) : null
   const quickAround = quickBounds
     ? { x: quickBounds.x * viewport.zoom + viewport.panX, y: quickBounds.y * viewport.zoom + viewport.panY, width: quickBounds.width * viewport.zoom, height: quickBounds.height * viewport.zoom }
     : null
@@ -4324,7 +4333,7 @@ export default function App() {
   // The round handle is over the thing's own top, wherever that points; several things turn by their frame.
   const quickLayer = quickPicked.length === 1 ? doc?.layers.find((l) => l.id === quickPicked[0]) : undefined
   const quickBox = (quickLayer && arrangeBox(quickLayer)) || quickFrame
-  const quickKnob = quickBox && rotationKnob(quickBox, viewport.zoom)
+  const quickKnob = quickBox && rotationKnob(frameAround(quickBox, viewport.zoom), viewport.zoom)
 
   // The right-click menu: the everyday things to do with what was clicked, in short sections.
   const actionsById = (ids: string[]) => ids.map((id) => actions.find((a) => a.id === id)).filter((a): a is Action => !!a)
@@ -5260,7 +5269,7 @@ export default function App() {
               {steps.panel && <StepsPanel state={{ ...steps.panel, apply: applySteps }} />}
               {corners.dots && <CornerHandles state={corners.dots} viewport={viewport} />}
               {corners.panel && <CornersPanel state={corners.panel} />}
-              {doc.layers.length === 0 && tool === 'move' && !textEdit ? (
+              {doc.layers.length === 0 && tool === 'move' && !textEdit && !lesson ? (
                 <StartHere
                   onAddWords={() => addText('heading')}
                   onAddPhoto={commands.addPhoto}
@@ -5277,6 +5286,8 @@ export default function App() {
                       tool={hintTool}
                       extra={hintExtra}
                       panelButtons={panelButtons}
+                      // A lesson says what to do itself, in the same place.
+                      lesson={!!lesson}
                       below={
                         // While the edge is being tried out, its own Apply and Cancel are the way out.
                         doc.selection && !edgeShown ? (
@@ -5337,7 +5348,8 @@ export default function App() {
               onOpen={commands.open}
               onOpenDesign={openSaved}
               onInstall={app.installed ? undefined : commands.installApp}
-              onTour={commands.tour}
+              onLesson={commands.lesson}
+              onLessons={commands.lessons}
               onLayouts={(kind, layoutId) => {
                 setLayoutsKind(kind)
                 setLayoutsStart(layoutId)
@@ -5743,8 +5755,26 @@ export default function App() {
           onClose={() => setDialog(null)}
         />
       )}
-      {tour && <TourPlayer tour={tour} host={tourHost} onClose={() => setTour(null)} />}
-      {dialog === 'help' && <HelpGuide actions={actions} hasDocument={!!doc} onPickTool={setTool} onClose={() => setDialog(null)} onTour={commands.tour} />}
+      {lesson && doc && (
+        <LessonPlayer
+          key={lesson.go}
+          lesson={lesson.lesson}
+          watch={lesson.watch}
+          host={lessonHost}
+          next={lessonAfter(lesson.lesson)}
+          onNext={() => {
+            const next = lessonAfter(lesson.lesson)
+            if (next) void startLesson(next)
+          }}
+          onAll={() => {
+            setLesson(null)
+            setDialog('lessons')
+          }}
+          onClose={() => setLesson(null)}
+        />
+      )}
+      {dialog === 'lessons' && <LessonsDialog onStart={(next, watch) => void startLesson(next, watch)} onClose={() => setDialog(null)} />}
+      {dialog === 'help' && <HelpGuide actions={actions} hasDocument={!!doc} onPickTool={setTool} onClose={() => setDialog(null)} onLessons={commands.lessons} />}
       {dialog === 'find' && doc && (
         <FindDialog
           doc={doc}
@@ -5858,7 +5888,8 @@ export default function App() {
         ) : null
       })()}
 
-      {notice && <Toast notice={notice} onDismiss={() => setNotice(null)} />}
+      {/* A lesson says enough by itself, and a note would cover what it points at. */}
+      {notice && !(lesson && notice.tone === 'info') && <Toast notice={notice} onDismiss={() => setNotice(null)} />}
       {contextMenu && doc && <ContextMenu x={contextMenu.x} y={contextMenu.y} sections={contextSections} hasDocument onClose={closeContextMenu} />}
     </div>
   )
