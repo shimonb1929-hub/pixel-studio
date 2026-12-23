@@ -805,7 +805,7 @@ export default function App() {
     setViewport((v) => {
       for (const allowUpscale of [false, true]) {
         if (!design || !workspace.width || !workspace.height || textEditRef.current) break
-        const fit = (size: { width: number; height: number }) => fitViewport(design.width, design.height, size.width, size.height, { allowUpscale, padding: FIT_PADDING })
+        const fit = (size: { width: number; height: number }) => fitViewport(design.width, design.height, size.width, size.height, { allowUpscale, ...fitRoom(size.width) })
         const was = fit(last)
         if (Math.abs(was.zoom / v.zoom - 1) < 1e-6 && Math.hypot(was.panX - v.panX, was.panY - v.panY) < 1) return fit(workspace)
       }

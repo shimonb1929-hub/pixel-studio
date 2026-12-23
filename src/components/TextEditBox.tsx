@@ -126,16 +126,23 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
 
   // Tells which letters are picked whenever that changes.
   useEffect(() => {
-    const report = () => {
+    const box = ref.current
+    const report = (event: Event) => {
       const el = ref.current
-      if (!el || document.activeElement !== el) return
+      if (!el || (document.activeElement !== el && event.type !== 'focusout')) return
       const range = selectedRange(el)
       if (!range) return
       lastPick.current = range
       latest.current.onSelect(range.start, range.end)
     }
     document.addEventListener('selectionchange', report)
-    return () => document.removeEventListener('selectionchange', report)
+    // Browsers tell of a change a moment late, which may be after the keyboard has gone to a box in a
+    // panel. What is typed there is for the words picked just before.
+    box?.addEventListener('focusout', report)
+    return () => {
+      document.removeEventListener('selectionchange', report)
+      box?.removeEventListener('focusout', report)
+    }
   }, [])
 
   // Pressing a panel's button leaves the cursor in the text.
