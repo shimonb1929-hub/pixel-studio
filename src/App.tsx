@@ -151,7 +151,7 @@ import type { LayerOverride } from './editor/render.ts'
 import { invertSelection, refineSelection, selectAll, selectionInfo, type Selection, type SelectionMode, type SelectionShape } from './editor/selection.ts'
 import { colorMaskAt, paintedMaskAt } from './editor/colorSelect.ts'
 import type { StrokeResult } from './editor/stroke.ts'
-import { boxCorners, boxFromRect, describeChange, flipBox, isIdentity, normalizeAngle, rotateBox90, type TransformBox } from './editor/transform.ts'
+import { boxCorners, boxFromRect, describeChange, flipBox, isIdentity, normalizeAngle, rotateBox90, rotationKnob, type TransformBox } from './editor/transform.ts'
 import { commitTransform, startTransform, transformParts, type TransformSession } from './editor/transformSession.ts'
 import type { EditorDocument, Layer, LayerHide, PageLayout, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
 import { screenToDocument } from './editor/viewport.ts'
@@ -3676,6 +3676,11 @@ export default function App() {
     ? { x: quickBounds.x * viewport.zoom + viewport.panX, y: quickBounds.y * viewport.zoom + viewport.panY, width: quickBounds.width * viewport.zoom, height: quickBounds.height * viewport.zoom }
     : null
 
+  // The round handle is over the thing's own top, wherever that points; several things turn by their frame.
+  const quickLayer = quickPicked.length === 1 ? doc?.layers.find((l) => l.id === quickPicked[0]) : undefined
+  const quickBox = (quickLayer && arrangeBox(quickLayer)) || quickFrame
+  const quickKnob = quickBox && rotationKnob(quickBox, viewport.zoom)
+
   // The right-click menu: the everyday things to do with what was clicked, in short sections.
   const actionsById = (ids: string[]) => ids.map((id) => actions.find((a) => a.id === id)).filter((a): a is Action => !!a)
   // Choices that only fit some things (a photo, several things) are left out when they don't fit.
@@ -4484,7 +4489,17 @@ export default function App() {
                 onEditTable={editTable}
               />
               {quickAround && (
-                <QuickBar around={quickAround} width={workspace.width} height={workspace.height} actions={actions} onMore={(x, y) => setContextMenu({ x, y, thing: true })} />
+                <QuickBar
+                  around={quickAround}
+                  knob={quickKnob && { x: quickKnob.x * viewport.zoom + viewport.panX, y: quickKnob.y * viewport.zoom + viewport.panY }}
+                  topRoom={panelButtons === 'above' ? 116 : 68}
+                  // With several pages, their little pictures make the row at the bottom taller.
+                  bottomRoom={allPages(doc).length > 1 && !videoMode ? 84 : 56}
+                  width={workspace.width}
+                  height={workspace.height}
+                  actions={actions}
+                  onMore={(x, y) => setContextMenu({ x, y, thing: true })}
+                />
               )}
               {showRulers && <Rulers doc={doc} viewport={viewport} width={workspace.width} height={workspace.height} />}
               {(showRulers || hasGuides(doc.guides)) && (
