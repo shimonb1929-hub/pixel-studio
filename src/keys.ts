@@ -1,3 +1,5 @@
+import { isRtl } from './i18n/i18n.ts'
+
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
 
 const MODIFIER_LABELS = {
@@ -35,4 +37,14 @@ const EVERYWHERE = new Set(['KeyS', 'KeyP', 'KeyF', 'KeyK', 'KeyO', 'Equal', 'Nu
 
 export function worksWhileTyping(event: KeyboardEvent): boolean {
   return event.key === 'F1' || ((event.ctrlKey || event.metaKey) && !event.altKey && EVERYWHERE.has(event.code))
+}
+
+// Which way an arrow key goes in a grid of choices: 1 to the next one, -1 to the one before. In
+// Hebrew and Yiddish the next one is on the left.
+export function arrowStep(key: string): -1 | 0 | 1 {
+  if (key === 'ArrowDown') return 1
+  if (key === 'ArrowUp') return -1
+  if (key === 'ArrowRight') return isRtl() ? -1 : 1
+  if (key === 'ArrowLeft') return isRtl() ? 1 : -1
+  return 0
 }

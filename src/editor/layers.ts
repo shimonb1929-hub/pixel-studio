@@ -8,13 +8,14 @@ export function activeLayer(doc: EditorDocument): Layer | undefined {
   return doc.layers.find((layer) => layer.id === doc.activeLayerId)
 }
 
-// "Drawing 4" when the highest numbered drawing so far is "Drawing 3".
+// "Drawing 4" when the highest numbered drawing so far is "Drawing 3", in the app's language.
 export function nextLayerName(layers: Layer[]): string {
-  const highest = layers.reduce((max, layer) => {
-    const match = /^Drawing (\d+)$/.exec(layer.name)
-    return match ? Math.max(max, Number(match[1])) : max
+  const start = `${t('Drawing')} `
+  const highest = layers.reduce((max, { name }) => {
+    const number = name.startsWith(start) ? name.slice(start.length) : ''
+    return /^\d+$/.test(number) ? Math.max(max, Number(number)) : max
   }, 0)
-  return `Drawing ${highest + 1}`
+  return `${start}${highest + 1}`
 }
 
 // Puts a layer just above the active one (above its whole group, if it's in one; on top of

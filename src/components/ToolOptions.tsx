@@ -26,7 +26,7 @@ import { UnitPicker } from './UnitPicker.tsx'
 import { unitShort } from './unitWords.ts'
 import { MAX_EDGE_CHANGE, type SelectionMode, type SelectionShape } from '../editor/selection.ts'
 import type { ShapeType, TextWrap, TextWrapMode, ToolId } from '../editor/types.ts'
-import { ALT_LABEL } from '../keys.ts'
+import { ALT_LABEL, arrowStep } from '../keys.ts'
 import { TEXT_KINDS, type TextKind } from '../text/presets.ts'
 import { toolInfo } from '../tools.ts'
 import { StrokePreview } from './StrokePreview.tsx'
@@ -36,7 +36,7 @@ import { BlurBackgroundBar } from './BlurBackgroundBar.tsx'
 import type { BlurBackgroundControls } from '../ai/useBlurBackground.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Button, Slider } from './ui.tsx'
-import { live, msg, t } from '../i18n/i18n.ts'
+import { inSentence, live, msg, t } from '../i18n/i18n.ts'
 import { useScrollRow } from '../hooks/useScrollRow.ts'
 
 interface PaintOptionsProps {
@@ -209,7 +209,7 @@ function BrushPicker({ presetId, color, onChoose, onMakeBrush }: { presetId: str
               // Arrow keys move between the brushes.
               const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])
               const index = items.indexOf(document.activeElement as HTMLElement)
-              const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+              const step = arrowStep(event.key)
               if (step === 0) return
               event.preventDefault()
               event.stopPropagation()
@@ -936,13 +936,13 @@ function SizeMenu({ target, ppi, showAngle }: { target: NonNullable<ArrangeBarCo
   )
 }
 
-const LINE_UPS: { edge: LineUpEdge; label: string; icon: LucideIcon }[] = live([
-  { edge: 'left', label: msg('Left edges'), icon: AlignStartVertical },
-  { edge: 'center', label: msg('Centers'), icon: AlignCenterVertical },
-  { edge: 'right', label: msg('Right edges'), icon: AlignEndVertical },
-  { edge: 'top', label: msg('Tops'), icon: AlignStartHorizontal },
-  { edge: 'middle', label: msg('Middles'), icon: AlignCenterHorizontal },
-  { edge: 'bottom', label: msg('Bottoms'), icon: AlignEndHorizontal },
+const LINE_UPS: { edge: LineUpEdge; label: string; name: string; icon: LucideIcon }[] = live([
+  { edge: 'left', label: msg('Left edges'), name: msg('Line up left edges'), icon: AlignStartVertical },
+  { edge: 'center', label: msg('Centers'), name: msg('Line up centers'), icon: AlignCenterVertical },
+  { edge: 'right', label: msg('Right edges'), name: msg('Line up right edges'), icon: AlignEndVertical },
+  { edge: 'top', label: msg('Tops'), name: msg('Line up tops'), icon: AlignStartHorizontal },
+  { edge: 'middle', label: msg('Middles'), name: msg('Line up middles'), icon: AlignCenterHorizontal },
+  { edge: 'bottom', label: msg('Bottoms'), name: msg('Line up bottoms'), icon: AlignEndHorizontal },
 ])
 
 // Lining up, as a small menu of pictures: with each other for several things, with the page for one.
@@ -1127,7 +1127,7 @@ function CombineMenu({ blocked, onCombine }: { blocked: string | null; onCombine
             onKeyDown={(event) => {
               const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])
               const index = items.indexOf(document.activeElement as HTMLElement)
-              const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+              const step = arrowStep(event.key)
               if (step === 0 || items.length === 0) return
               event.preventDefault()
               event.stopPropagation()
@@ -1211,7 +1211,7 @@ function TextWrapMenu({ controls }: { controls: TextWrapControls }) {
               const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])
               const index = items.indexOf(document.activeElement as HTMLElement)
               if (index < 0) return
-              const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+              const step = arrowStep(event.key)
               if (step === 0) return
               event.preventDefault()
               event.stopPropagation()
@@ -1310,11 +1310,12 @@ function LineUpMenu({ several, onLineUp, onSpread }: { several: boolean; onLineU
             style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
           >
             <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{several ? t('Line up their') : t('Move to the page’s')}</p>
-            <div className="grid grid-cols-3 gap-1">
-              {LINE_UPS.map(({ edge, label, icon: Icon }) => {
+            {/* Left stays on the left in every language. */}
+            <div dir="ltr" className="grid grid-cols-3 gap-1">
+              {LINE_UPS.map(({ edge, label, name, icon: Icon }) => {
                 const words = several ? label : PAGE_PLACES[edge]
                 return (
-                  <button key={edge} type="button" role="menuitem" aria-label={several ? `Line up ${label.toLowerCase()}` : `Move to ${words.toLowerCase()}`} onClick={() => choose(() => onLineUp(edge))} className={item}>
+                  <button key={edge} type="button" role="menuitem" aria-label={several ? name : t('Move to {place}', { place: inSentence(words) })} onClick={() => choose(() => onLineUp(edge))} className={item}>
                     <Icon size={18} />
                     {words}
                   </button>

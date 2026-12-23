@@ -41,3 +41,30 @@ for (const [lang, name] of [['yi', 'אידיש'], ['es', 'Español'], ['fr', 'Fr
     await expect(page.getByRole('button', { name: list['{tool} tool'].replace('{tool}', list['Curve']) })).toBeVisible()
   })
 }
+
+test('in Hebrew, left stays on the left, arrow keys go the way they point, and new layers are named in Hebrew', async ({ page }) => {
+  const he = words('he')
+  await newDesign(page)
+  await pickLanguage(page, 'עברית')
+
+  // The brushes: the next one is on the left.
+  await page.getByRole('button', { name: he['Brushes: {brush}'].split('{')[0] }).click()
+  const brushes = page.getByRole('radiogroup', { name: he['Ready-made brushes'] }).getByRole('radio')
+  await brushes.nth(1).focus()
+  const before = (await brushes.nth(1).boundingBox())!
+  await page.keyboard.press('ArrowLeft')
+  const after = await page.evaluate(() => document.activeElement!.getBoundingClientRect().x)
+  expect(after).toBeLessThan(before.x)
+  await page.keyboard.press('Escape')
+
+  // A new layer, and lining it up with the page.
+  await page.getByRole('button', { name: he['New layer'] }).first().click()
+  const layers = page.getByRole('list', { name: he['Layer list'] })
+  await expect(layers).toContainText(`${he['Drawing']} 1`)
+
+  // The way words line up: left is on the left.
+  await page.keyboard.press('t')
+  const choice = (name: string) => page.getByRole('radio', { name: he[name], exact: true })
+  const [left, right] = [(await choice('Line up left').boundingBox())!, (await choice('Line up right').boundingBox())!]
+  expect(left.x).toBeLessThan(right.x)
+})
