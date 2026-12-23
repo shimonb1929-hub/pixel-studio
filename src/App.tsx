@@ -2554,7 +2554,7 @@ export default function App() {
     const shape = layerAt(d, point)
     if (shape?.kind === 'text') {
       editor.select(shape.id)
-      editor.change(t('Color text'), (doc) => replaceLayer(doc, { ...shape, style: { ...shape.style, color } }))
+      editor.change(t('Color text'), (doc) => replaceLayer(doc, changeText({ ...shape, photo: undefined }, { style: { color, gradient: null } })))
       rememberColor(color)
       return
     }
@@ -2571,7 +2571,7 @@ export default function App() {
     const target = drawingTarget()
     // On empty paper, with no drawing picked, the bucket colors the page itself.
     if (!target && !d.selection && sampleColor({ ...d, background: null }, point.x, point.y) === null) {
-      editor.change(t('Page color'), (doc) => ({ ...doc, background: color }))
+      editor.change(t('Page color'), (doc) => ({ ...doc, background: color, pageGradient: null }))
       rememberColor(color)
       return
     }

@@ -290,6 +290,35 @@ test('the fill bucket colors inside an outline', async ({ page }) => {
   expectColor(await designPixel(page, size, 200, 150), WHITE)
 })
 
+test('the fill bucket colors a page and letters that had a gradient', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('v')
+  await page.getByRole('button', { name: 'Page', exact: true }).click()
+  await page.getByRole('region', { name: 'Page' }).getByRole('radio', { name: 'Gradient' }).click()
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 150)
+  await page.keyboard.type('IIIIII')
+  await page.keyboard.press('Escape')
+  const textPanel = page.getByRole('region', { name: 'Text' })
+  await textPanel.getByLabel('Text size in pixels').fill('90')
+  await textPanel.getByLabel('Text size in pixels').press('Enter')
+  await textPanel.getByRole('radio', { name: 'Gradient' }).click()
+
+  await page.keyboard.press('g')
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await clickAt(page, size, 380, 20)
+  expectColor(await designPixel(page, size, 380, 20), RED)
+  expectColor(await designPixel(page, size, 380, 280), RED)
+
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await clickAt(page, size, 80, 150)
+  await expect(page.getByRole('button', { name: /^Layer: IIIIII/ })).toHaveAttribute('aria-pressed', 'true')
+  const row = await Promise.all(Array.from({ length: 60 }, (_, i) => designPixel(page, size, 60 + i, 185)))
+  expect(row.some((c) => GREEN.every((v, k) => Math.abs(v - c[k]) < 12))).toBe(true)
+  // Only green letters on red paper, nothing in between.
+  expect(row.every((c) => c[2] < 120)).toBe(true)
+})
+
 test('the fill bucket stays inside the selection', async ({ page }) => {
   const size = await newDesign(page)
   await page.keyboard.press('m')
