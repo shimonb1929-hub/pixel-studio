@@ -130,7 +130,7 @@ test('a photo gets round corners, and becomes a circle that can be cropped again
   await expect.poll(async () => (await designPixel(page, size, 104, 104)).slice(0, 3)).toEqual(WHITE)
   expectColor(await designPixel(page, size, 102, 150), RED)
   expectColor(await designPixel(page, size, 296, 196), WHITE)
-  expectColor(await designPixel(page, size, 200, 102), BLUE)
+  expectColor(await designPixel(page, size, 210, 103), BLUE)
 
   // A circle is cut out around the middle.
   await menu.getByRole('menuitemradio', { name: 'Circle' }).click()

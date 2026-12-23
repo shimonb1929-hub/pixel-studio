@@ -207,6 +207,9 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   It's made of a heading and a table, so a double-click on a day writes in it.
 - **Words inside a shape.** Double-click a shape and type: the words sit in its middle, wrapped to fit
   and in a color that reads well on it, and move with the shape. A second double-click goes on with them.
+- **Notes at the bottom.** Click in a text and pick Add a note: a small number goes after the word, and
+  the note goes to the bottom of that page. The numbers count again by themselves when words, pages or
+  notes move, and can be Hebrew letters.
 - **Red eyes.** Fix spots has a Red eyes choice: click on an eye that came out red from the flash and it
   turns dark again, with its little glint kept.
 - **Round corners on photos.** A photo's corners can be rounded a little or a lot, or the photo cut to a
