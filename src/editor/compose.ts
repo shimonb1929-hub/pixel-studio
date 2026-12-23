@@ -1,10 +1,12 @@
 import { isNeutral } from './adjust.ts'
 import { adjustArea, renderAdjusted } from './adjustSession.ts'
 import { createCanvas, getContext2d, layerFromCanvas, MAX_LAYER_SIDE } from './document.ts'
+import { cropDocument } from './documentOps.ts'
 import { unionRect, type Rect } from './geometry.ts'
 import { tidyGroups } from './layers.ts'
 import { drawWithEffects, effectsReach, type DrawOptions, type LayerEffects } from './effects.ts'
 import { drawLayerContent, layerBounds, layerPixels } from './objects.ts'
+import { scaledSize } from './pictureSize.ts'
 import { layerVersion } from './pixelVersion.ts'
 import type { EditorDocument, Layer } from './types.ts'
 import { paintPage } from './gradient.ts'
@@ -52,9 +54,15 @@ export function drawLayer(ctx: CanvasRenderingContext2D, doc: EditorDocument, la
 
 // Merges the page and all visible layers into a single canvas. A see-through page stays
 // see-through unless a color is given for it (JPG has no see-through).
-export function flattenDocument(doc: EditorDocument, seeThroughColor?: string): HTMLCanvasElement {
-  const canvas = createCanvas(doc.width, doc.height)
+// `scale` makes the picture bigger or smaller than the design, with words and shapes drawn again.
+export function flattenDocument(doc: EditorDocument, seeThroughColor?: string, scale = 1): HTMLCanvasElement {
+  const { width, height } = scaledSize(doc.width, doc.height, scale)
+  const canvas = createCanvas(width, height)
   const ctx = getContext2d(canvas)
+  if (scale !== 1) {
+    ctx.setTransform(width / doc.width, 0, 0, height / doc.height, 0, 0)
+    ctx.imageSmoothingQuality = 'high'
+  }
   paintPage(ctx, doc, doc.width, doc.height, undefined, seeThroughColor)
   for (const layer of doc.layers) {
     if (!layer.visible || layer.opacity <= 0) continue
@@ -95,8 +103,24 @@ export function effectThumbnails(doc: EditorDocument, layer: Layer, looks: Layer
 // out. Null when none show.
 export function layersPicture(doc: EditorDocument, layers: Layer[]): { canvas: HTMLCanvasElement; x: number; y: number } | null {
   const joined = layers.filter((l) => l.visible)
+  const area = shownArea(doc, joined)
+  if (!area) return null
+  const { x, y, width, height } = area
+  const canvas = createCanvas(width, height)
+  const ctx = getContext2d(canvas)
+  ctx.imageSmoothingQuality = 'high'
+  ctx.translate(-x, -y)
+  for (const layer of joined) {
+    ctx.globalAlpha = layer.opacity
+    drawLayer(ctx, doc, layer)
+  }
+  return { canvas, x, y }
+}
+
+// Where layers show on the design, in whole pixels, with their shadows and glows. Null for none.
+export function shownArea(doc: EditorDocument, layers: Layer[]): Rect | null {
   let area: Rect | null = null
-  for (const l of joined) {
+  for (const l of layers) {
     // Adjustments like Blur can reach a little past the layer itself.
     const adjusted = adjustedLayer(doc, l)
     const bounds = adjusted ? unionRect(layerBounds(l), { x: adjusted.x, y: adjusted.y, width: adjusted.canvas.width, height: adjusted.canvas.height }) : layerBounds(l)
@@ -108,15 +132,16 @@ export function layersPicture(doc: EditorDocument, layers: Layer[]): { canvas: H
   const y = Math.floor(area.y)
   const width = Math.max(1, Math.min(MAX_LAYER_SIDE, Math.ceil(area.x + area.width) - x))
   const height = Math.max(1, Math.min(MAX_LAYER_SIDE, Math.ceil(area.y + area.height) - y))
-  const canvas = createCanvas(width, height)
-  const ctx = getContext2d(canvas)
-  ctx.imageSmoothingQuality = 'high'
-  ctx.translate(-x, -y)
-  for (const layer of joined) {
-    ctx.globalAlpha = layer.opacity
-    drawLayer(ctx, doc, layer)
-  }
-  return { canvas, x, y }
+  return { x, y, width, height }
+}
+
+// Only some of a design's layers, as a design of its own: just big enough for them, see-through
+// around them. Null when none of them show.
+export function pickedDocument(doc: EditorDocument, ids: string[]): EditorDocument | null {
+  const layers = doc.layers.filter((l) => l.visible && ids.includes(l.id))
+  const area = shownArea(doc, layers)
+  if (!area) return null
+  return cropDocument({ ...doc, layers, background: null, pageGradient: null, pages: undefined, pageIndex: undefined, layout: undefined, guides: undefined, selection: null, activeLayerId: layers[layers.length - 1].id }, area)
 }
 
 // Joins layers into one picture layer, as they look on the design, where the highest of them was.

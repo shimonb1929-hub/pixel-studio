@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, expectDesignSize, expectPickedAngle, expectPickedSize, INK, newDesign, WHITE, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, expectDesignSize, expectPickedAngle, expectPickedSize, INK, newDesign, WHITE, type Size, tinyCorner } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -56,10 +56,8 @@ test('resizing never loses quality: tiny, then big again, stays crisp', async ({
     [110, 105],
   ])
   await expectPickedSize(page, 10, 5)
-  await drag(page, size, [
-    [110, 105],
-    [300, 200],
-  ])
+  const corner = tinyCorner(110, 105, 10, 5)
+  await drag(page, size, [corner.at, corner.pullTo(300, 200)])
   await expectPickedSize(page, 200, 100)
   // The edge between the colors is as sharp as it was, not a blur.
   expectColor(await designPixel(page, size, 197, 150), RED)

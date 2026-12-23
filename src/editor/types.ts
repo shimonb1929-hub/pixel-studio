@@ -120,6 +120,9 @@ export interface WholePhoto {
   version: number
 }
 
+// Arrow heads that aren't a filled point: two open strokes, a round dot, or a short bar across.
+export type ArrowLook = 'open' | 'dot' | 'bar'
+
 // 'path' is a shape drawn point by point with the Pen.
 export type ShapeType = 'rectangle' | 'ellipse' | 'polygon' | 'star' | 'line' | 'path'
 
@@ -129,8 +132,12 @@ export interface ShapeGeometry {
   corners: number
   // Sides of a polygon, or points of a star.
   sides: number
-  // Lines (and open pen paths) can end in an arrow head.
+  // Lines (and open pen paths) can end in an arrow head, and start with one.
   arrow: boolean
+  arrowStart?: boolean
+  // How the arrow heads look (missing: a filled point) and how big they are (missing: 1).
+  arrowLook?: ArrowLook
+  arrowSize?: number
   // The points of a pen path, relative to the box: -0.5 to 0.5 across its width and height.
   path?: ShapePath
   // More closed outlines of the same shape, from joining or cutting shapes: holes cut into it, and
@@ -276,6 +283,8 @@ export interface TextLayer extends LayerBase {
   flow?: TextFlow
   // A page number: its text is always the number of the page it's on.
   pageNumber?: boolean
+  // How a page number counts. Missing: 1 on the first page, 2 on the next.
+  numbering?: PageNumbering
   // The design's contents list: making it again brings its headings and page numbers up to date.
   contents?: boolean
   // A photo showing through the letters instead of a color (words with their own color keep it).
@@ -286,6 +295,19 @@ export interface TextLayer extends LayerBase {
   avoid?: AvoidArea[]
   // Set when the words run along the edge of a shape instead of in straight lines.
   along?: TextPath
+}
+
+export interface PageNumbering {
+  // Letters (א ב ג) or small Roman numbers (i ii iii) instead of 1 2 3.
+  count?: 'letters' | 'roman'
+  // The first number shown. Missing: the page's own place.
+  start?: number
+  // The first page, often a cover, shows no number.
+  skipFirst?: boolean
+  // Shows how many pages there are too, like 3 / 12.
+  total?: boolean
+  // Words before the number, like "Page".
+  before?: string
 }
 
 export interface TextFlow {

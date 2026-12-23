@@ -15,6 +15,9 @@ import type { ChangedAreas } from './changedAreas.ts'
 
 export const WORKSPACE_COLOR = '#e7e9ee'
 
+// How much still shows of what hangs over the edge of the page.
+export const OVER_THE_EDGE = 0.35
+
 const CHECKER_SQUARE = 8
 const checkerTiles = new Map<number, HTMLCanvasElement>()
 
@@ -446,7 +449,7 @@ export function renderScene(
       const rect = facingRect(doc, viewport, facing)
       ctx.rect(rect.x * dpr, rect.y * dpr, rect.width * dpr, rect.height * dpr)
     }
-    ctx.globalAlpha = 0.8
+    ctx.globalAlpha = 1 - OVER_THE_EDGE
     ctx.fillStyle = WORKSPACE_COLOR
     ctx.fill('evenodd')
     ctx.restore()

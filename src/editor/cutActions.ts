@@ -107,7 +107,10 @@ export function outlineToShape(doc: EditorDocument, layerId: string): CutResult 
   const filled = canFill(layer.geometry) && layer.fill.kind !== 'none'
   const group = layer.group ?? (filled ? { id: createId('group'), name: layer.name } : undefined)
   const made: ShapeLayer = { ...piece(layer, area), fill: { kind: 'color', color: layer.outline.color }, outline: null, ...(group ? { group } : {}) }
-  made.geometry = { ...made.geometry, arrow: false }
+  {
+    const { arrowStart: _s, arrowLook: _l, arrowSize: _z, ...rest } = made.geometry
+    made.geometry = { ...rest, arrow: false }
+  }
   const pieces = filled ? [{ ...layer, outline: null, ...(group ? { group } : {}) }, made] : [made]
   return replace(doc, new Map([[layer.id, pieces]]))
 }

@@ -5,10 +5,11 @@ import { paintPage } from './gradient.ts'
 import { curveMatrix, placeText, textCurve } from '../text/textLayer.ts'
 import { tableTexts } from './table.ts'
 import { linkAreas } from './links.ts'
-import { buildPdf, type PdfPage, type PdfTextLine } from './pdf.ts'
+import { buildPdf, type PdfPage, type PdfSheet, type PdfTextLine } from './pdf.ts'
 import { pageDocuments } from './pages.ts'
 import { pageDrawing } from './pdfDrawing.ts'
 import { defaultWidthInches, pdfLayout, type PdfLayout, type PdfSettings } from './pdfLayout.ts'
+import { bookletSheets, manySheets } from './sheets.ts'
 import type { EditorDocument } from './types.ts'
 
 // Draws part of the design at the PDF's detail: rows `top` to `top + height` of the picture.
@@ -86,14 +87,48 @@ function pageLinks(doc: EditorDocument, layout: PdfLayout): PdfPage['links'] {
   })
 }
 
+// The sheets of paper the pages are put on, when several go on one.
+function sheetsFor(layouts: PdfLayout[], settings: PdfSettings): PdfSheet[] | undefined {
+  const { sheet, bleed } = settings
+  if (settings.purpose !== 'print' || !sheet || sheet.kind === 'one') return undefined
+  const sizes = layouts.map((layout) => layout.trimBox)
+  // Pages of a different size (rare) each keep the first page's room.
+  const laid =
+    sheet.kind === 'booklet'
+      ? bookletSheets(sizes, sheet.paper, !!sheet.rightToLeft)
+      : manySheets(sizes.length, sizes[0].width, sizes[0].height, sheet.paper, { bleed, cropMarks: settings.cropMarks, repeat: sheet.repeat })
+  if (laid.length === 0) throw new Error(t('That’s too big for this paper. Make it smaller, or pick bigger paper.'))
+  return laid.map(({ width, height, marks, places }) => ({
+    width,
+    height,
+    marks,
+    places: places.map((place) => {
+      const { trimBox, bleedBox } = layouts[place.page]
+      const scale = Math.min(place.width / trimBox.width, place.height / trimBox.height)
+      const x = place.x + (place.width - trimBox.width * scale) / 2 - trimBox.x * scale
+      const y = place.y + (place.height - trimBox.height * scale) / 2 - trimBox.y * scale
+      return { page: place.page, x, y, scale, show: { x: x + bleedBox.x * scale, y: y + bleedBox.y * scale, width: bleedBox.width * scale, height: bleedBox.height * scale } }
+    }),
+  }))
+}
+
 // Every page of the design, one after another. Pages of another size get paper of their own size,
 // at the same inches per pixel as the open page.
 export async function exportPdf(doc: EditorDocument, settings: PdfSettings): Promise<Blob> {
   const print = settings.purpose === 'print'
   const inchesPerPixel = (settings.widthInches > 0 ? settings.widthInches : defaultWidthInches(doc.width)) / doc.width
   const pages: PdfPage[] = []
+  const layouts: PdfLayout[] = []
+  const together = print && !!settings.sheet && settings.sheet.kind !== 'one'
   for (const page of pageDocuments(doc)) {
-    const layout = pdfLayout(page.width, page.height, page.width === doc.width ? settings : { ...settings, widthInches: page.width * inchesPerPixel })
+    const layout = pdfLayout(page.width, page.height, {
+      ...settings,
+      ...(page.width === doc.width ? {} : { widthInches: page.width * inchesPerPixel }),
+      // On a shared sheet the cut lines go around the edge of the paper, not around each page, and
+      // nothing is cut off a booklet.
+      ...(together ? { cropMarks: false, bleed: settings.bleed && settings.sheet!.kind === 'many' } : {}),
+    })
+    layouts.push(layout)
     // For paper, shapes and letters are drawn as real lines in print inks. For screens a JPG
     // picture keeps the file small enough to send.
     const look: Pick<PdfPage, 'image' | 'drawing'> = print
@@ -111,5 +146,5 @@ export async function exportPdf(doc: EditorDocument, settings: PdfSettings): Pro
       links: pageLinks(page, layout),
     })
   }
-  return new Blob([buildPdf(pages, doc.name)], { type: 'application/pdf' })
+  return new Blob([buildPdf(pages, doc.name, new Date(), sheetsFor(layouts, settings))], { type: 'application/pdf' })
 }

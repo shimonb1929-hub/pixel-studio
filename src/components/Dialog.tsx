@@ -12,12 +12,14 @@ interface DialogProps {
   // For actions that throw work away: the main button turns red.
   danger?: boolean
   submitDisabled?: boolean
+  // One more thing to do with it, beside the main button.
+  extraButton?: ReactNode
   onSubmit: () => void
   onClose: () => void
   children?: ReactNode
 }
 
-export function Dialog({ title, subtitle, submitLabel, cancelLabel = t('Cancel'), danger, submitDisabled, onSubmit, onClose, children }: DialogProps) {
+export function Dialog({ title, subtitle, submitLabel, cancelLabel = t('Cancel'), danger, submitDisabled, extraButton, onSubmit, onClose, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const pressedBackdropRef = useRef(false)
   const titleId = useId()
@@ -71,6 +73,7 @@ export function Dialog({ title, subtitle, submitLabel, cancelLabel = t('Cancel')
           <Button variant="ghost" className="h-9 px-4" onClick={onClose} data-autofocus={danger ? true : undefined}>
             {cancelLabel}
           </Button>
+          {extraButton}
           <button
             type="submit"
             aria-disabled={submitDisabled || undefined}

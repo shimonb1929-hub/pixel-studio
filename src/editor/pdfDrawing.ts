@@ -5,7 +5,7 @@ import { createCanvas, getContext2d } from './document.ts'
 import { effectsReach, hasEffects, type BlendMode } from './effects.ts'
 import { intersectRect, unionRect, type Rect } from './geometry.ts'
 import { paintPage } from './gradient.ts'
-import { arrowHead, arrowWidth, canFill, fillRule, hasArrow, isLineShape, layerBounds, outlineCap, outlineDash, outlineIsPlain, outlineJoin, shapePath, type PathSink } from './objects.ts'
+import { arrowHeads, canFill, fillRule, hasArrow, isLineShape, layerBounds, outlineCap, outlineDash, outlineIsPlain, outlineJoin, shapePath, type PathSink } from './objects.ts'
 import type { PdfDrawing, PdfInkImage } from './pdf.ts'
 import type { PdfLayout } from './pdfLayout.ts'
 import { letterOutline } from './pdfLetters.ts'
@@ -127,8 +127,7 @@ export function shapeOps(layer: ShapeLayer): string {
     const join = { miter: 0, round: 1, bevel: 2 }[outlineJoin(outline)]
     ops += `${inks(outline.color)} K ${n(outline.width)} w ${join} j ${cap} J ${dash ? `[${dash.pattern.map(n).join(' ')}] 0 d` : '[] 0 d'}\n${path}S\n`
     if (hasArrow(geometry)) {
-      const [tip, left, right] = arrowHead(geometry, arrowWidth(outline), w, h)
-      ops += `${inks(outline.color)} k ${n(tip.x)} ${n(tip.y)} m ${n(left.x)} ${n(left.y)} l ${n(right.x)} ${n(right.y)} l h f\n`
+      ops += `${inks(outline.color)} k ${arrowHeads(geometry, outline, w, h, new PdfPath()).d}f\n`
     }
   }
   return ops + 'Q\n'

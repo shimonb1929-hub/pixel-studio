@@ -1,4 +1,5 @@
 import type { PdfBox } from './pdf.ts'
+import type { SheetSettings } from './sheets.ts'
 
 // How a design is laid out on a PDF page: the paper size, how much detail to draw it at, and for
 // print shops the extra strip around the edge and the lines that show where to cut.
@@ -13,6 +14,8 @@ export interface PdfSettings {
   bleed: boolean
   // Short lines in the corners that show where to cut.
   cropMarks: boolean
+  // Several designs on each sheet of paper, or a booklet. Missing: every page on its own.
+  sheet?: SheetSettings
 }
 
 export interface PdfLayout {

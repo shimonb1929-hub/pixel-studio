@@ -45,6 +45,13 @@ export async function drag(page: Page, size: Size, points: [number, number][]) {
   await page.mouse.up()
 }
 
+// Where to take hold of the bottom right corner of something tiny. It has a frame of at least 36 pixels
+// on screen, with the handles on that. `gap` is how far that is from its own corner.
+export function tinyCorner(x: number, y: number, width: number, height: number): { at: [number, number]; pullTo: (x: number, y: number) => [number, number] } {
+  const gap = [Math.max(0, (36 - width) / 2), Math.max(0, (36 - height) / 2)]
+  return { at: [x + gap[0], y + gap[1]], pullTo: (tx, ty) => [tx + gap[0], ty + gap[1]] }
+}
+
 export async function clickAt(page: Page, size: Size, x: number, y: number, modifiers: ('Shift' | 'Alt')[] = []) {
   const point = await screenPoint(page, size, x, y)
   for (const key of modifiers) await page.keyboard.down(key)

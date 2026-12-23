@@ -106,6 +106,19 @@ describe('cutting and joining lines', () => {
     expect(grownArea(rect, -40)).toBeNull()
   })
 
+  it('keeps the arrow heads when a line turns into a shape', () => {
+    // A line 100 long and 4 thick at y = 50: each head is 14 long and 16.8 across.
+    for (const arrowLook of [undefined, 'open', 'dot', 'bar'] as const) {
+      const arrow = shape({ type: 'line', arrow: true, arrowStart: true, ...(arrowLook ? { arrowLook } : {}) }, { cx: 50, cy: 50, width: 100, height: 4, rotation: 0 }, { color: '#000000', width: 4 })
+      const area = outlineArea(arrow)!
+      expect(area).toHaveLength(1)
+      const b = bounds(area)
+      expect(b.minX).toBeCloseTo(0, 0)
+      expect(b.maxX).toBeCloseTo(100, 0)
+      expect(b.maxY - b.minY).toBeCloseTo(arrowLook === 'dot' ? 10.1 : 16.8, 0)
+    }
+  })
+
   it('keeps a turned shape in place when made from outlines in the design', () => {
     const turned = shape({}, { cx: 200, cy: 100, width: 80, height: 40, rotation: 0.5 })
     const again = shapeWithPaths(turned, designPaths(turned), 'x', 'X')

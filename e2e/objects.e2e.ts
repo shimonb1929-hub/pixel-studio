@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { clickAt, designPixel, drag, expectColor, expectPickedSize, INK, newDesign, screenPoint, WHITE, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, expectPickedSize, INK, newDesign, screenPoint, WHITE, type Size, tinyCorner } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const BLUE: [number, number, number] = [59, 91, 253]
@@ -128,9 +128,9 @@ test('stars, polygons and lines with arrow heads', async ({ page }) => {
   expectColor(await designPixel(page, size, 200, 250), INK)
   expectColor(await designPixel(page, size, 200, 262), WHITE)
   expectColor(await designPixel(page, size, 340, 260), WHITE)
-  await shapePanel(page).getByRole('button', { name: 'Arrow head' }).click()
+  await shapePanel(page).getByRole('radio', { name: 'At the end' }).click()
   expectColor(await designPixel(page, size, 340, 260), INK)
-  await expect(shapePanel(page).getByRole('button', { name: 'Arrow head' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(shapePanel(page).getByRole('radio', { name: 'At the end' })).toHaveAttribute('aria-checked', 'true')
 })
 
 test('shapes stay sharp when resized, and Delete removes the picked one', async ({ page }) => {
@@ -138,10 +138,8 @@ test('shapes stay sharp when resized, and Delete removes the picked one', async 
   await drawShape(page, size, 'Oval', [190, 140], [210, 160])
   await expectPickedSize(page, 20, 20)
   // Pull the corner far out: a circle 280 pixels across, with a clean edge.
-  await drag(page, size, [
-    [210, 160],
-    [330, 280],
-  ])
+  const corner = tinyCorner(210, 160, 20, 20)
+  await drag(page, size, [corner.at, corner.pullTo(330, 280)])
   await expectPickedSize(page, 140, 140)
   await drag(page, size, [
     [330, 280],
@@ -221,10 +219,8 @@ test('a photo added to a design keeps all its detail, however it is resized', as
     [110, 105],
   ])
   await expectPickedSize(page, 10, 5)
-  await drag(page, size, [
-    [110, 105],
-    [300, 200],
-  ])
+  const corner = tinyCorner(110, 105, 10, 5)
+  await drag(page, size, [corner.at, corner.pullTo(300, 200)])
   await expectPickedSize(page, 200, 100)
   expectColor(await designPixel(page, size, 197, 150), RED)
   expectColor(await designPixel(page, size, 203, 150), GREEN)
@@ -276,10 +272,8 @@ test('a small photo made much bigger stays crisp, not faded', async ({ page }) =
   await addPhoto(page, await tinyPhoto(page))
   await expectPickedSize(page, 20, 10)
   // Ten times bigger, from its bottom right corner.
-  await drag(page, size, [
-    [210, 155],
-    [390, 245],
-  ])
+  const corner = tinyCorner(210, 155, 20, 10)
+  await drag(page, size, [corner.at, corner.pullTo(390, 245)])
   await expectPickedSize(page, 200, 100)
   // Where red meets green, plain blending smears the edge across about a whole old pixel (ten
   // pixels now). Drawn from the sharp copy, the edge is much narrower.
