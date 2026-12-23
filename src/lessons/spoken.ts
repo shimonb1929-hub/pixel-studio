@@ -1,10 +1,7 @@
-import type { ToolId } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
 import { TOOLS } from '../tools.ts'
 import { plainWords, type Lesson } from './lesson.ts'
-
-// Tools a step may ask for first.
-const ASKED: ToolId[] = ['move', 'select', 'shape', 'pen', 'text', 'fade', 'crop', 'adjust']
+import { toolName } from './steps.ts'
 
 // Said when something has to be put right before a step (see `needs` in steps.ts and `whatNow`).
 const helpLines = () => [
@@ -16,7 +13,8 @@ const helpLines = () => [
   t('Open this first.'),
   t('Close this, to see your page.'),
   t('Press *Page options*.'),
-  ...ASKED.map((id) => t('Press *{tool}* first.', { tool: TOOLS.find((tool) => tool.id === id)!.name })),
+  // Any tool may have to be picked again.
+  ...TOOLS.map((tool) => t('Press *{tool}* first.', { tool: toolName(tool.id) })),
 ]
 
 // Every line the guide says, in the language of the screen, in the order it is said: this is the

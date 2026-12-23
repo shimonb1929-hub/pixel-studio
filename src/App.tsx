@@ -2395,6 +2395,7 @@ export default function App() {
     getRevision: () => editor.revision,
     typing: () => textEditRef.current?.layer.text ?? null,
     canRedo: () => editor.redoLabel !== null,
+    copying: () => !!copySource,
     getViewport: () => viewportRef.current,
     change: (label, update) => editor.change(label, update),
     select: editor.select,

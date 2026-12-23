@@ -16,6 +16,8 @@ const LESSONS = [
   'little-book',
   'night',
   'leaf',
+  'apple',
+  'paint-tricks',
   'sunset',
   'moving-words',
 ]

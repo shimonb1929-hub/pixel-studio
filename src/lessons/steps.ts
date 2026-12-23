@@ -13,7 +13,11 @@ const toolButton = (id: ToolId) => `[data-tour="tool-${id}"]`
 export const named = (label: string) => `[aria-label="${CSS.escape(label)}"]`
 export const PAGE = '[data-tour="canvas"]'
 const SETTINGS = '[data-tour="settings"]'
-const toolName = (id: ToolId) => TOOLS.find((tool) => tool.id === id)!.name
+// Some names say more than fits a sentence, like "Copy paint (Clone)": the word on the button does.
+export const toolName = (id: ToolId) => {
+  const tool = TOOLS.find((one) => one.id === id)!
+  return tool.name.includes('(') || id === 'push' ? tool.label : tool.name
+}
 
 const size = (run: LessonRun) => run.doc() ?? { width: 1200, height: 800 }
 
@@ -579,5 +583,116 @@ export function fadeAway(name: string, say: Say, fade: () => string): LessonStep
     done: (run) => run.thing(name)?.hide !== run.was(name)?.hide,
     needs: [needTool('fade')],
     show: (h) => h.click(css()),
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The tools under More
+
+// Drag across a shape with Scissors, to cut it in two.
+export function snip(keep: string, say: Say, from: PagePoint, to: PagePoint): LessonStep {
+  return {
+    id: `snip-${keep}`,
+    say,
+    keep,
+    at: () => ({ page: [Math.min(from[0], to[0]) - 0.06, Math.min(from[1], to[1]), Math.max(from[0], to[0]) + 0.06, Math.max(from[1], to[1])] }),
+    motion: () => ({ kind: 'drag', from, to }),
+    done: (run) => run.added().length > 0,
+    needs: [needTool('cut')],
+    show: (h, run) => h.drag(size(run), [from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], to], { ms: 900 }),
+  }
+}
+
+// Draw a line by hand with Draw.
+export function scribble(keep: string, say: Say, points: PagePoint[]): LessonStep {
+  const xs = points.map((p) => p[0])
+  const ys = points.map((p) => p[1])
+  return {
+    id: `scribble-${keep}`,
+    say,
+    keep,
+    at: () => ({ page: [Math.min(...xs) - 0.05, Math.min(...ys) - 0.05, Math.max(...xs) + 0.05, Math.max(...ys) + 0.05] }),
+    motion: () => ({ kind: 'path', points }),
+    done: (run) => run.added().some((l) => l.kind === 'shape'),
+    needs: [needTool('draw')],
+    show: (h, run) => h.drag(size(run), points, { ms: 700 }),
+  }
+}
+
+// Click a color on the page with the Color picker. The tool before it comes back by itself.
+export function takeColor(name: string, say: Say): LessonStep {
+  const now = () => (findOnScreen('[data-tour="color"] input') as HTMLInputElement | null)?.value
+  return {
+    id: `take-${name}`,
+    say,
+    at: (run) => ({ page: run.place(run.thing(name)) ?? [0.4, 0.4, 0.6, 0.6] }),
+    motion: (run) => ({ kind: 'click', at: run.middle(run.thing(name)) }),
+    done: (run) => {
+      run.notes.color ??= now()
+      // The picker puts itself away once it has a color.
+      return run.host.getTool() !== 'picker' && (!!run.notes.held || now() !== run.notes.color)
+    },
+    needs: [
+      (run) => {
+        if (run.host.getTool() === 'picker') run.notes.held = true
+        return run.notes.held ? null : needTool('picker')(run)
+      },
+    ],
+    show: (h, run) => h.drag(size(run), [run.middle(run.thing(name))], { ms: 100 }),
+  }
+}
+
+// Click what Copy should copy.
+export function copyFrom(say: Say, at: PagePoint): LessonStep {
+  return {
+    id: 'copy-from',
+    say,
+    at: () => ({ page: [at[0] - 0.07, at[1] - 0.1, at[0] + 0.07, at[1] + 0.1] }),
+    motion: () => ({ kind: 'click', at }),
+    done: (run) => run.host.copying(),
+    skipIfDone: true,
+    needs: [needTool('clone')],
+    show: (h, run) => h.drag(size(run), [at], { ms: 100 }),
+  }
+}
+
+// Click to look closer.
+export function zoomIn(say: Say, at: PagePoint): LessonStep {
+  return {
+    id: 'zoom-in',
+    say,
+    at: () => ({ page: [at[0] - 0.09, at[1] - 0.13, at[0] + 0.09, at[1] + 0.13] }),
+    motion: () => ({ kind: 'click', at }),
+    done: (run) => {
+      const { zoom } = run.host.getViewport()
+      run.notes.zoom ??= zoom
+      return zoom > (run.notes.zoom as number) * 1.4
+    },
+    needs: [needTool('zoom')],
+    show: async (h, run) => {
+      const { zoom } = run.host.getViewport()
+      for (let i = 0; i < 4 && run.host.getViewport().zoom <= zoom * 1.4; i++) {
+        await h.drag(size(run), [at], { ms: 100 })
+        await h.wait(250)
+      }
+    },
+  }
+}
+
+// Slide the whole page along with the Hand.
+export function slidePage(say: Say, from: PagePoint, to: PagePoint): LessonStep {
+  return {
+    id: 'slide-page',
+    say,
+    at: () => ({ page: [0, 0, 1, 1] }),
+    motion: () => ({ kind: 'drag', from, to }),
+    done: (run) => {
+      const { panX: x, panY: y } = run.host.getViewport()
+      run.notes.x ??= x
+      run.notes.y ??= y
+      return Math.hypot(x - (run.notes.x as number), y - (run.notes.y as number)) > 25
+    },
+    needs: [needTool('hand')],
+    show: (h, run) => h.drag(size(run), [from, to], { ms: 900 }),
   }
 }

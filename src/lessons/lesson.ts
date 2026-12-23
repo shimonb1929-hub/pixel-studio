@@ -15,6 +15,8 @@ export interface LessonHost {
   // The words being typed right now, or null when nothing is being typed.
   typing: () => string | null
   canRedo: () => boolean
+  // True once Copy knows what to copy.
+  copying: () => boolean
   // How the page is shown, so a place on it can be found on screen.
   getViewport: () => Viewport
   change: (label: string, update: (doc: EditorDocument) => EditorDocument) => void

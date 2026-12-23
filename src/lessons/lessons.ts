@@ -1,8 +1,8 @@
-import { BookOpen, Clapperboard, Flower2, Home, Leaf, MailOpen, Moon, PartyPopper, Signpost, Star, Sun, Sunset, WandSparkles } from 'lucide-react'
+import { Apple, BookOpen, Brush, Clapperboard, Flower2, Home, Leaf, MailOpen, Moon, PartyPopper, Signpost, Star, Sun, Sunset, WandSparkles } from 'lucide-react'
 import { msg, live, t } from '../i18n/i18n.ts'
 import type { ChapterId, Lesson } from './lesson.ts'
 import { bookSteps, cardSteps, invitationPage, invitationSteps, invitationThings, photoStarSteps, shineSteps } from './realLessons.ts'
-import { gardenSteps, houseSteps, leafSteps, nightSteps, signSteps, sunnySteps, sunsetSteps, videoSteps } from './drawnLessons.ts'
+import { appleSteps, gardenSteps, houseSteps, leafSteps, nightSteps, signSteps, sunnySteps, sunsetSteps, tricksSteps, videoSteps } from './drawnLessons.ts'
 
 // All the lessons, in the order they are best taken. Each one ends with something finished that is
 // the learner's own. Never pictures, and never people: only shapes, words and colors.
@@ -150,6 +150,18 @@ export const LESSONS: Lesson[] = [
     end: () => t('You can draw any shape now!'),
   },
   {
+    id: 'apple',
+    chapter: 'big',
+    icon: Apple,
+    title: () => t('Cut an apple'),
+    about: () => t('Draw an apple, cut it in two, and pick up its color.'),
+    minutes: 3,
+    learn: () => [t('Cutting shapes'), t('Drawing by hand'), t('Picking up a color')],
+    page: WIDE,
+    steps: appleSteps,
+    end: () => t('Cut, drawn and painted. Well done!'),
+  },
+  {
     id: 'sunset',
     chapter: 'big',
     icon: Sunset,
@@ -160,6 +172,18 @@ export const LESSONS: Lesson[] = [
     page: WIDE,
     steps: sunsetSteps,
     end: () => t('The sun has set. Beautiful work!'),
+  },
+  {
+    id: 'paint-tricks',
+    chapter: 'big',
+    icon: Brush,
+    title: () => t('Painting tricks'),
+    about: () => t('Copy a flower with a brush, stretch its petals, and look from close up.'),
+    minutes: 2,
+    learn: () => [t('Copying with a brush'), t('Pushing paint'), t('Looking closer')],
+    page: WIDE,
+    steps: tricksSteps,
+    end: () => t('Now you know every tool. Go make something of your own!'),
   },
   {
     id: 'moving-words',

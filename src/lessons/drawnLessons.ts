@@ -1,6 +1,6 @@
 import { t } from '../i18n/i18n.ts'
-import type { LessonStep } from './lesson.ts'
-import { button, choose, color, copy, curveCorner, dots, draw, effect, fadeAway, fillArea, finishTyping, font, gradient, lookInside, move, named, needTool, paint, pick, pickThePage, press, resize, selectArea, slide, toolColor, turn, type } from './steps.ts'
+import type { LessonStep, PagePoint } from './lesson.ts'
+import { button, choose, color, copy, copyFrom, curveCorner, dots, draw, effect, fadeAway, fillArea, finishTyping, font, gradient, lookInside, move, named, needTool, paint, pick, pickThePage, press, resize, scribble, selectArea, slide, slidePage, snip, takeColor, toolColor, toolName, turn, type, zoomIn } from './steps.ts'
 
 // The lessons where a picture is drawn from nothing.
 
@@ -109,6 +109,49 @@ export const leafSteps = (): LessonStep[] => [
   resize('leaf2', () => t('Pull a corner to make it smaller.'), 0.6),
   turn('leaf2', () => t('Turn it with the round handle on top.')),
   color('leaf2', () => t('Give the small one its own color.'), () => t('Orange'), '#f97316'),
+]
+
+export const appleSteps = (): LessonStep[] => [
+  press('shape', () => t('Let’s draw an apple. Press *Shapes*.')),
+  choose('oval', () => t('Pick *Oval*.'), () => t('Oval'), { tool: 'shape' }),
+  draw('apple', () => t('Draw a big round apple.'), [0.3, 0.3], [0.56, 0.69], 'oval'),
+  color('apple', () => t('Make the apple red.'), () => t('Red'), '#ef4444'),
+  press('draw', () => t('It needs a stem. Press *Draw*.')),
+  scribble('stem', () => t('Draw a little stem on top, like with a pencil.'), [[0.43, 0.31], [0.435, 0.24], [0.46, 0.18]]),
+  press('move', () => t('Press *Arrange*, then we cut it.'), 'ready'),
+  pick('apple', () => t('Click the apple.')),
+  press('cut', () => t('Now the fun part. Press *Scissors*.')),
+  snip('half', () => t('Drag straight down through the apple. Snip!'), [0.43, 0.2], [0.43, 0.8]),
+  press('move', () => t('Press *Arrange*, to pull it apart.'), 'apart'),
+  // Both halves are picked after the cut. Letting go of them first moves only one.
+  pickThePage(() => t('Click an empty part of the page.')),
+  move('half', () => t('Drag one half to the side.'), [0.75, 0.5]),
+  press('picker', () => t('Want the very same red again? Press *Color picker*.')),
+  takeColor('apple', () => t('Click the apple, and you have its red.')),
+  press('brush', () => t('Now press *Brush*, to paint with that red.')),
+  paint('dot', () => t('Paint a tiny apple in the corner.'), 'brush', [[[0.12, 0.82], [0.14, 0.8], [0.15, 0.83], [0.12, 0.84]]]),
+]
+
+const FLOWER: PagePoint = [0.3, 0.5]
+
+export const tricksSteps = (): LessonStep[] => [
+  press('brush', () => t('Let’s paint a flower. Press *Brush*.')),
+  toolColor('petals', () => t('Pick a color for your flower.'), () => t('Red'), '#ef4444', 'brush'),
+  slide('size', () => t('Make the brush bigger with *Size*.'), () => t('Size'), 0.6, { within: '[data-tour="settings"]', tool: 'brush' }),
+  paint('petals', () => t('Click five times, close together. A flower!'), 'brush', [[[0.3, 0.42]], [[0.345, 0.475]], [[0.33, 0.56]], [[0.27, 0.56]], [[0.255, 0.475]]]),
+  press('clone', () => t('One flower is lonely. Press *{tool}*.', { tool: toolName('clone') })),
+  slide('copy-size', () => t('Make the brush bigger with *Size*.'), () => t('Size'), 0.6, { within: '[data-tour="settings"]', tool: 'clone' }),
+  copyFrom(() => t('Click the middle of the flower, to copy from there.'), FLOWER),
+  paint('grow', () => t('Now rub around over here. A second flower grows!'), 'clone', [
+    [[0.7, 0.5], [0.66, 0.42], [0.72, 0.4], [0.76, 0.47], [0.74, 0.57], [0.67, 0.58], [0.64, 0.5], [0.7, 0.5]],
+  ]),
+  press('push', () => t('Press *{tool}*. It moves paint, as if it were still wet.', { tool: toolName('push') })),
+  paint('stretch', () => t('Drag a petal outward. See it stretch?'), 'push', [[[0.3, 0.42], [0.3, 0.34], [0.3, 0.25]]]),
+  press('zoom', () => t('Press *Zoom*, to look from close up.')),
+  zoomIn(() => t('Click the flower a few times. It gets bigger and bigger!'), FLOWER),
+  press('hand', () => t('Press *Hand*, to slide the page around.')),
+  slidePage(() => t('Drag the page, to get to the other flower.'), [0.4, 0.5], [0.2, 0.5]),
+  button('fit', () => t('Press *Fit*, to see everything again.'), () => named(t('Fit on screen'))),
 ]
 
 export const sunsetSteps = (): LessonStep[] => [
