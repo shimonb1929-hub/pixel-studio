@@ -48,6 +48,17 @@ export function getContext2d(canvas: HTMLCanvasElement): CanvasRenderingContext2
   return ctx
 }
 
+// A canvas keeps its context with whatever was last set on it (a turn, a blend, how see-through).
+// Changing pixels of a picture that is already there starts from a plain one, whatever made the picture.
+export function plainContext2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+  const ctx = getContext2d(canvas)
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.filter = 'none'
+  return ctx
+}
+
 // Browsers can't make canvases much bigger than this on a side.
 export const MAX_LAYER_SIDE = 16000
 

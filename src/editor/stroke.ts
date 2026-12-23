@@ -1,6 +1,6 @@
 import type { BrushSettings } from './brushes.ts'
 import { hexToRgb, type Rgb } from './color.ts'
-import { createCanvas, getContext2d } from './document.ts'
+import { createCanvas, getContext2d, plainContext2d } from './document.ts'
 import { clampRect, unionRect, type Rect } from './geometry.ts'
 import { shapeTip } from './brushShapes.ts'
 import { pixelVersion } from './pixelVersion.ts'
@@ -327,7 +327,7 @@ export function copyRegion(source: HTMLCanvasElement, { x, y, width, height }: R
 
 // Puts a copied region back exactly as it was, replacing whatever is there now.
 export function restoreRegion(target: HTMLCanvasElement, region: HTMLCanvasElement, x: number, y: number): void {
-  const ctx = getContext2d(target)
+  const ctx = plainContext2d(target)
   ctx.clearRect(x, y, region.width, region.height)
   ctx.drawImage(region, x, y)
 }

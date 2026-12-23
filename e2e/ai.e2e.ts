@@ -9,7 +9,7 @@ const SKY: [number, number, number] = [150, 200, 235]
 const BALL: [number, number, number] = [220, 40, 40]
 
 // A 400 × 300 photo of a red ball on a blue sky. It is placed at 80% size, from (40, 30) to (360, 270).
-async function addBallPhoto(page: Page) {
+async function ballPhoto(page: Page) {
   const base64 = await page.evaluate(async () => {
     const canvas = new OffscreenCanvas(400, 300)
     const ctx = canvas.getContext('2d')!
@@ -24,10 +24,15 @@ async function addBallPhoto(page: Page) {
     for (const byte of bytes) text += String.fromCharCode(byte)
     return btoa(text)
   })
+  return { name: 'ball.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') }
+}
+
+async function addBallPhoto(page: Page) {
+  const photo = await ballPhoto(page)
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Menu' }).click()
   await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
-  await (await chooser).setFiles({ name: 'ball.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
+  await (await chooser).setFiles(photo)
   await expect(page.getByRole('button', { name: 'Layer: ball' })).toBeVisible()
 }
 
@@ -53,6 +58,28 @@ test('Remove background keeps the main thing and clears the rest', async ({ page
 
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await designPixel(page, size, 60, 50))[0]).toBe(SKY[0])
+})
+
+test('painting on an opened photo after Remove background leaves the rest of it alone', async ({ page }) => {
+  test.setTimeout(AI_TIMEOUT + 30_000)
+  const size = { width: 400, height: 300 }
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Open a picture…' }).click()
+  await (await chooser).setFiles(await ballPhoto(page))
+  await expect(page.getByRole('button', { name: 'Zoom level' })).toHaveText('100%')
+  await page.keyboard.press('v')
+  await page.getByRole('toolbar').getByRole('button', { name: 'Unlock' }).click()
+  await photoTool(page, 'Remove background')
+  await expect(page.getByText('Background removed.')).toBeVisible({ timeout: AI_TIMEOUT })
+  await page.keyboard.press('b')
+  await drag(page, size, [
+    [180, 120],
+    [220, 120],
+  ])
+  expectColor(await designPixel(page, size, 200, 180), BALL)
+  await page.keyboard.press('Control+z')
+  expectColor(await designPixel(page, size, 200, 120), BALL)
+  expectColor(await designPixel(page, size, 200, 180), BALL)
 })
 
 test('Magic select picks the thing that was clicked', async ({ page }) => {
