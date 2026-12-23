@@ -2,7 +2,7 @@ import { isNeutral } from './adjust.ts'
 import { previewParts } from './adjustSession.ts'
 import { drawWithEffects } from './effects.ts'
 import { polygonBounds, unionRect, type Rect } from './geometry.ts'
-import { drawHidden, drawLayerContent, layerBounds, layerPixels } from './objects.ts'
+import { drawHidden, drawLayerContent, layerBounds, layerPixels, partsOverlap } from './objects.ts'
 import { layerVersion } from './pixelVersion.ts'
 import { drawingScreen, sharpVersion } from './sharp.ts'
 import { applyAffine, type Affine } from './transform.ts'
@@ -428,7 +428,7 @@ export function renderScene(
       if (adjusted) drawWithEffects(target, layer.effects, layer.blend, partsBounds(adjusted), (c) => drawParts(c, adjusted), adjusted, 0)
       // Effects are worked out again once a sharp copy is ready. (The screen's count never matches
       // a download's, so a download never reuses what the screen drew before the copy was ready.)
-      else drawWithEffects(target, layer.effects, layer.blend, layerBounds(layer), (c) => drawLayerContent(c, layer), layer, layerVersion(layer) + (sharpVersion() + 1) * 1e6)
+      else drawWithEffects(target, layer.effects, layer.blend, layerBounds(layer), (c) => drawLayerContent(c, layer), layer, layerVersion(layer) + (sharpVersion() + 1) * 1e6, { together: partsOverlap(layer) })
     }
   })
   target.restore()

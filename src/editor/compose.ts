@@ -4,7 +4,7 @@ import { createCanvas, getContext2d, layerFromCanvas, MAX_LAYER_SIDE } from './d
 import { intersectRect, unionRect, type Rect } from './geometry.ts'
 import { tidyGroups } from './layers.ts'
 import { drawWithEffects, effectsReach, type DrawOptions, type LayerEffects } from './effects.ts'
-import { drawLayerContent, layerBounds, layerPixels } from './objects.ts'
+import { drawLayerContent, layerBounds, layerPixels, partsOverlap } from './objects.ts'
 import { layerVersion } from './pixelVersion.ts'
 import type { EditorDocument, Layer } from './types.ts'
 import { paintPage } from './gradient.ts'
@@ -46,7 +46,7 @@ export function drawLayer(ctx: CanvasRenderingContext2D, doc: EditorDocument, la
     const bounds = { x, y, width: canvas.width, height: canvas.height }
     drawWithEffects(ctx, layer.effects, layer.blend, bounds, (c) => c.drawImage(canvas, x, y), canvas, 0, options)
   } else {
-    drawWithEffects(ctx, layer.effects, layer.blend, layerBounds(layer), (c) => drawLayerContent(c, layer), layer, layerVersion(layer), options)
+    drawWithEffects(ctx, layer.effects, layer.blend, layerBounds(layer), (c) => drawLayerContent(c, layer), layer, layerVersion(layer), { ...options, together: partsOverlap(layer) })
   }
 }
 

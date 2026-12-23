@@ -390,6 +390,18 @@ export function drawLayerContent(ctx: CanvasRenderingContext2D, layer: Layer): v
   drawOwnContent(ctx, layer)
 }
 
+// Whether parts of a layer lie over each other: an outline over its fill, a line under its arrow
+// head, a pattern over its background, or words over a table's colors.
+export function partsOverlap(layer: Layer): boolean {
+  if (layer.kind === 'table') return true
+  if (layer.kind !== 'shape') return false
+  const { geometry, fill, outline } = layer
+  const filled = canFill(geometry) && fill.kind !== 'none'
+  if (filled && fill.kind === 'pattern' && fill.pattern.background) return true
+  if (!outline || outline.width <= 0) return false
+  return hasArrow(geometry) || (filled && outlinePlace(geometry, outline) !== 'outside')
+}
+
 // Everything on a layer, hidden parts too.
 export function drawOwnContent(ctx: CanvasRenderingContext2D, layer: Layer): void {
   if (layer.kind === 'shape') {

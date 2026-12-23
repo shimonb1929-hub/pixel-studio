@@ -557,6 +557,29 @@ test('with the Shapes tool, clicking a shape picks it instead of adding another'
   expect(await layerNames(page)).toEqual(['Rectangle 2', 'Rectangle 1'])
 })
 
+test('a half see-through shape stays one thing: its fill never shows through its outline', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('u')
+  await page.getByRole('radio', { name: 'Rectangle' }).click()
+  await drag(page, size, [
+    [50, 50],
+    [350, 250],
+  ])
+  await shapePanel(page).getByRole('button', { name: 'Outline color' }).click()
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await shapePanel(page).getByRole('slider', { name: 'Outline width' }).focus()
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowRight')
+  const opacity = page.getByLabel('How solid')
+  await opacity.focus()
+  for (let i = 0; i < 5; i++) await opacity.press('Shift+ArrowLeft')
+  await expect(opacity).toHaveAttribute('aria-valuetext', '50%')
+  // Half of the outline is outside the shape and half over its fill; both halves look the same.
+  const paleGreen: [number, number, number] = [145, 226, 175]
+  expectColor(await designPixel(page, size, 200, 48), paleGreen)
+  expectColor(await designPixel(page, size, 200, 52), paleGreen)
+  expectColor(await designPixel(page, size, 200, 150), [157, 173, 254])
+})
+
 test('outlines and lines can be dashed or dotted, and stay that way in a project file', async ({ page }) => {
   const size = await newDesign(page)
   await page.keyboard.press('u')
