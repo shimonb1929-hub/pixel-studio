@@ -70,6 +70,27 @@ test('the page can be a gradient, turned with the dots on it, and it comes back 
   expect(distance(await designPixel(page, size, 10, 150), await designPixel(page, size, 390, 150))).toBeLessThan(4)
 })
 
+test('where a page gradient fades out, a JPG shows white, never black', async ({ page }) => {
+  await newDesign(page)
+  await page.keyboard.press('v')
+  await page.getByRole('button', { name: 'Page', exact: true }).click()
+  await pagePanel(page).getByRole('radio', { name: 'Gradient' }).click()
+  // The first color, at the top, faded out completely.
+  await pagePanel(page).getByRole('slider', { name: 'See-through' }).focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Control+s')
+  const dialog = page.getByRole('dialog', { name: 'Download your design' })
+  await dialog.getByRole('radio', { name: /JPG/ }).click()
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()])
+  const top = await page.evaluate(async (base64) => {
+    const picture = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${base64}`)).blob())
+    const ctx = new OffscreenCanvas(picture.width, picture.height).getContext('2d')!
+    ctx.drawImage(picture, 0, 0)
+    return Array.from(ctx.getImageData(200, 1, 1, 1).data)
+  }, readFileSync((await download.path())!).toString('base64'))
+  expect(distance(top, [255, 255, 255])).toBeLessThan(12)
+})
+
 test('a shape gradient turns with the dots on the shape', async ({ page }) => {
   const size = await newDesign(page)
   await page.keyboard.press('u')
