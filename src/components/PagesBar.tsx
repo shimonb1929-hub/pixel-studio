@@ -155,7 +155,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
         title={t('Make other sizes')}
         description={t('Make this page again at other sizes, like a phone story, a post and a banner. Everything is moved to fit each size. Pro programs call this alternate layouts or magic resize.')}
         // On a phone the row of pages needs the room, so this is in the page options there.
-        className={several ? 'hidden sm:inline-flex' : 'inline-flex'}
+        className={several ? 'hidden md:inline-flex' : 'inline-flex'}
       >
         <button
           type="button"
@@ -193,7 +193,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
                     setMenuOpen(false)
                     item.run()
                   }}
-                  className={`block w-full rounded-lg px-3 py-2 text-start text-[13px] text-ink hover:bg-subtle aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-transparent ${item.phone ? 'sm:hidden' : ''}`}
+                  className={`block w-full rounded-lg px-3 py-2 text-start text-[13px] text-ink hover:bg-subtle aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-transparent ${item.phone ? 'md:hidden' : ''}`}
                 >
                   {item.label}
                 </button>

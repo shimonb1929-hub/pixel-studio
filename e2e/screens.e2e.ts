@@ -314,3 +314,36 @@ test.describe('menus and cards on a phone on its side', () => {
     for (const name of ['Move', 'Delete selected area']) await expectReachable(page, page.getByRole('group', { name: 'What to do with it' }).getByRole('button', { name }), name)
   })
 })
+
+// Many phones on their side are narrower than a tablet.
+for (const [width, height] of [[640, 360], [740, 360]]) {
+  test.describe(`on a small phone on its side, ${width} wide`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true })
+
+    test('the tools are at the side, and there is room for the design', async ({ page }) => {
+      await startDesign(page)
+      const tools = (await page.getByRole('navigation', { name: 'Tools' }).boundingBox())!
+      const design = (await page.getByRole('main').boundingBox())!
+      expect(tools.x + tools.width).toBeLessThanOrEqual(design.x)
+      expect(design.height).toBeGreaterThan(200)
+      // The search box and the Help button each have their own place in the top bar.
+      const search = (await page.getByRole('button', { name: 'What do you want to do?' }).boundingBox())!
+      const help = (await page.getByRole('button', { name: 'Help', exact: true }).boundingBox())!
+      expect(search.x + search.width).toBeLessThanOrEqual(help.x)
+      expect(parseFloat((await page.getByRole('button', { name: 'Zoom level' }).textContent())!)).toBeGreaterThan(10)
+      await page.getByRole('group', { name: 'Panels' }).getByRole('button', { name: 'Layers' }).tap()
+      await expectReachable(page, page.getByRole('button', { name: 'Delete layer' }), 'Delete layer')
+      await page.getByRole('button', { name: 'Close panels' }).tap()
+      // What can be done with a selected part is all in reach.
+      await page.keyboard.press('m')
+      const middle = { x: design.x + design.width / 2, y: design.y + design.height / 2 }
+      await page.mouse.move(middle.x - 30, middle.y - 20)
+      await page.mouse.down()
+      await page.mouse.move(middle.x + 30, middle.y + 20, { steps: 4 })
+      await page.mouse.up()
+      const next = page.getByRole('group', { name: 'What to do with it' }).getByRole('button')
+      await expect(next).toHaveCount(5)
+      for (const [i, button] of (await next.all()).entries()) await expectReachable(page, button, `next step ${i + 1}`)
+    })
+  })
+}

@@ -1,5 +1,12 @@
 @import 'tailwindcss';
 
+/* The tools are in a column at the side: everywhere but on a phone held upright (see PHONE_SCREEN). */
+@custom-variant side {
+  @media (width >= 48rem), (width >= 35rem) and (height <= 500px) {
+    @slot;
+  }
+}
+
 @theme {
   --font-sans: 'Inter Variable', 'Pixel UI Hebrew', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
