@@ -28,3 +28,11 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 export function isLetterKey(event: KeyboardEvent): boolean {
   return [...event.key].length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey
 }
+
+// Shortcuts for the whole program also work from a text box (Alt is left out: with Ctrl it writes
+// letters on many keyboards). Without this, Ctrl+S would save the web page instead of the design.
+const EVERYWHERE = new Set(['KeyS', 'KeyP', 'KeyF', 'KeyK', 'KeyO', 'Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract', 'Digit0', 'Numpad0'])
+
+export function worksWhileTyping(event: KeyboardEvent): boolean {
+  return event.key === 'F1' || ((event.ctrlKey || event.metaKey) && !event.altKey && EVERYWHERE.has(event.code))
+}

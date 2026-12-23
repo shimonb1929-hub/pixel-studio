@@ -176,7 +176,7 @@ import { photoOnMainThing, smartCropFrame } from './editor/smartPhoto.ts'
 import { usePen } from './hooks/usePen.ts'
 import { useInstallApp } from './hooks/useInstallApp.ts'
 import { useElementSize } from './hooks/useElementSize.ts'
-import { isLetterKey, isTypingTarget, shortcut } from './keys.ts'
+import { isLetterKey, isTypingTarget, shortcut, worksWhileTyping } from './keys.ts'
 import type { SizePreset } from './presets.ts'
 import { DEFAULT_FONT, loadFont, nearestWeight, onFontsLoaded } from './text/fonts.ts'
 import { hasRtlLetters, resolveAlign } from './text/layout.ts'
@@ -459,13 +459,22 @@ type TextDefaults = Omit<TextStyle, 'size'> & { size: number | null }
 // True if typing changed nothing worth an undo step.
 function sameText(a: TextLayer, b: TextLayer): boolean {
   const round = (box: TransformBox) => [box.cx, box.cy, box.width, box.height, box.rotation].map((n) => n.toFixed(3)).join()
-  return a.text === b.text && a.wrap === b.wrap && JSON.stringify(a.style) === JSON.stringify(b.style) && JSON.stringify(a.spans) === JSON.stringify(b.spans) && round(a.box) === round(b.box)
+  return a.text === b.text && a.wrap === b.wrap && a.styleId === b.styleId && a.along === b.along && JSON.stringify(a.style) === JSON.stringify(b.style) && JSON.stringify(a.spans) === JSON.stringify(b.spans) && round(a.box) === round(b.box)
+}
+
+// Text or a table that was typed in, with what changed meanwhile outside the typing (made see-through, locked or
+// given another name in the Layers list) kept.
+function keepingOthers<T extends Layer>(doc: EditorDocument, typed: T, original: T | null): T {
+  const now = doc.layers.find((l) => l.id === typed.id)
+  if (!original || !now) return typed
+  const { visible, locked, opacity } = now
+  return { ...typed, visible, locked, opacity, name: now.name === original.name ? typed.name : now.name }
 }
 
 // True if a change while typing changed nothing worth an undo step.
 function sameTyping(a: TextEditState, b: TextEditState): boolean {
   if (a.cell || b.cell) return a.cell?.table === b.cell?.table
-  return sameText(a.layer, b.layer) && a.layer.styleId === b.layer.styleId && a.layer.along === b.layer.along
+  return sameText(a.layer, b.layer)
 }
 
 interface TransformState {
@@ -1620,7 +1629,7 @@ export default function App() {
     setTextEdit(null)
     if (edit.cell) {
       const { table, original } = edit.cell
-      if (table !== original) editor.change(t('Edit table'), (d) => replaceLayer(d, table))
+      if (table !== original) editor.change(t('Edit table'), (d) => replaceLayer(d, keepingOthers(d, table, original)))
       return
     }
     const { layer, original } = edit
@@ -1646,7 +1655,7 @@ export default function App() {
       return
     }
     if (empty) editor.change(t('Delete text'), (d) => removeLayer(d, layer.id))
-    else if (!original || !sameText(layer, original) || named.name !== original.name) editor.change(t('Edit text'), (d) => replaceLayer(d, named))
+    else if (!original || !sameText(layer, original) || named.name !== original.name) editor.change(t('Edit text'), (d) => replaceLayer(d, keepingOthers(d, named, original)))
   }
 
   function changeTextStyle(patch: Partial<TextStyle>, label: string, mergeKey?: string) {
@@ -3210,6 +3219,7 @@ export default function App() {
       setDialog('batch')
     },
     addLink: () => {
+      settle()
       const d = current()
       if (d && activeLayer(d)) setDialog('link')
     },
@@ -3615,6 +3625,7 @@ export default function App() {
       setAdjustFocus({ part, at: Date.now() })
     },
     showEffects: () => {
+      finishText()
       if (!current()) return
       if (tool !== 'move' && tool !== 'shape' && tool !== 'text') setTool('move')
       setEffectsOpen(true)
@@ -3662,14 +3673,14 @@ export default function App() {
     wordsIntoShapes: () => void wordsIntoShapes(),
     makeBrush: () => makeBrush(),
     stepsBetween: () => {
-      const ids = targets()
       settle()
+      const ids = targets()
       if (tool !== 'move') setTool('move')
       steps.start(ids)
     },
     makeCopies: () => {
-      const ids = targets()
       settle()
+      const ids = targets()
       if (tool !== 'move') setTool('move')
       repeat.start(ids)
     },
@@ -3764,7 +3775,7 @@ export default function App() {
         // while typing, where Alt can switch keyboard languages or make letters).
         if (hasDoc && !dialogOpen && !isTypingTarget(event.target)) event.preventDefault()
       }
-      if (dialogOpen || isTypingTarget(event.target)) return
+      if (dialogOpen || (isTypingTarget(event.target) && !worksWhileTyping(event))) return
       const c = commandsRef.current
       const mod = event.ctrlKey || event.metaKey
       // event.code names the physical key, so shortcuts work with any keyboard language.
