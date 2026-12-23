@@ -4792,7 +4792,7 @@ export default function App() {
       />}
 
       {/* On a phone the tools sit in a row under the design; on wider screens, in a column beside it. */}
-      <div className="flex min-h-0 flex-1 flex-col-reverse gap-2 px-2 pb-2 md:flex-row md:gap-3 md:px-3 md:pb-3">
+      <div className="flex min-h-0 flex-1 flex-col-reverse gap-2 px-2 pb-2 side:flex-row side:gap-3 side:px-3 side:pb-3">
         {doc && <ToolDock tool={tool} onToolChange={setTool} onAddPhoto={commands.addPhoto} />}
 
         <main
@@ -5243,7 +5243,7 @@ export default function App() {
       </div>
 
       {doc && videoMode && videoScene && (
-        <div className="shrink-0 px-2 pb-2 md:px-3 md:pb-3">
+        <div className="shrink-0 px-2 pb-2 side:px-3 side:pb-3">
           <VideoTimeline
             doc={doc}
             revision={editor.revision}

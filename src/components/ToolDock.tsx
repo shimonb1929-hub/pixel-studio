@@ -50,10 +50,10 @@ function dockLayout(height: number, buttons: number, groups: number): DockLayout
 }
 
 const LAYOUT_CLASS: Record<DockLayout, string> = {
-  captions: 'md:w-[72px] md:flex-col',
-  column: 'md:w-[72px] md:flex-col',
-  two: 'md:grid md:w-[136px] md:grid-cols-2 md:content-start',
-  three: 'md:grid md:w-[200px] md:grid-cols-3 md:content-start',
+  captions: 'side:w-[72px] side:flex-col',
+  column: 'side:w-[72px] side:flex-col',
+  two: 'side:grid side:w-[136px] side:grid-cols-2 side:content-start',
+  three: 'side:grid side:w-[200px] side:grid-cols-3 side:content-start',
 }
 
 const BUTTON =
@@ -81,13 +81,13 @@ export function ToolDock({ tool, onToolChange, onAddPhoto }: ToolDockProps) {
       // On a phone the tools sit in a row along the bottom, under your thumb; slide it to see them all.
       // Wider screens have the tools at the side, in as many columns as it takes for all of them to
       // fit the height of the window. Only on a very short window does it scroll, gently.
-      className={`flex w-full shrink-0 items-center gap-0.5 overflow-x-auto overflow-y-hidden rounded-card border border-line bg-surface p-1.5 shadow-card md:overflow-x-hidden md:overflow-y-auto ${LAYOUT_CLASS[layout]}`}
+      className={`flex w-full shrink-0 items-center gap-0.5 overflow-x-auto overflow-y-hidden rounded-card border border-line bg-surface p-1.5 shadow-card side:overflow-x-hidden side:overflow-y-auto ${LAYOUT_CLASS[layout]}`}
     >
       {shown.map(({ id, name, label, key, icon: Icon, description, pro, group }, index) => (
         <Fragment key={id}>
-          {index > 0 && shown[index - 1].group !== group && layout === 'column' && <div role="separator" className="mx-1 h-8 w-px shrink-0 bg-line md:mx-0 md:my-1 md:h-px md:w-8" />}
+          {index > 0 && shown[index - 1].group !== group && layout === 'column' && <div role="separator" className="mx-1 h-8 w-px shrink-0 bg-line side:mx-0 side:my-1 side:h-px side:w-8" />}
           {layout === 'captions' && (index === 0 || shown[index - 1].group !== group) && (
-            <span aria-hidden className="hidden whitespace-nowrap pb-1 pt-2.5 text-[10px] font-semibold uppercase tracking-wide text-ink-3 md:block">
+            <span aria-hidden className="hidden whitespace-nowrap pb-1 pt-2.5 text-[10px] font-semibold uppercase tracking-wide text-ink-3 side:block">
               {groupCaption(group)}
             </span>
           )}
@@ -141,7 +141,7 @@ export function ToolDock({ tool, onToolChange, onAddPhoto }: ToolDockProps) {
           aria-expanded={showAll}
           data-tour="more-tools"
           onClick={() => setShowAll(!showAll)}
-          className={`${BUTTON} text-ink-3 hover:bg-subtle hover:text-ink ${layout === 'captions' || layout === 'column' ? 'md:mt-1' : ''}`}
+          className={`${BUTTON} text-ink-3 hover:bg-subtle hover:text-ink ${layout === 'captions' || layout === 'column' ? 'side:mt-1' : ''}`}
         >
           {showAll ? <X size={20} strokeWidth={1.75} /> : <Ellipsis size={20} strokeWidth={1.75} />}
           {showAll ? t('Fewer') : t('More')}
