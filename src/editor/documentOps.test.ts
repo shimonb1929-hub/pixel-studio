@@ -46,6 +46,24 @@ const design = (): EditorDocument => ({
   selection: null,
 })
 
+describe('guide lines', () => {
+  const guided = () => ({ ...design(), layers: [star()], guides: { x: [100, 390], y: [50] } })
+
+  it('stay with what they mark when the design is cropped, resized, turned or flipped', () => {
+    // 390 ends up past the new edge, so it goes away.
+    expect(cropDocument(guided(), { x: 50, y: 20, width: 200, height: 100 }).guides).toEqual({ x: [50], y: [30] })
+    expect(resizeDocument(guided(), 800, 600).guides).toEqual({ x: [200, 780], y: [100] })
+    expect(rotateDocument(guided(), 1).guides).toEqual({ x: [250], y: [100, 390] })
+    expect(rotateDocument(guided(), -1).guides).toEqual({ x: [50], y: [300, 10] })
+    expect(flipDocument(guided(), 'horizontal').guides).toEqual({ x: [300, 10], y: [50] })
+    expect(flipDocument(guided(), 'vertical').guides).toEqual({ x: [100, 390], y: [250] })
+  })
+
+  it('a design without any keeps having none', () => {
+    expect(flipDocument({ ...design(), layers: [star()] }, 'vertical')).not.toHaveProperty('guides')
+  })
+})
+
 describe('whole-design changes on objects', () => {
   it('crop slides every box', () => {
     const cropped = cropDocument(design(), { x: 50, y: 20, width: 200, height: 100 })

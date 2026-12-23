@@ -77,9 +77,11 @@ export function commitTransform(doc: EditorDocument, session: TransformSession, 
   ctx.drawImage(base, layer.x - target.x, layer.y - target.y)
   for (const part of patchParts(session)) ctx.drawImage(part.canvas, part.x - target.x, part.y - target.y)
   const m = multiplyAffine(translateAffine(-target.x, -target.y), matrix)
+  ctx.save()
   ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f)
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(source, 0, 0)
+  ctx.restore()
 
   const next = replaceLayer(doc, { ...layer, canvas, x: target.x, y: target.y })
   // The selection outline follows the picture: from design to source, then through the transform.

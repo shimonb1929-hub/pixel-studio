@@ -112,12 +112,15 @@ export function mergeLayers(doc: EditorDocument, ids: string[], name: string): E
   const height = Math.max(1, Math.min(MAX_LAYER_SIDE, Math.ceil(area.y + area.height) - y))
   const canvas = createCanvas(width, height)
   const ctx = getContext2d(canvas)
+  // Undone afterwards, so later painting on the joined picture lands where it should.
+  ctx.save()
   ctx.imageSmoothingQuality = 'high'
   ctx.translate(-x, -y)
   for (const layer of joined) {
     ctx.globalAlpha = layer.opacity
     drawLayer(ctx, doc, layer)
   }
+  ctx.restore()
   const top = joined[joined.length - 1]
   const merged = layerFromCanvas(name, canvas, x, y)
   const gone = new Set(joined.map((l) => l.id))

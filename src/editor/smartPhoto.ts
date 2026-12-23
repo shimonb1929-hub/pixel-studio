@@ -115,11 +115,13 @@ export function straightenLayer(layer: PixelLayer, degrees: number, page: { widt
   // Drawn as the box would show it, seen from the frame: flips undone, then turned and grown.
   const flipX = Math.sign(box.width)
   const flipY = Math.sign(box.height)
+  ctx.save()
   ctx.translate(size.width / 2, size.height / 2)
   ctx.scale(size.density * flipX, size.density * flipY)
   ctx.rotate((degrees * Math.PI) / 180)
   ctx.scale(turned.width / source.width, turned.height / source.height)
   ctx.drawImage(source, -source.width / 2, -source.height / 2)
+  ctx.restore()
   return { ...boxed, canvas, box: { ...box, rotation: quarterTurn(box.rotation) } }
 }
 

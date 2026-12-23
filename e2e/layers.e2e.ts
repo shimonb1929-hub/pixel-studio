@@ -210,3 +210,69 @@ test('each row has its own trash can, and Pick several picks layers with a tap e
   await expect(layerButton(page, 'Rectangle 3')).toHaveAttribute('aria-pressed', 'true')
   await expect(layerButton(page, 'Rectangle 1')).toHaveAttribute('aria-pressed', 'true')
 })
+
+// A canvas keeps its context, so turning, flipping or joining must not leave it shifted or mirrored for
+// whatever is painted on it next.
+test('painting lands where the brush is after joining, flipping, turning or moving a selected part', async ({ page }) => {
+  const size = await newDesign(page)
+  const run = async (name: string) => {
+    await page.keyboard.press('Control+k')
+    await page.getByRole('combobox', { name: 'What do you want to do?' }).fill(name)
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('combobox', { name: 'What do you want to do?' })).toHaveCount(0)
+  }
+  const blank: [number, number, number] = [255, 255, 255]
+  // Paints a line through `y`, checks it is there and nowhere else, and takes it back.
+  const paintAndUndo = async (y: number, elsewhere: [number, number][], kept: [number, number]) => {
+    await page.keyboard.press('b')
+    await page.getByRole('button', { name: 'Blue', exact: true }).click()
+    await drag(page, size, [[150, y], [250, y]])
+    expect((await designPixel(page, size, 200, y))[2], 'painted under the brush').toBeGreaterThan(200)
+    expect((await designPixel(page, size, 200, y))[0], 'painted under the brush').toBeLessThan(120)
+    for (const [ex, ey] of elsewhere) expectColor(await designPixel(page, size, ex, ey), blank)
+    await page.keyboard.press('Control+z')
+    expectColor(await designPixel(page, size, 200, y), blank)
+    expect((await designPixel(page, size, ...kept))[0], 'what was there before is still there').toBeLessThan(120)
+  }
+
+  // Two drawings, each as big as the page, the upper one see-through.
+  await drag(page, size, [[60, 220], [100, 220]])
+  await page.getByRole('button', { name: 'New layer' }).click()
+  await drag(page, size, [[300, 220], [340, 220]])
+  await page.getByRole('slider', { name: 'How solid' }).focus()
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowLeft')
+  await run('Join into one layer')
+  await expect(layerList(page).getByRole('button', { name: /^Layer: / })).toHaveCount(1)
+  await paintAndUndo(220, [[200, 180], [200, 260]], [80, 220])
+
+  await run('Flip design upside down')
+  await paintAndUndo(120, [[200, 180]], [80, 80])
+  await run('Turn design left')
+  await run('Turn design right')
+  await paintAndUndo(120, [[200, 180]], [80, 80])
+
+  // Part of the drawing, selected and moved with its handles.
+  await page.keyboard.press('m')
+  await drag(page, size, [[50, 50], [120, 110]])
+  await page.keyboard.press('v')
+  await drag(page, size, [[80, 80], [80, 180]])
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Control+d')
+  await paintAndUndo(120, [[200, 220], [200, 40]], [80, 180])
+})
+
+test('parts softly hidden stay hidden in the same place when the whole design is flipped', async ({ page }) => {
+  const size = await newDesign(page)
+  // A painted layer that fills the page, fading away at the bottom.
+  await page.getByRole('button', { name: 'New layer' }).click()
+  await page.keyboard.press('Alt+Backspace')
+  await page.keyboard.press('f')
+  await page.getByRole('region', { name: 'Fade' }).getByRole('button', { name: 'Fade bottom' }).click()
+  await expect.poll(async () => (await designPixel(page, size, 200, 296))[0]).toBeGreaterThan(230)
+  expect((await designPixel(page, size, 200, 10))[0]).toBeLessThan(60)
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: 'What do you want to do?' }).fill('Flip design upside down')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await designPixel(page, size, 200, 4))[0]).toBeGreaterThan(230)
+  expect((await designPixel(page, size, 200, 290))[0]).toBeLessThan(60)
+})
