@@ -648,7 +648,9 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [notice])
 
-  // When the window changes size, keep whatever was in the middle of the view in the middle.
+  // When the window changes size or a phone or tablet is turned, keep whatever was in the middle of
+  // the view in the middle. A design shown whole stays whole (not while typing, when the keyboard on
+  // the screen takes some of the room for a moment).
   const lastWorkspaceRef = useRef(workspace)
   useLayoutEffect(() => {
     const last = lastWorkspaceRef.current
@@ -656,7 +658,17 @@ export default function App() {
     if (!last.width || !last.height) return
     const dx = (workspace.width - last.width) / 2
     const dy = (workspace.height - last.height) / 2
-    if (dx || dy) setViewport((v) => panBy(v, dx, dy))
+    if (!dx && !dy) return
+    const design = editor.getDoc()
+    setViewport((v) => {
+      for (const allowUpscale of [false, true]) {
+        if (!design || !workspace.width || !workspace.height || textEditRef.current) break
+        const fit = (size: { width: number; height: number }) => fitViewport(design.width, design.height, size.width, size.height, { allowUpscale, padding: FIT_PADDING })
+        const was = fit(last)
+        if (Math.abs(was.zoom / v.zoom - 1) < 1e-6 && Math.hypot(was.panX - v.panX, was.panY - v.panY) < 1) return fit(workspace)
+      }
+      return panBy(v, dx, dy)
+    })
   }, [workspace])
 
   // Closing the tab asks first while changes are still being saved, or if they couldn't be saved
