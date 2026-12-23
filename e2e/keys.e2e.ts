@@ -141,14 +141,23 @@ test('the wheel moves and zooms the design over words being typed and over the b
   await page.mouse.click(at.x, at.y)
   await page.keyboard.insertText('Hello there')
   // Whether the browser was left to scroll or zoom the whole program itself.
-  await page.evaluate(() => window.addEventListener('wheel', (event) => (document.body.dataset.wheel = event.defaultPrevented ? 'ours' : 'browser')))
+  // Also how far the wheel says it turned: on sharp screens the browser reports less than was asked.
+  await page.evaluate(() =>
+    window.addEventListener('wheel', (event) => {
+      document.body.dataset.wheel = event.defaultPrevented ? 'ours' : 'browser'
+      document.body.dataset.turned = String(event.deltaY)
+    }),
+  )
+  const turned = () => page.evaluate(() => Number(document.body.dataset.turned))
   const words = page.locator('[contenteditable]')
   const zoom = page.getByRole('button', { name: 'Zoom level' })
   for (const thing of [words, zoom]) {
     const from = (await words.boundingBox())!
     await thing.hover()
     await page.mouse.wheel(0, 40)
-    await expect.poll(async () => (await words.boundingBox())!.y).toBeCloseTo(from.y - 40, 0)
+    await expect.poll(turned).toBeGreaterThan(0)
+    const moved = await turned()
+    await expect.poll(async () => (await words.boundingBox())!.y).toBeCloseTo(from.y - moved, 0)
     const before = await zoom.textContent()
     await page.keyboard.down('Control')
     await page.mouse.wheel(0, -60)

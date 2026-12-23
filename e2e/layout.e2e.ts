@@ -3,6 +3,8 @@ import { newDesign } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // The color of the line layer (handles, guides) at a point of the design, at 100% zoom.
+// The strongest color in a short stretch down from a spot: the lines are dashed, so one pixel may
+// fall in a gap.
 function overlayPixel(page: Page, width: number, height: number, x: number, y: number): Promise<number[]> {
   return page.evaluate(
     ([w, h, px, py]) => {
@@ -12,7 +14,10 @@ function overlayPixel(page: Page, width: number, height: number, x: number, y: n
       const dpr = devicePixelRatio
       const left = Math.round(((main.clientWidth - w) / 2) * dpr)
       const top = Math.round(((main.clientHeight - h) / 2) * dpr)
-      return Array.from(overlay.getContext('2d')!.getImageData(left + Math.floor(px * dpr), top + Math.floor(py * dpr), 1, 1).data)
+      const data = overlay.getContext('2d')!.getImageData(left + Math.floor(px * dpr), top + Math.floor(py * dpr), 1, 8 * dpr).data
+      let best = 0
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] > data[best + 3]) best = i
+      return Array.from(data.slice(best, best + 4))
     },
     [width, height, x, y],
   )

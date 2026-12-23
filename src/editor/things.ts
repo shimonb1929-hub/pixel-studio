@@ -89,7 +89,7 @@ export function pasteThings(doc: EditorDocument, things: Things, { dx, dy } = pa
   const added = things.layers.map((layer) => {
     const made = { ...slideLayer(copyOf(layer), dx, dy) }
     if (layer.group) {
-      if (!groups.has(layer.group.id)) groups.set(layer.group.id, { id: createId('group'), name: layer.group.name })
+      if (!groups.has(layer.group.id)) groups.set(layer.group.id, { ...layer.group, id: createId('group') })
       made.group = groups.get(layer.group.id)
     }
     // A saved text style or linked copies that aren't in this design have nothing to follow here.

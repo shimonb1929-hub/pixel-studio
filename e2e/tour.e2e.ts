@@ -1,5 +1,8 @@
 import { expect, test } from './setup.ts'
 
+// These tours paint for real, which takes a while when many tests run at once.
+test.beforeEach(() => test.setTimeout(60_000))
+
 // Guided tours start from the start screen, open a fresh design, light up and pick each tool,
 // and build things on the page while the guide talks. What they make stays, as the user's own.
 test('the tools tour lights up each tool and shows them working', async ({ page }) => {
@@ -81,6 +84,8 @@ test('the deep dive shows every tool working', async ({ page }) => {
 test('the showcase paints a whole night garden', async ({ page }) => {
   // The tour's pointer makes it with the real tools, so the layers have the tools' own names.
   await skipThrough(page, 'Night garden showcase', 14)
+  // Skipped steps still really paint, which takes a moment on a big screen. The title comes last.
+  await expect(page.getByRole('button', { name: 'Layer: Night Garden', exact: true })).toBeVisible({ timeout: 30000 })
   for (const name of ['Rectangle 1', 'Oval 1', 'Star 1', 'Star 1 copy copy copy copy', 'Drawn shape 1', 'Drawing 1', 'Star 2 copy copy', 'Night Garden'])
     await expect(page.getByRole('button', { name: `Layer: ${name}`, exact: true })).toBeVisible()
 })

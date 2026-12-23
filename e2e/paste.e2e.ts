@@ -85,7 +85,8 @@ test('copied shapes and words stay shapes and words, on another page too', async
   await page.keyboard.press('Control+v')
   await expect.poll(() => layerNames(page)).toEqual(['Hello', 'Rectangle 1', 'Hello', 'Rectangle 1'])
   // The words really are words: other programs get them as text.
-  expect(await page.evaluate(() => navigator.clipboard.read().then((items) => items[0].types.includes('image/png')))).toBe(true)
+  // They reach the computer's clipboard a moment later.
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.read().then((items) => items[0].types.includes('image/png')))).toBe(true)
 
   // On a new page, they go to the very spot they were copied from.
   await page.getByRole('button', { name: 'Add page', exact: true }).first().click()

@@ -290,9 +290,14 @@ test('the color picker takes the color you see: mixed colors and shadows too', a
     await page.keyboard.press('i')
     await clickAt(page, size, x, y)
     const seen = (await designPixel(page, size, x, y)).slice(0, 3)
-    const hex = seen.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()
-    await expect(page.getByLabel('Color code')).toHaveValue(hex)
-    return hex
+    // A soft shadow is drawn finer on a sharp screen, so a spot in it may be a hair lighter or darker.
+    const code = page.getByLabel('Color code')
+    const apart = async () => {
+      const hex = await code.inputValue()
+      return Math.max(...seen.map((v, i) => Math.abs(v - parseInt(hex.slice(i * 2, i * 2 + 2), 16))))
+    }
+    await expect.poll(apart).toBeLessThanOrEqual(4)
+    return code.inputValue()
   }
   // Yellow over blue looks dark; that is the color to get, not the yellow.
   expect(await pickAt(200, 150)).not.toBe('FACC15')
