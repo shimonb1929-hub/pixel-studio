@@ -203,6 +203,8 @@ type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'r
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
+// Room around a fitted page. On a phone the page may go nearly to the sides: every bit of it counts.
+const fitRoom = (width: number) => ({ padding: FIT_PADDING, paddingX: width < 560 ? 20 : FIT_PADDING })
 const MAX_RECENT_COLORS = 9
 const NOTICE_MS = 3500
 
@@ -1975,7 +1977,7 @@ export default function App() {
     // The newest size, even when called after waiting (opening a file), when `workspace` from
     // back then may be out of date.
     const area = lastWorkspaceRef.current
-    return fitViewport(next.width, next.height, area.width, area.height, { allowUpscale, padding: FIT_PADDING })
+    return fitViewport(next.width, next.height, area.width, area.height, { allowUpscale, ...fitRoom(area.width) })
   }
 
   // `stored` means the design is already kept in this browser (it was opened from Your designs).
@@ -2001,7 +2003,7 @@ export default function App() {
     const element = workspaceRef.current
     const size = element ? { width: element.clientWidth, height: element.clientHeight } : workspace
     if (!fitPending || !size.width || !size.height) return
-    setViewport(fitViewport(fitPending.width, fitPending.height, size.width, size.height, { allowUpscale: false, padding: FIT_PADDING }))
+    setViewport(fitViewport(fitPending.width, fitPending.height, size.width, size.height, { allowUpscale: false, ...fitRoom(size.width) }))
     // When `workspace` catches up, the view is already right for it.
     lastWorkspaceRef.current = size
     setFitPending(null)

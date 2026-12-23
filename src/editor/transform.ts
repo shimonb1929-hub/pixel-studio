@@ -178,12 +178,44 @@ export function rotateBox90(box: TransformBox, direction: 1 | -1): TransformBox 
 // (text, whose height always fits its lines).
 export type EdgeHandles = boolean | 'sides'
 
-export function hitHandle(box: TransformBox, point: Point, zoom: number, options: { rotate: boolean; edges?: EdgeHandles }): Handle | null {
+// The frame drawn around a picked thing. Something tiny on screen gets a frame a little bigger than
+// itself: the handles then stand around it instead of on top of it, and there is room to take hold of
+// the thing and move it, with a finger too.
+const SMALLEST_FRAME = 36
+export function frameAround(box: TransformBox, zoom: number): TransformBox {
+  const least = SMALLEST_FRAME / zoom
+  if (Math.abs(box.width) >= least && Math.abs(box.height) >= least) return box
+  return { ...box, width: atLeast(box.width, least), height: atLeast(box.height, least) }
+}
+
+// How far the frame's handle is from the thing's own corner or side, so resizing starts without a jump.
+export function frameGap(box: TransformBox, handle: Handle, zoom: number): Point {
+  if (handle === 'move' || handle === 'rotate') return { x: 0, y: 0 }
+  const [hx, hy] = HANDLE_SIGNS[handle]
+  const own = boxPoint(box, hx, hy)
+  const framed = boxPoint(frameAround(box, zoom), hx, hy)
+  return { x: framed.x - own.x, y: framed.y - own.y }
+}
+
+// The handles in the middle of short sides would hide a small thing: its corners are enough there.
+export function showsHandle(box: TransformBox, zoom: number, edges: EdgeHandles, sx: number, sy: number): boolean {
+  if (sx !== 0 && sy !== 0) return true
+  if (edges === false || (edges === 'sides' && sx === 0)) return false
+  return edges === 'sides' || Math.abs(sx === 0 ? box.width : box.height) * zoom >= SMALLEST_FRAME
+}
+
+export function hitHandle(own: TransformBox, point: Point, zoom: number, options: { rotate: boolean; edges?: EdgeHandles }): Handle | null {
   const grab = 9 / zoom
+  // Only things that can be turned get a frame; the crop frame is always exactly what is kept.
+  const box = options.rotate ? frameAround(own, zoom) : own
   if (options.rotate) {
     const knob = rotationKnob(box, zoom)
     if (Math.hypot(point.x - knob.x, point.y - knob.y) <= grab) return 'rotate'
   }
+  const local = rotate(point.x - box.cx, point.y - box.cy, -box.rotation)
+  // Well inside, it always moves, even when everything is so small that a handle is near as well.
+  const deep = (side: number) => Math.max(Math.abs(side) / 4, Math.abs(side) / 2 - grab)
+  if (options.rotate && Math.abs(local.x) <= deep(box.width) && Math.abs(local.y) <= deep(box.height)) return 'move'
   // The nearest handle wins, corners first, so small boxes still resize from the handle under the pointer.
   let nearest: Handle | null = null
   let nearestDistance = grab
@@ -192,6 +224,7 @@ export function hitHandle(box: TransformBox, point: Point, zoom: number, options
     // With a fixed shape (like a square crop), only the corners can resize.
     if (options.edges === false && (sx === 0 || sy === 0)) continue
     if (options.edges === 'sides' && sx === 0) continue
+    if (options.rotate && !showsHandle(own, zoom, options.edges ?? true, sx, sy)) continue
     const p = boxPoint(box, sx, sy)
     const distance = Math.hypot(point.x - p.x, point.y - p.y)
     if (distance <= nearestDistance && (nearest === null || distance < nearestDistance)) {
@@ -200,7 +233,6 @@ export function hitHandle(box: TransformBox, point: Point, zoom: number, options
     }
   }
   if (nearest) return nearest
-  const local = rotate(point.x - box.cx, point.y - box.cy, -box.rotation)
   if (Math.abs(local.x) <= Math.abs(box.width) / 2 && Math.abs(local.y) <= Math.abs(box.height) / 2) return 'move'
   // Just outside a corner, dragging turns the box, like in most design programs.
   if (options.rotate) {

@@ -8,6 +8,8 @@ import {
   describeChange,
   dragHandle,
   flipBox,
+  frameAround,
+  frameGap,
   hitHandle,
   multiplyAffine,
   normalizeAngle,
@@ -127,6 +129,17 @@ describe('hitHandle', () => {
     expect(hitHandle(small, { x: 110, y: 105 }, 1, { rotate: false })).toBe('se')
     expect(hitHandle(small, { x: 105, y: 100 }, 1, { rotate: false })).toBe('n')
     expect(hitHandle(small, { x: 101, y: 101 }, 1, { rotate: false })).toBe('nw')
+  })
+
+  it('gives a tiny thing a frame around it, so it can still be moved', () => {
+    const star = { cx: 100, cy: 100, width: 10, height: 10, rotation: 0 }
+    expect(hitHandle(star, { x: 104, y: 97 }, 1, { rotate: true })).toBe('move')
+    expect(hitHandle(star, { x: 118, y: 118 }, 1, { rotate: true })).toBe('se')
+    // No handles in the middle of its sides: they would only be in the way.
+    expect(hitHandle(star, { x: 100, y: 114 }, 1, { rotate: true })).toBe('move')
+    expect(frameGap(star, 'se', 1)).toEqual({ x: 13, y: 13 })
+    // Close up it is big enough again.
+    expect(frameAround(star, 8)).toBe(star)
   })
 
   it('makes handles the same size on screen at any zoom', () => {

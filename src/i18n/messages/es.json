@@ -3763,7 +3763,6 @@
  "Draw a sun and a hill, color them, and move them around.": "Dibuja un sol y una colina, coloréalos y muévelos.",
  "Draw a wide hill along the bottom.": "Dibuja una colina ancha a lo largo de la parte de abajo.",
  "Draw the roof here.": "Dibuja el tejado aquí.",
- "Draw the walls, a little over the roof.": "Dibuja las paredes, un poco por encima del tejado.",
  "Drawing shapes": "Dibujar formas",
  "Every book has a name. Press *Text*.": "Todo libro tiene un nombre. Pulsa *Texto*.",
  "Every video starts with an idea. Press *Text*.": "Todo vídeo empieza con una idea. Pulsa *Texto*.",
@@ -3788,7 +3787,7 @@
  "How should one scene turn into the next? Try *Circle*.": "¿Cómo debe pasar una escena a la siguiente? Prueba *Círculo*.",
  "How should they come in? Try *Drop and bounce*.": "¿Cómo deben entrar? Prueba *Caer y rebotar*.",
  "Is there a little spot you don’t like? Press *{tool}*.": "¿Hay una manchita que no te gusta? Pulsa *{tool}*.",
- "Join us!": "¡Ven a celebrar!",
+ "Our party": "¡Fiesta!",
  "Just watch": "Solo mirar",
  "Just watch: {lesson}": "Solo mirar: {lesson}",
  "Keep working on this": "Seguir con esto",
@@ -3879,7 +3878,7 @@
  "Practice colors": "Colores para practicar",
  "Press *Add page numbers*.": "Pulsa *Añadir números de página*.",
  "Press *Apply* to keep it.": "Pulsa *Aplicar* para guardarlo.",
- "Press *Arrange*, to move it around.": "Pulsa *Organizar* para moverlo.",
+ "Press *Arrange*, to move it around.": "Pulsa *Organizar* para moverla.",
  "Press *Center*. Right in the middle!": "Pulsa *Centro*. ¡Justo en medio!",
  "Press *Download*. *Page* is best for printing. Have a look, then close it.": "Pulsa *Descargar*. *Página* es lo mejor para imprimir. Échale un vistazo y luego ciérralo.",
  "Press *Download*. *Page* saves your whole book to print. Have a look, then close it.": "Pulsa *Descargar*. *Página* guarda todo tu libro para imprimir. Échale un vistazo y luego ciérralo.",
@@ -3961,5 +3960,8 @@
  "Your photo in a star": "Tu foto en una estrella",
  "Your photo is a star now!": "¡Tu foto ya es una estrella!",
  "Your sign is ready to hang up!": "¡Tu cartel está listo para colgar!",
- "{done} of {total} done": "{done} de {total} hechas"
+ "{done} of {total} done": "{done} de {total} hechas",
+ "Let’s make a card! Click the empty page.": "¡Vamos a hacer una tarjeta! Haz clic en la página vacía.",
+ "Let’s draw the night. Click the empty page.": "Vamos a dibujar la noche. Haz clic en la página vacía.",
+ "Draw the walls, so they cover the bottom of the roof.": "Dibuja las paredes, que tapen la parte de abajo del tejado."
 }

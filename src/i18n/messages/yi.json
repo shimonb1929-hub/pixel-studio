@@ -3763,7 +3763,6 @@
  "Draw a sun and a hill, color them, and move them around.": "צייכנט א זון און א בערגל, פארבט זיי, און רוקט זיי ארום.",
  "Draw a wide hill along the bottom.": "צייכנט א ברייט בערגל אונטן אויפן בלאט.",
  "Draw the roof here.": "צייכנט דא דעם דאך.",
- "Draw the walls, a little over the roof.": "צייכנט די ווענט, א ביסל איבערן דאך.",
  "Drawing shapes": "צייכענען פארמען",
  "Every book has a name. Press *Text*.": "יעדער בוך האט א נאמען. דריקט *טעקסט*.",
  "Every video starts with an idea. Press *Text*.": "יעדע ווידעא הייבט זיך אן מיט א געדאנק. דריקט *טעקסט*.",
@@ -3788,7 +3787,7 @@
  "How should one scene turn into the next? Try *Circle*.": "ווי אזוי זאל איין סצענע אריבערגיין צו די צווייטע? פרובירט *קרייז*.",
  "How should they come in? Try *Drop and bounce*.": "ווי אזוי זאלן זיי אריינקומען? פרובירט *פאלן און אפשפרינגען*.",
  "Is there a little spot you don’t like? Press *{tool}*.": "דא א קליינער פלעק וואס געפעלט אייך נישט? דריקט *{tool}*.",
- "Join us!": "קומט זיך פרייען!",
+ "Our party": "די שמחה",
  "Just watch": "נאר צוקוקן",
  "Just watch: {lesson}": "נאר צוקוקן: {lesson}",
  "Keep working on this": "ווייטער ארבעטן דערויף",
@@ -3879,7 +3878,7 @@
  "Practice colors": "קאלירן צו פראקטיצירן",
  "Press *Add page numbers*.": "דריקט *לייג צו בלאט נומערן*.",
  "Press *Apply* to keep it.": "דריקט *באשטעטיגן* עס צו האלטן.",
- "Press *Arrange*, to move it around.": "דריקט *ארדענען*, צו רוקן די זון.",
+ "Press *Arrange*, to move it around.": "דריקט *ארדענען*, עס ארומצורוקן.",
  "Press *Center*. Right in the middle!": "דריקט *מיטן*. פונקט אינמיטן!",
  "Press *Download*. *Page* is best for printing. Have a look, then close it.": "דריקט *אראפלאדן*. *בלאט* איז דאס בעסטע פאר פרינטן. קוקט עס אן, און פארמאכט עס.",
  "Press *Download*. *Page* saves your whole book to print. Have a look, then close it.": "דריקט *אראפלאדן*. *בלאט* האלט אייער גאנצן בוך צו פרינטן. קוקט עס אן, און פארמאכט עס.",
@@ -3961,5 +3960,8 @@
  "Your photo in a star": "אייער פאטא אין א שטערן",
  "Your photo is a star now!": "אייער פאטא איז יעצט א שטערן!",
  "Your sign is ready to hang up!": "אייער שילד איז גרייט אויפצוהענגען!",
- "{done} of {total} done": "{done} פון {total} געענדיגט"
+ "{done} of {total} done": "{done} פון {total} געענדיגט",
+ "Let’s make a card! Click the empty page.": "לאמיר מאכן א קארטל! קליקט אויפן ליידיגן בלאט.",
+ "Let’s draw the night. Click the empty page.": "לאמיר צייכענען די נאכט. קליקט אויפן ליידיגן בלאט.",
+ "Draw the walls, so they cover the bottom of the roof.": "צייכנט די ווענט, אז זיי זאלן צודעקן דעם אונטערשטן טייל פון דאך."
 }

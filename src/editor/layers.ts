@@ -1,4 +1,5 @@
 import type { EditorDocument, Layer, LayerGroup, PixelLayer, ShapeLayer } from './types.ts'
+import { nextNumberedName } from './fileNames.ts'
 import { t } from '../i18n/i18n.ts'
 
 // Small, pure steps for changing the layer stack. Each returns a new document and leaves the
@@ -10,11 +11,7 @@ export function activeLayer(doc: EditorDocument): Layer | undefined {
 
 // "Drawing 4" when the highest numbered drawing so far is "Drawing 3".
 export function nextLayerName(layers: Layer[]): string {
-  const highest = layers.reduce((max, layer) => {
-    const match = /^Drawing (\d+)$/.exec(layer.name)
-    return match ? Math.max(max, Number(match[1])) : max
-  }, 0)
-  return `Drawing ${highest + 1}`
+  return nextNumberedName(t('Drawing'), layers.map((l) => l.name))
 }
 
 // Puts a layer just above the active one (above its whole group, if it's in one; on top of

@@ -352,9 +352,9 @@ export function slide(id: string, say: Say, label: () => string, to: number, opt
 // Words
 
 // Click on the page and type. Done after a couple of letters and a little pause.
-export function type(keep: string, say: Say, sample: () => string, spot: PagePoint): LessonStep {
+export function type(keep: string, say: Say, sample: () => string, spot: PagePoint, rtlSpot: PagePoint = [1 - spot[0], spot[1]]): LessonStep {
   // Hebrew and Yiddish words grow the other way, so they start from the other side.
-  const at: PagePoint = isRtl() ? [1 - spot[0], spot[1]] : spot
+  const at = isRtl() ? rtlSpot : spot
   const [left, right] = isRtl() ? [at[0] - 0.4, at[0] + 0.04] : [at[0] - 0.04, at[0] + 0.4]
   return {
     id: `type-${keep}`,

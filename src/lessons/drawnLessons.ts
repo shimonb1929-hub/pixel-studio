@@ -4,7 +4,7 @@ import { button, choose, color, copy, curveCorner, dots, draw, effect, fadeAway,
 
 // The lessons where a picture is drawn from nothing.
 
-const shapesAgain = () => press('shape', () => t('Press *Shapes* again.'), 'shapes-again')
+const shapesAgain = (id = 'shapes-again') => press('shape', () => t('Press *Shapes* again.'), id)
 
 export const sunnySteps = (): LessonStep[] => [
   press('shape', () => t('Hi! Let’s draw a sun. Press *Shapes*.')),
@@ -60,11 +60,11 @@ export const houseSteps = (): LessonStep[] => [
   color('roof', () => t('Color the roof.'), () => t('Red'), '#ef4444'),
   shapesAgain(),
   choose('rectangle', () => t('Now pick *Rectangle*.'), () => t('Rectangle'), { tool: 'shape' }),
-  draw('walls', () => t('Draw the walls, a little over the roof.'), [0.33, 0.42], [0.67, 0.86]),
+  draw('walls', () => t('Draw the walls, so they cover the bottom of the roof.'), [0.33, 0.42], [0.67, 0.86]),
   color('walls', () => t('Pick a color for the walls.'), () => t('Peach'), '#f3d2b3'),
-  pick('roof', () => t('The walls are hiding the roof. Click the roof.'), [0.5, 0.33]),
+  pick('roof', () => t('The walls are hiding the roof. Click the roof.'), [0.43, 0.37]),
   button('front', () => t('Press *To front*. Now the roof is on top!'), () => `[data-quickbar] ${named(t('To front'))}`, { done: (run) => run.doc()?.layers.at(-1)?.id === run.thing('roof')?.id, picked: 'roof' }),
-  shapesAgain(),
+  shapesAgain('shapes-window'),
   draw('window', () => t('Draw a small window.'), [0.385, 0.62], [0.455, 0.74]),
   color('window', () => t('Make the window light up.'), () => t('Yellow'), '#facc15'),
   copy('window', 'window2', () => t('One more window. Press *Make a copy*.')),
@@ -72,7 +72,7 @@ export const houseSteps = (): LessonStep[] => [
 ]
 
 export const nightSteps = (): LessonStep[] => [
-  pickThePage(() => t('Click where the page is empty.')),
+  pickThePage(() => t('Let’s draw the night. Click the empty page.')),
   choose('page-gradient', () => t('A sky has more than one color. Pick *Gradient*.'), () => t('Gradient'), { within: `section${named(t('Page'))}`, panel: 'settings', picked: 'page' }),
   gradient('page', () => t('Pick *Night sky*, or any colors you like.'), () => t('Night sky')),
   press('shape', () => t('Now the moon. Press *Shapes*.')),

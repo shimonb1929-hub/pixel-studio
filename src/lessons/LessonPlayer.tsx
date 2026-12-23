@@ -158,6 +158,8 @@ export function LessonPlayer({ lesson, host, watch = false, next, onNext, onAll,
 
   const finish = useCallback(() => {
     setPhase('end')
+    // On a phone the panels cover the page: they step aside, so what was made is in view.
+    findOnScreen('[data-tour="close-panels"]')?.click()
     markDone(lesson.id)
     play('sparkle')
     void say(lesson.end())
@@ -311,7 +313,7 @@ export function LessonPlayer({ lesson, host, watch = false, next, onNext, onAll,
       <LessonBar>
         <section
           aria-label={lesson.title()}
-          className={`pointer-events-auto flex w-full max-w-[860px] items-center gap-3 overflow-hidden rounded-2xl border bg-surface px-3 py-2.5 shadow-float transition-colors duration-200 md:gap-4 md:px-4 ${phase === 'done' ? 'border-success/50' : 'border-line'} relative`}
+          className={`pointer-events-auto flex w-full max-w-[860px] flex-wrap items-center gap-x-3 gap-y-1 overflow-hidden sm:flex-nowrap rounded-2xl border bg-surface px-3 py-2.5 shadow-float transition-colors duration-200 md:gap-4 md:px-4 ${phase === 'done' ? 'border-success/50' : 'border-line'} relative`}
         >
           <span
             aria-hidden
@@ -322,7 +324,7 @@ export function LessonPlayer({ lesson, host, watch = false, next, onNext, onAll,
           <p role="status" className="min-w-0 flex-1 text-[16px] font-medium leading-snug text-ink md:text-[18px]">
             <Words line={now.say} />
           </p>
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex w-full shrink-0 items-center justify-end gap-0.5 sm:w-auto">
             {auto ? (
               <Button
                 variant="secondary"
@@ -341,7 +343,7 @@ export function LessonPlayer({ lesson, host, watch = false, next, onNext, onAll,
                 tip={{ title: t('Show me'), description: t('The guide does this step for you, so you can see how. Then you go on.'), pro: false }}
               >
                 <MousePointer2 size={16} />
-                <span className="hidden sm:inline">{t('Show me')}</span>
+                {t('Show me')}
               </Button>
             )}
             <Tooltip title={sounds ? t('Sound on') : t('Sound off')} description={t('Turn the voice and the little sounds on or off. The words stay on the screen.')}>
@@ -373,7 +375,8 @@ export function LessonPlayer({ lesson, host, watch = false, next, onNext, onAll,
 
 // Keeps the bar at the top of the design, where the tool's own hint usually sits, so it never
 // covers a button or a panel.
-function LessonBar({ children }: { children: React.ReactNode }) {
+// Over the top of the page. `low` puts it at the bottom on a phone, so what was made stays in view.
+function LessonBar({ children, low = false }: { children: React.ReactNode; low?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     let frame = 0
@@ -385,16 +388,18 @@ function LessonBar({ children }: { children: React.ReactNode }) {
       // On a small screen the buttons that open the panels come first.
       const buttons = findOnScreen('main [data-tour="open-settings"]')?.getBoundingClientRect()
       const top = buttons ? buttons.bottom + 12 : main.top + 12
-      const place = `${main.left + 12}px ${top}px ${main.width - 24}px`
+      const under = low && buttons
+      const place = `${main.left + 12}px ${under ? main.bottom : top}px ${main.width - 24}px`
       if (place === last) return
       last = place
       ref.current.style.left = `${main.left + 12}px`
-      ref.current.style.top = `${top}px`
+      ref.current.style.top = under ? 'auto' : `${top}px`
+      ref.current.style.bottom = under ? `${window.innerHeight - main.bottom + 12}px` : 'auto'
       ref.current.style.width = `${main.width - 24}px`
     }
     follow()
     return () => cancelAnimationFrame(frame)
-  }, [])
+  }, [low])
   return (
     <div ref={ref} className="pointer-events-none fixed z-[45] flex justify-center">
       {children}
@@ -579,15 +584,15 @@ function Finished({ lesson, next, onNext, onAll, onClose, motion }: { lesson: Le
           })}
         </div>
       )}
-      <LessonBar>
+      <LessonBar low>
         <section role="dialog" aria-label={lesson.end()} className={`pointer-events-auto relative w-full max-w-[860px] rounded-2xl border border-line bg-surface p-4 shadow-float ${motion ? 'lesson-card' : ''}`}>
-          <div className="flex items-start gap-3 md:gap-4">
+          <div className="flex items-center gap-3 sm:items-start md:gap-4">
             <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success/12 text-success">
               <Sparkles size={20} />
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="text-[18px] font-semibold leading-tight tracking-tight text-ink md:text-[20px]">{lesson.end()}</h2>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <div className="mt-1.5 hidden flex-wrap items-center gap-1.5 sm:flex">
                 <span className="text-[13px] text-ink-2">{t('Now you know:')}</span>
                 {lesson.learn().map((word) => (
                   <span key={word} className="flex items-center gap-1 rounded-full bg-subtle px-2.5 py-0.5 text-[13px] font-medium text-ink">

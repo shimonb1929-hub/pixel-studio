@@ -33,8 +33,11 @@ import {
   boxPoint,
   describeChange,
   dragHandle,
+  frameAround,
+  frameGap,
   HANDLE_SIGNS,
   hitHandle,
+  showsHandle,
   isIdentity,
   normalizeAngle,
   rotationKnob,
@@ -570,7 +573,8 @@ function toScreen(p: Point, viewport: Viewport): Point {
 
 // The Arrange handles or the crop frame.
 function drawBox(ctx: CanvasRenderingContext2D, box: Pick<BoxEditing, 'kind' | 'value'> & { edges: EdgeHandles }, viewport: Viewport, width: number, height: number) {
-  const corners = boxCorners(box.value).map((p) => toScreen(p, viewport))
+  const frame = box.kind === 'transform' ? frameAround(box.value, viewport.zoom) : box.value
+  const corners = boxCorners(frame).map((p) => toScreen(p, viewport))
   const outline = () => {
     ctx.beginPath()
     corners.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
@@ -610,8 +614,8 @@ function drawBox(ctx: CanvasRenderingContext2D, box: Pick<BoxEditing, 'kind' | '
     ctx.lineWidth = 1.5
     ctx.stroke()
     // The stem and round knob for turning.
-    const top = toScreen(boxPoint(box.value, 0, -1), viewport)
-    const knob = toScreen(rotationKnob(box.value, viewport.zoom), viewport)
+    const top = toScreen(boxPoint(frame, 0, -1), viewport)
+    const knob = toScreen(rotationKnob(frame, viewport.zoom), viewport)
     ctx.beginPath()
     ctx.moveTo(top.x, top.y)
     ctx.lineTo(knob.x, knob.y)
@@ -626,7 +630,8 @@ function drawBox(ctx: CanvasRenderingContext2D, box: Pick<BoxEditing, 'kind' | '
   for (const [sx, sy] of Object.values(HANDLE_SIGNS)) {
     if (!box.edges && (sx === 0 || sy === 0)) continue
     if (box.edges === 'sides' && sx === 0) continue
-    const p = toScreen(boxPoint(box.value, sx, sy), viewport)
+    if (box.kind === 'transform' && !showsHandle(box.value, viewport.zoom, box.edges, sx, sy)) continue
+    const p = toScreen(boxPoint(frame, sx, sy), viewport)
     ctx.fillStyle = '#ffffff'
     ctx.strokeStyle = '#3366ff'
     ctx.lineWidth = 1.5
@@ -2008,7 +2013,8 @@ export function CanvasView(props: CanvasViewProps) {
         // Several things always grow evenly, so nothing in them gets squashed.
         const keepProportions = arrange.kind === 'frame' || (props.arrange?.keepProportions ?? true) !== event.shiftKey
         const options = { keepProportions, snapAngle: event.shiftKey }
-        arrange.box = dragHandle(arrange.startBox, arrange.handle, arrange.start, point, options)
+        const gap = frameGap(arrange.startBox, arrange.handle, viewport.zoom)
+        arrange.box = dragHandle(arrange.startBox, arrange.handle, arrange.start, { x: point.x - gap.x, y: point.y - gap.y }, options)
         arrange.lined = null
         // A pulled edge or corner of something straight clicks into line too (Alt pulls freely).
         if (arrange.snap && !event.altKey && arrange.handle !== 'rotate' && Math.abs(normalizeAngle(arrange.startBox.rotation)) < 1e-6) {

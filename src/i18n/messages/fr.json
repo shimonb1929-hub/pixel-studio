@@ -3763,7 +3763,6 @@
  "Draw a sun and a hill, color them, and move them around.": "Dessinez un soleil et une colline, coloriez-les et déplacez-les.",
  "Draw a wide hill along the bottom.": "Dessinez une large colline tout en bas.",
  "Draw the roof here.": "Dessinez le toit ici.",
- "Draw the walls, a little over the roof.": "Dessinez les murs, un peu par-dessus le toit.",
  "Drawing shapes": "Dessiner des formes",
  "Every book has a name. Press *Text*.": "Tout livre a un nom. Appuyez sur *Texte*.",
  "Every video starts with an idea. Press *Text*.": "Toute vidéo commence par une idée. Appuyez sur *Texte*.",
@@ -3788,7 +3787,7 @@
  "How should one scene turn into the next? Try *Circle*.": "Comment passer d’une scène à l’autre ? Essayez *Cercle*.",
  "How should they come in? Try *Drop and bounce*.": "Comment doivent-ils arriver ? Essayez *Tomber et rebondir*.",
  "Is there a little spot you don’t like? Press *{tool}*.": "Une petite tache ne vous plaît pas ? Appuyez sur *{tool}*.",
- "Join us!": "Venez fêter ça !",
+ "Our party": "Notre fête",
  "Just watch": "Juste regarder",
  "Just watch: {lesson}": "Juste regarder : {lesson}",
  "Keep working on this": "Continuer sur cette page",
@@ -3879,7 +3878,7 @@
  "Practice colors": "Couleurs pour s’exercer",
  "Press *Add page numbers*.": "Appuyez sur *Ajouter des numéros de page*.",
  "Press *Apply* to keep it.": "Appuyez sur *Appliquer* pour le garder.",
- "Press *Arrange*, to move it around.": "Appuyez sur *Disposer* pour le déplacer.",
+ "Press *Arrange*, to move it around.": "Appuyez sur *Disposer* pour la déplacer.",
  "Press *Center*. Right in the middle!": "Appuyez sur *Centre*. En plein milieu !",
  "Press *Download*. *Page* is best for printing. Have a look, then close it.": "Appuyez sur *Télécharger*. *Page* convient le mieux pour imprimer. Regardez, puis fermez.",
  "Press *Download*. *Page* saves your whole book to print. Have a look, then close it.": "Appuyez sur *Télécharger*. *Page* enregistre tout votre livre à imprimer. Regardez, puis fermez.",
@@ -3961,5 +3960,8 @@
  "Your photo in a star": "Votre photo dans une étoile",
  "Your photo is a star now!": "Votre photo est maintenant une étoile !",
  "Your sign is ready to hang up!": "Votre panneau est prêt à accrocher !",
- "{done} of {total} done": "{done} sur {total} terminées"
+ "{done} of {total} done": "{done} sur {total} terminées",
+ "Let’s make a card! Click the empty page.": "Faisons une carte ! Cliquez sur la page vide.",
+ "Let’s draw the night. Click the empty page.": "Dessinons la nuit. Cliquez sur la page vide.",
+ "Draw the walls, so they cover the bottom of the roof.": "Dessinez les murs, pour qu’ils couvrent le bas du toit."
 }

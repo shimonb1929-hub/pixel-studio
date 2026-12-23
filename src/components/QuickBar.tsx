@@ -31,15 +31,17 @@ export function QuickBar({ around, width, height, actions, onMore }: QuickBarPro
   // Under the thing when there is room, otherwise above it, and always inside the view.
   const below = around.y + around.height + GAP
   const top = below + BAR_HEIGHT <= height - 56 ? below : Math.max(8, around.y - GAP - BAR_HEIGHT)
-  const middle = Math.min(Math.max(around.x + around.width / 2, 0), width)
   const items = ITEMS.map((item) => ({ ...item, action: actions.find((a) => a.id === item.id) })).filter((item) => item.action && !item.action.disabledReason)
+  // Half of the bar: its buttons (32 wide, 2 apart), its edge, and a little room beside it.
+  const half = Math.min(((items.length + 1) * 34 + 8) / 2 + 8, width / 2)
+  const middle = Math.min(Math.max(around.x + around.width / 2, half), width - half)
   return (
     <div
       role="group"
       aria-label={t('Quick choices for what is picked')}
       data-quickbar
       onPointerDown={(event) => event.stopPropagation()}
-      className="pointer-events-auto absolute z-[2] flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-line bg-surface/95 p-1 shadow-float backdrop-blur"
+      className="pointer-events-auto absolute z-[2] flex w-max -translate-x-1/2 items-center gap-0.5 rounded-xl border border-line bg-surface/95 p-1 shadow-float backdrop-blur"
       style={{ left: middle, top, height: BAR_HEIGHT, maxWidth: width - 16 }}
     >
       {items.map(({ id, label, icon: Icon, danger, action }) => (

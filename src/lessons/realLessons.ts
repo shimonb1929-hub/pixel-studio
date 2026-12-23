@@ -12,7 +12,7 @@ const exportWindow = () => 'dialog[open]'
 const download = (say: () => string) => lookInside('download', say, () => '[data-tour="download"]', exportWindow)
 
 export const cardSteps = (): LessonStep[] => [
-  pickThePage(() => t('Click where the page is empty.')),
+  pickThePage(() => t('Let’s make a card! Click the empty page.')),
   choose('page-gradient', () => t('Colors can fade into each other. Pick *Gradient*.'), () => t('Gradient'), { within: `section${named(t('Page'))}`, panel: 'settings', picked: 'page' }),
   gradient('page', () => t('Pick the colors you like best.'), () => t('Purple dream')),
   press('text', () => t('Now the big words. Press *Text*.')),
@@ -48,7 +48,7 @@ export function invitationThings(doc: EditorDocument): Record<string, Layer | un
 }
 
 export const invitationSteps = (): LessonStep[] => [
-  rewrite('title', () => t('This card is ready-made, and all of it can change. Double-click the big words and type your own.'), () => t('Join us!')),
+  rewrite('title', () => t('This card is ready-made, and all of it can change. Double-click the big words and type your own.'), () => t('Our party')),
   finishTyping('title', () => t('All done typing? Press *Arrange*.')),
   font('title', () => t('Open the fonts, and pick one you like.')),
   button('everywhere', () => t('This color is in more places on the card. Press *Change it everywhere…*'), () => '[data-tour="color"] button', {
@@ -127,7 +127,7 @@ export const photoStarSteps = (): LessonStep[] => [
   slide('photo', () => t('Slide *Photo size* to look closer.'), () => t('Photo size'), 0.12, { panel: 'settings', picked: 'star' }),
   effect('star', () => t('Pick *Sticker*. It gets a white edge, like a real one!'), () => t('Sticker')),
   press('text', () => t('Now some words next to it. Press *Text*.')),
-  type('words', () => t('Click here and type what your photo is about.'), () => t('My best day'), [0.6, 0.45]),
+  type('words', () => t('Click here and type what your photo is about.'), () => t('My best day'), [0.6, 0.45], [0.96, 0.45]),
   finishTyping('words', () => t('All done typing? Press *Arrange*.')),
   pickThePage(() => t('Click where the page is empty.')),
   color('page', () => t('Pick a color that goes well with your photo.'), () => t('Sky blue'), '#0ea5e9'),
