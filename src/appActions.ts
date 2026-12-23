@@ -170,6 +170,7 @@ export interface AppCommands {
   // Open Bigger and sharper, or Words from a picture, for the picked photo.
   upscale: () => void
   findWords: () => void
+  fixRedEyes: () => void
   // Copies of what is picked in a row, a grid, around a circle or mirrored, shown first.
   makeCopies: () => void
   // Find words in every text and table and change them.
@@ -1608,6 +1609,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
       run: c.upscale,
+    },
+    {
+      id: 'red-eyes',
+      group: 'Photo',
+      title: t('Fix red eyes'),
+      description: t('Click on an eye that came out red from the flash, and it turns dark again. The little glint stays.'),
+      keywords: ['red eye', 'redeye', 'flash', 'eyes', 'pupil'],
+      needsDocument: true,
+      run: c.fixRedEyes,
     },
     {
       id: 'find-words',

@@ -4474,5 +4474,15 @@
  "Write inside": "Écrire dedans",
  "Write inside a shape": "Écrire dans une forme",
  "Write inside the shape": "Écrire dans la forme",
- "Write words inside a shape, like on a button": "Écrire des mots dans une forme, comme sur un bouton"
+ "Write words inside a shape, like on a button": "Écrire des mots dans une forme, comme sur un bouton",
+ "Brush over a spot, a scratch or a small thing, and it is filled in from what is around it.": "Passez le pinceau sur une tache, une rayure ou une petite chose, et elle est remplie avec ce qui l’entoure.",
+ "Choose Fix spots, press Red eyes at the top, and click on each red eye. It turns dark again, and the little glint stays.": "Choisissez Réparer les taches, appuyez sur Yeux rouges en haut, puis cliquez sur chaque œil rouge. Il redevient foncé, et le petit reflet reste.",
+ "Click on an eye that came out red from the flash, and it turns dark again.": "Cliquez sur un œil devenu rouge à cause du flash, et il redevient foncé.",
+ "Click on an eye that came out red from the flash, and it turns dark again. The little glint stays.": "Cliquez sur un œil devenu rouge à cause du flash, et il redevient foncé. Le petit reflet reste.",
+ "Fix eyes that came out red in a photo": "Corriger des yeux devenus rouges sur une photo",
+ "Fix red eyes": "Corriger les yeux rouges",
+ "No red eye was found there. Click right on the red part.": "Aucun œil rouge trouvé ici. Cliquez juste sur la partie rouge.",
+ "Red eyes": "Yeux rouges",
+ "Spots": "Taches",
+ "What to fix": "Quoi corriger"
 }

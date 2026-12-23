@@ -2000,6 +2000,8 @@ interface ToolOptionsProps {
   onFillToleranceChange: (tolerance: number) => void
   healSize: number
   onHealSizeChange: (size: number) => void
+  healMode: HealMode
+  onHealModeChange: (mode: HealMode) => void
   push: PushSettings
   // Makes a brush shape from what is picked. Missing when nothing is picked.
   onMakeBrush?: () => void
@@ -2159,6 +2161,7 @@ export function ToolOptions(props: ToolOptionsProps) {
         <PushOptions settings={props.push} onChange={props.onPushChange} />
       ) : props.tool === 'heal' ? (
         <>
+          <ModeSwitch label={t('What to fix')} modes={HEAL_MODES} mode={props.healMode} onChange={props.onHealModeChange} />
           <Slider
             className="w-40 shrink-0"
             label={t("Size")}
@@ -2178,33 +2181,46 @@ export function ToolOptions(props: ToolOptionsProps) {
   )
 }
 
+// What the Fix brush takes away.
+export type HealMode = 'spots' | 'eyes'
+
+const HEAL_MODES: { value: HealMode; label: () => string; description: () => string }[] = [
+  { value: 'spots', label: () => t('Spots'), description: () => t('Brush over a spot, a scratch or a small thing, and it is filled in from what is around it.') },
+  { value: 'eyes', label: () => t('Red eyes'), description: () => t('Click on an eye that came out red from the flash, and it turns dark again.') },
+]
+
 const PUSH_MODES: { value: PushMode; label: () => string; description: () => string }[] = [
   { value: 'push', label: () => t('Push'), description: () => t('Drag to push the pixels along, like smudging wet paint.') },
   { value: 'bigger', label: () => t('Bigger'), description: () => t('Brush over a part to swell it, a little more each time.') },
   { value: 'smaller', label: () => t('Smaller'), description: () => t('Brush over a part to shrink it, a little more each time.') },
 ]
 
+// A few ways a tool can work, side by side.
+function ModeSwitch<T extends string>({ label, modes, mode, onChange }: { label: string; modes: { value: T; label: () => string; description: () => string }[]; mode: T; onChange: (mode: T) => void }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex shrink-0 gap-1 rounded-[10px] border border-line bg-subtle p-1">
+      {modes.map((m) => (
+        <Tooltip key={m.value} title={m.label()} description={m.description()} className="flex">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={mode === m.value}
+            onClick={() => onChange(m.value)}
+            className={`h-7 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${mode === m.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'}`}
+          >
+            {m.label()}
+          </button>
+        </Tooltip>
+      ))}
+    </div>
+  )
+}
+
 // Push and pull: what the brush does, how big it is and how strongly the pixels follow.
 function PushOptions({ settings, onChange }: { settings: PushSettings; onChange: (settings: PushSettings) => void }) {
   return (
     <>
-      <div role="radiogroup" aria-label={t('What the brush does')} className="flex shrink-0 gap-1 rounded-[10px] border border-line bg-subtle p-1">
-        {PUSH_MODES.map((m) => (
-          <Tooltip key={m.value} title={m.label()} description={m.description()} className="flex">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={settings.mode === m.value}
-              onClick={() => onChange({ ...settings, mode: m.value })}
-              className={`h-7 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${
-                settings.mode === m.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'
-              }`}
-            >
-              {m.label()}
-            </button>
-          </Tooltip>
-        ))}
-      </div>
+      <ModeSwitch label={t('What the brush does')} modes={PUSH_MODES} mode={settings.mode} onChange={(mode) => onChange({ ...settings, mode })} />
       <Slider
         className="w-40 shrink-0"
         label={t('Size')}

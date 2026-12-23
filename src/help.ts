@@ -226,6 +226,14 @@ export const GOALS: Goal[] = [
     keywords: ['heal', 'blemish', 'dust', 'clone', 'retouch', 'remove object'],
   },
   {
+    id: 'red-eyes',
+    goal: msg('Fix eyes that came out red in a photo'),
+    how: msg('Choose Fix spots, press Red eyes at the top, and click on each red eye. It turns dark again, and the little glint stays.'),
+    action: 'red-eyes',
+    pro: 'Red Eye Tool',
+    keywords: ['red eye', 'redeye', 'flash', 'pupil', 'eyes'],
+  },
+  {
     id: 'background',
     goal: msg('Remove the background behind something'),
     how: msg('Click the photo, then press Remove background in the bar at the top. The background becomes see-through.'),

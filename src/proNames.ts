@@ -79,6 +79,7 @@ export const PRO_NAMES: Record<string, string> = {
   Blur: 'Gaussian Blur',
   Sharpen: 'Sharpen, Unsharp Mask',
   'Fix spots': 'Spot Healing Brush',
+  'Red eyes': 'Red Eye Tool',
   'Most detail (AI)': 'Super Resolution, AI upscale',
   'True to the photo': 'Preserve Details (enlargement)',
   'Fill the gap': 'Content-Aware Fill',

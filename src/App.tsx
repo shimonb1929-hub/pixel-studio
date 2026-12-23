@@ -46,7 +46,7 @@ import { TablePanel, type TablePart } from './components/TablePanel.tsx'
 import { addColumn, addRow, cellAt, cellSpan, colorCell, fitTable, joinCell, moveColumn, moveRow, newTable, shareColumns, splitCell, placedCell, removeColumn, removeRow, TABLE_HEADING, TABLE_STRIPES, withCell, withRowHeight } from './editor/table.ts'
 import { Toast, type Notice } from './components/Toast.tsx'
 import { ToolDock } from './components/ToolDock.tsx'
-import { ToolOptions, type ArrangeBarControls, type CropShape, type TextWrapControls } from './components/ToolOptions.tsx'
+import { ToolOptions, type ArrangeBarControls, type CropShape, type HealMode, type TextWrapControls } from './components/ToolOptions.tsx'
 import { canWrapText, defaultTextWrap, wrapTextOn } from './text/wrapAround.ts'
 import { Clapperboard, Eclipse, File, Palette, Shapes, SlidersHorizontal, Table2, Type, type LucideIcon } from 'lucide-react'
 import { OPEN_YOUR_PANELS, PanelButtons, SidePanels, type OpenPanel } from './components/SidePanels.tsx'
@@ -125,6 +125,7 @@ import { intersectRect, polygonBounds, type Rect } from './editor/geometry.ts'
 import { EXPORT_FORMATS, nextNumberedName, uniqueName, type ExportFormat } from './editor/fileNames.ts'
 import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
 import { downloadBlob, exportDocument, imageFileToCanvas, openDesignFileWithNote } from './editor/io.ts'
+import { fixRedEye } from './editor/redEye.ts'
 import { isHeic } from './editor/heic.ts'
 import { looksLikeTiff } from './editor/tiff.ts'
 import { lookOf, withLook, type Look } from './editor/copyLook.ts'
@@ -149,7 +150,7 @@ import {
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
-import { arrowsOf, canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints } from './editor/objects.ts'
+import { arrowsOf, canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints, settleLayer } from './editor/objects.ts'
 import { wholePhoto } from './editor/wholePhoto.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
@@ -660,6 +661,8 @@ export default function App() {
   const closeContextMenu = useCallback(() => setContextMenu(null), [])
   const [fillTolerance, setFillTolerance] = useState(0.15)
   const [healSize, setHealSize] = useState(40)
+  // What the Fix brush does: take spots away, or make red eyes dark again.
+  const [healMode, setHealMode] = useState<HealMode>('spots')
   const [pushSettings, setPushSettings] = useState<PushSettings>(DEFAULT_PUSH)
   // Fade: the brush that softly hides parts, whether it hides or brings back, and the ready-made
   // fade being pointed at (shown on the design before it's chosen).
@@ -3040,6 +3043,7 @@ export default function App() {
 
   // Fix spots: what was brushed over is filled in from around it, using the picture nearby.
   function healArea(layerId: string, marks: { canvas: HTMLCanvasElement; x: number; y: number }) {
+    if (healMode === 'eyes') return fixEye(layerId, marks)
     const layer = current()?.layers.find((l) => l.id === layerId)
     if (layer?.kind !== 'raster') return
     const side = Math.max(marks.canvas.width, marks.canvas.height)
@@ -3052,6 +3056,25 @@ export default function App() {
     })
     if (!area) return
     editor.paint(t('Fix spots'), layerId, area, (ctx, l) => healRegion(ctx, l, area, marks))
+  }
+
+  // Red eyes: the red under the marks turns dark, with a little room around for marks that are too small.
+  function fixEye(layerId: string, marks: { canvas: HTMLCanvasElement; x: number; y: number }) {
+    const layer = current()?.layers.find((l) => l.id === layerId)
+    if (layer?.kind !== 'raster') return
+    const target = settleLayer(layer)
+    const margin = Math.max(12, Math.max(marks.canvas.width, marks.canvas.height))
+    const x = Math.max(0, Math.floor(marks.x - target.x - margin))
+    const y = Math.max(0, Math.floor(marks.y - target.y - margin))
+    const width = Math.min(target.canvas.width, Math.ceil(marks.x - target.x + marks.canvas.width + margin)) - x
+    const height = Math.min(target.canvas.height, Math.ceil(marks.y - target.y + marks.canvas.height + margin)) - y
+    if (width <= 0 || height <= 0) return
+    const marked = createCanvas(width, height)
+    getContext2d(marked).drawImage(marks.canvas, marks.x - target.x - x, marks.y - target.y - y)
+    const strength = getContext2d(marked).getImageData(0, 0, width, height).data.filter((_, i) => i % 4 === 3)
+    const image = getContext2d(target.canvas).getImageData(x, y, width, height)
+    if (!fixRedEye(image.data, width, height, strength)) return inform(t('No red eye was found there. Click right on the red part.'))
+    editor.paint(t('Red eyes'), layerId, { x: x + target.x, y: y + target.y, width, height }, (ctx) => ctx.putImageData(image, x, y))
   }
 
   // A brush stroke where nothing can be painted on (the page, a shape, text, a locked picture) goes
@@ -3862,6 +3885,10 @@ export default function App() {
       setSignsOpen(true)
     },
     writeInside: () => writeInside(),
+    fixRedEyes: () => {
+      setHealMode('eyes')
+      setTool('heal')
+    },
     addTable: () => {
       if (current()) addTable()
     },
@@ -5286,6 +5313,8 @@ export default function App() {
         onFillToleranceChange={setFillTolerance}
         healSize={healSize}
         onHealSizeChange={setHealSize}
+        healMode={healMode}
+        onHealModeChange={setHealMode}
         push={pushSettings}
         onPushChange={setPushSettings}
         onMakeBrush={doc && activeLayer(doc) ? makeBrush : undefined}
@@ -5453,6 +5482,7 @@ export default function App() {
                   !straightenPhoto.panel && !cleanScan.panel && !corners.panel && (
                     <ToolHint
                       tool={hintTool}
+                      hint={hintTool === 'heal' && healMode === 'eyes' ? t('Click on an eye that came out red from the flash, and it turns dark again.') : undefined}
                       extra={hintExtra}
                       lower={!wide}
                       // A lesson says what to do itself, in the same place.

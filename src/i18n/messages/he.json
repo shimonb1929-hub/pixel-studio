@@ -4474,5 +4474,15 @@
  "Write inside": "כתיבה בפנים",
  "Write inside a shape": "כתיבה בתוך צורה",
  "Write inside the shape": "כתיבה בתוך הצורה",
- "Write words inside a shape, like on a button": "לכתוב מילים בתוך צורה, כמו על כפתור"
+ "Write words inside a shape, like on a button": "לכתוב מילים בתוך צורה, כמו על כפתור",
+ "Brush over a spot, a scratch or a small thing, and it is filled in from what is around it.": "עבור במכחול על כתם, שריטה או דבר קטן, והמקום מתמלא ממה שמסביב.",
+ "Choose Fix spots, press Red eyes at the top, and click on each red eye. It turns dark again, and the little glint stays.": "בחר “תיקון כתמים”, לחץ למעלה על “עיניים אדומות”, ולחץ על כל עין אדומה. היא חוזרת להיות כהה, והניצוץ הקטן נשאר.",
+ "Click on an eye that came out red from the flash, and it turns dark again.": "לחץ על עין שיצאה אדומה מהמבזק, והיא חוזרת להיות כהה.",
+ "Click on an eye that came out red from the flash, and it turns dark again. The little glint stays.": "לחץ על עין שיצאה אדומה מהמבזק, והיא חוזרת להיות כהה. הניצוץ הקטן נשאר.",
+ "Fix eyes that came out red in a photo": "לתקן עיניים שיצאו אדומות בתמונה",
+ "Fix red eyes": "תיקון עיניים אדומות",
+ "No red eye was found there. Click right on the red part.": "לא נמצאה שם עין אדומה. לחץ בדיוק על החלק האדום.",
+ "Red eyes": "עיניים אדומות",
+ "Spots": "כתמים",
+ "What to fix": "מה לתקן"
 }
