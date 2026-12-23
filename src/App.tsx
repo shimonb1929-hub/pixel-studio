@@ -124,7 +124,7 @@ import {
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
-import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints } from './editor/objects.ts'
+import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints, settleLayer } from './editor/objects.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
 import { FadePanel } from './components/FadeOptions.tsx'
@@ -740,7 +740,7 @@ export default function App() {
     if (!adjustChanged || !adjustLayer || !doc) return null
     if (adjustWhole) return { layerId: adjustLayer.id, layer: { ...adjustLayer, adjust: isNeutral(previewSettings) ? null : previewSettings } }
     if (isNeutral(previewSettings)) return null
-    return { layerId: adjustLayer.id, parts: previewParts(doc, layerPixels(adjustLayer), previewSettings, screenScale) }
+    return { layerId: adjustLayer.id, parts: previewParts(doc, adjustLayer.kind === 'raster' ? settleLayer(adjustLayer) : layerPixels(adjustLayer), previewSettings, screenScale) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adjustChanged, adjustLayer, adjustWhole, doc?.selection, doc?.width, doc?.height, previewSettings, screenScale, editor.revision])
   const lookPictures = useMemo(

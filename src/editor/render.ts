@@ -1,7 +1,8 @@
 import { isNeutral } from './adjust.ts'
 import { previewParts } from './adjustSession.ts'
 import { drawWithEffects } from './effects.ts'
-import { polygonBounds, unionRect, type Rect } from './geometry.ts'
+import { createCanvas, getContext2d, layerFromCanvas } from './document.ts'
+import { polygonBounds, snapRect, unionRect, type Rect } from './geometry.ts'
 import { drawHidden, drawLayerContent, layerBounds, layerPixels } from './objects.ts'
 import { layerVersion } from './pixelVersion.ts'
 import { drawingScreen, sharpVersion } from './sharp.ts'
@@ -264,6 +265,22 @@ function partsBounds(parts: RenderPart[]): Rect {
   return bounds ?? { x: 0, y: 0, width: 0, height: 0 }
 }
 
+// What stands in for a layer's own pixels (being painted on, a part being moved), with the layer's
+// adjustments over it, so it looks the same as it will when it's kept.
+function partsAdjusted(doc: EditorDocument, layer: Layer, parts: RenderPart[], screenScale: number): RenderPart[] {
+  if (!layer.adjust || isNeutral(layer.adjust) || parts.length === 0) return parts
+  let picture: { canvas: HTMLCanvasElement; x: number; y: number } = parts[0]
+  if (parts.length > 1 || parts[0].transform) {
+    const { x, y, width, height } = snapRect(partsBounds(parts))
+    const canvas = createCanvas(Math.max(1, width), Math.max(1, height))
+    const ctx = getContext2d(canvas)
+    ctx.translate(-x, -y)
+    drawParts(ctx, parts)
+    picture = { canvas, x, y }
+  }
+  return previewParts({ ...doc, selection: null }, layerFromCanvas(layer.name, picture.canvas, picture.x, picture.y), layer.adjust, screenScale)
+}
+
 // The design's layers, put together on their own, at screen size.
 let pageBuffer: HTMLCanvasElement | null = null
 function pageCanvas(width: number, height: number): HTMLCanvasElement {
@@ -417,7 +434,7 @@ export function renderScene(
       if (override && 'parts' in override && override.layerId === layer.id) {
         if (layer.visible && layer.opacity > 0) {
           target.globalAlpha = layer.opacity
-          const parts = override.parts
+          const parts = partsAdjusted(doc, layer, override.parts, screenScale)
           drawWithEffects(target, layer.effects, layer.blend, partsBounds(parts), (c) => drawHidden(c, layer, partsBounds(parts), (h) => drawParts(h, parts)), parts, 0)
         }
         continue
