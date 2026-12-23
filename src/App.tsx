@@ -6126,7 +6126,9 @@ export default function App() {
                   />
               ),
             }}
-            layers={
+            // The rows of the timeline name everything in the scene and pick it, so in a column beside
+            // the design the moves and sounds get all the room. The list itself is on the other tab.
+            layers={wide && videoMode && videoScene && !videoLook ? null : (
               <LayersPanel
                 doc={doc}
                 revision={editor.revision}
@@ -6155,13 +6157,13 @@ export default function App() {
                 onPickPage={layers.pickPage}
                 onSeeThrough={layers.seeThrough}
               />
-            }
+            )}
           />
         )}
       </div>
 
       {doc && videoMode && videoScene && (
-        <div className="shrink-0 px-2 pb-2 side:px-3 side:pb-3">
+        <div id="video-timeline" className="shrink-0 px-2 pb-2 side:px-3 side:pb-3">
           <VideoTimeline
             doc={doc}
             revision={editor.revision}
@@ -6451,7 +6453,7 @@ export default function App() {
       })()}
 
       {/* A lesson says enough by itself, and a note would cover what it points at. */}
-      {notice && !(lesson && notice.tone === 'info') && <Toast notice={notice} onDismiss={() => setNotice(null)} />}
+      {notice && !(lesson && notice.tone === 'info') && <Toast notice={notice} above={videoMode && !player ? 'video-timeline' : undefined} onDismiss={() => setNotice(null)} />}
       {contextMenu && doc && <ContextMenu x={contextMenu.x} y={contextMenu.y} sections={contextSections} hasDocument onClose={closeContextMenu} />}
     </div>
   )

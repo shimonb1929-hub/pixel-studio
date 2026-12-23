@@ -1,4 +1,5 @@
 import { CircleAlert, CircleCheck, X } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
 import { t } from '../i18n/i18n.ts'
 
 export interface Notice {
@@ -12,12 +13,33 @@ const TONES = {
   info: { box: 'border-[#c7d5ff] bg-accent-soft text-[#1d3fb8]', icon: 'text-accent', close: 'text-accent hover:bg-[#dce5ff]' },
 }
 
-export function Toast({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
+// `above` names something at the bottom of the screen (by its id) that a message must not lie on.
+export function Toast({ notice, above, onDismiss }: { notice: Notice; above?: string; onDismiss: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const under = above ? document.getElementById(above) : null
+    if (!under) {
+      box.style.removeProperty('bottom')
+      return
+    }
+    const place = () => box.style.setProperty('bottom', `${Math.round(window.innerHeight - under.getBoundingClientRect().top + 12)}px`)
+    place()
+    const watch = new ResizeObserver(place)
+    watch.observe(under)
+    window.addEventListener('resize', place)
+    return () => {
+      watch.disconnect()
+      window.removeEventListener('resize', place)
+    }
+  }, [above, notice])
   const tone = TONES[notice.tone]
   const Icon = notice.tone === 'problem' ? CircleAlert : CircleCheck
   // On a phone the tools are along the bottom, and a message must not lie on them.
   return (
     <div
+      ref={ref}
       role={notice.tone === 'problem' ? 'alert' : 'status'}
       aria-live="polite"
       className={`fixed bottom-[76px] left-1/2 z-50 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-start gap-3 rounded-xl border py-3 ps-4 pe-3 text-sm shadow-float side:bottom-6 ${tone.box}`}

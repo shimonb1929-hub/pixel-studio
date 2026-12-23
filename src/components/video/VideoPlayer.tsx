@@ -79,7 +79,7 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
   const [showDownload, setShowDownload] = useState(!!download)
   const [sizeId, setSizeId] = useState<(typeof VIDEO_SIZES)[number]['id']>('fullhd')
   const [what, setWhat] = useState<What>('video')
-  const [gifSide, setGifSide] = useState<number>(GIF_SIDES[1])
+  const [pickedGif, setGifSide] = useState<number>(GIF_SIDES[1])
   const [frameRate, setFrameRate] = useState(DEFAULT_FRAME_RATE)
   const [making, setMaking] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -89,6 +89,9 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
     timeRef.current = time
   }, [time])
   const size = videoSize(doc)
+  // A small design isn't made bigger, so sizes that would come out the same show once.
+  const gifSides = GIF_SIDES.filter((side, i) => i === 0 || videoSize(doc, side).width !== videoSize(doc, GIF_SIDES[i - 1]).width)
+  const gifSide = gifSides.findLast((side) => side <= pickedGif) ?? GIF_SIDES[0]
   const [box, setBox] = useState({ width: 640, height: 360 })
 
   useEffect(() => {
@@ -273,7 +276,7 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
             <p className="mb-3 text-white/60">{whatHelp(what)}</p>
             {what === 'gif' && (
               <div role="radiogroup" aria-label={t('How big')} className="grid grid-cols-3 gap-1.5">
-                {GIF_SIDES.map((side) => (
+                {gifSides.map((side) => (
                   <button key={side} type="button" role="radio" aria-checked={gifSide === side} onClick={() => setGifSide(side)} className={`rounded-lg px-2 py-1.5 text-start ${gifSide === side ? 'bg-accent text-white' : 'bg-white/5 text-white/80 hover:bg-white/10'}`}>
                     <span className="block font-medium">{gifName(side)}</span>
                     <span dir="ltr" className="block text-[11px] opacity-70">{videoSize(doc, side).width} × {videoSize(doc, side).height}</span>

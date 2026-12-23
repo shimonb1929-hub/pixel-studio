@@ -163,18 +163,19 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
 
   return (
     <section aria-label={t('Timeline')} className="shrink-0 rounded-card border border-line bg-surface p-2 shadow-card">
-      <div className="flex items-center gap-2">
+      {/* On a phone the scenes get a row of their own. */}
+      <div className="flex flex-wrap items-center gap-1 sm:flex-nowrap sm:gap-2">
         <Button variant="primary" className="h-10 shrink-0 px-4" aria-label={t('Play')} onClick={() => onPlay(scene?.start ?? 0)} tip={{ title: t('Play'), description: t('Watch the video from this scene, big, with its sound.'), pro: false }}>
           <Play size={17} />
           <span className="hidden sm:inline">{t('Play')}</span>
         </Button>
-        <span dir="ltr" className="shrink-0 text-[12px] tabular-nums text-ink-2">{formatTime(total)}</span>
+        <span dir="ltr" className="me-auto shrink-0 text-[12px] tabular-nums text-ink-2 sm:me-0">{formatTime(total)}</span>
         <ol
           ref={rowRef}
           onClickCapture={(event) => {
             if (draggedRef.current) event.stopPropagation()
           }}
-          className="flex min-w-0 flex-1 select-none items-stretch gap-1 overflow-x-auto py-0.5"
+          className="order-last flex min-w-0 basis-full select-none items-stretch gap-1 overflow-x-auto py-0.5 sm:order-none sm:flex-1 sm:basis-auto"
         >
           {scenes.map((s, i) => (
             <li key={s.page.id} onPointerDown={(event) => startDrag(event, i)} className={`relative shrink-0 ${sceneDrag?.from === i ? 'opacity-50' : ''}`} style={{ width: `max(84px, ${(s.scene.seconds / Math.max(1, total)) * 100}%)` }}>

@@ -99,7 +99,7 @@ test('a clip becomes a scene as long as it is, is cut in two, trimmed, slowed do
   await expect.poll(() => colorOf(page, 'Preview of this scene, playing')).toBe('green')
 
   // Half speed makes it twice as long.
-  await page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: colors/ }).click()
+  await timelineBar(page).getByRole('button', { name: /^colors/ }).click()
   const speed = clipPanel(page).getByRole('slider', { name: 'How fast it plays' })
   await speed.fill('250')
   await expect(speed).toHaveAttribute('aria-valuetext', '0.5×')
@@ -221,7 +221,7 @@ test('things glide to their new places from one scene to the next', async ({ pag
   await page.getByRole('menuitem', { name: 'Copy this scene' }).click()
   await expect(scenes(page)).toHaveCount(2)
   // In the second scene it stands 200 further to the right.
-  await page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: Rectangle/ }).click()
+  await timelineBar(page).getByRole('button', { name: /^Rectangle/ }).click()
   for (let i = 0; i < 20; i++) await page.keyboard.press('Shift+ArrowRight')
   await videoPanel(page).getByRole('button', { name: 'Scene 2' }).click()
   await sceneChange(page).getByRole('button', { name: 'Glide', exact: true }).click()
