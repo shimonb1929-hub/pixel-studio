@@ -54,8 +54,9 @@ export class SvgPath implements PathSink {
   }
   // Only whole ellipses are used for shapes.
   ellipse(cx: number, cy: number, rx: number, ry: number) {
-    const arc = (ty: number) => `A${n(rx)} ${n(ry)} 0 1 1 ${n(cx)} ${n(ty)}`
-    this.d += `M${n(cx)} ${n(cy - ry)}${arc(cy + ry)}${arc(cy - ry)}Z`
+    // From the right, clockwise, like the canvas draws it: dashes start there.
+    const arc = (tx: number) => `A${n(rx)} ${n(ry)} 0 1 1 ${n(tx)} ${n(cy)}`
+    this.d += `M${n(cx + rx)} ${n(cy)}${arc(cx - rx)}${arc(cx + rx)}Z`
   }
 }
 
