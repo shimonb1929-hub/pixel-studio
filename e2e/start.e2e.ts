@@ -33,7 +33,8 @@ test('the other start buttons pick a shape, the brush, or a photo', async ({ pag
   await page.getByRole('button', { name: 'Arrange tool' }).click()
   const chooser = page.waitForEvent('filechooser')
   await start.getByRole('button', { name: 'Add a photo' }).click()
-  expect((await chooser).isMultiple()).toBe(false)
+  // Several photos can be picked at once.
+  expect((await chooser).isMultiple()).toBe(true)
 
   // The tool column has its own Photo button too.
   const again = page.waitForEvent('filechooser')

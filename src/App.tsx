@@ -82,7 +82,10 @@ import { adjustArea, lookThumbnails, paintAdjusted, pixelsToMeasure, previewPart
 import { DEFAULT_PPI, documentPpi } from './editor/units.ts'
 import { arrangeBox, changeBox, frameOf, layerInFrame, placeInBox, type BoxChange } from './editor/arrange.ts'
 import { BRUSH_PRESETS, COPY_BRUSH, ERASER_PRESETS, stepBrushSize, type BrushSettings, type CopyBrush } from './editor/brushes.ts'
-import { getClipboard, ownCopyCheck, setClipboard } from './editor/clipboard.ts'
+import { clipboardIsOurs, getClipboard, ownCopyCheck, readSystemClipboard, setClipboard, type Clip, type Incoming } from './editor/clipboard.ts'
+import { columnShares, readPastedRows, rowsReadRtl } from './editor/pastedRows.ts'
+import { pasteThings, takeThings, thingsPicture, thingsText } from './editor/things.ts'
+import { photoGrid } from './editor/photoGrid.ts'
 import {
   createBlankDocument,
   createDesignId,
@@ -125,6 +128,7 @@ import {
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
 import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints } from './editor/objects.ts'
+import { wholePhoto } from './editor/wholePhoto.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
 import { FadePanel } from './components/FadeOptions.tsx'
@@ -172,6 +176,7 @@ import { useSteps } from './hooks/useSteps.ts'
 import { stepPair } from './editor/blend.ts'
 import { useCorners } from './hooks/useCorners.ts'
 import { CornerHandles, CornersPanel } from './components/CornersPanel.tsx'
+import { cropPhoto, fillPageBox, frameInside, photoFrame, smartPhotoFrame, swapPhoto, uncropped } from './editor/cropPhoto.ts'
 import { photoOnMainThing, smartCropFrame } from './editor/smartPhoto.ts'
 import { usePen } from './hooks/usePen.ts'
 import { useInstallApp } from './hooks/useInstallApp.ts'
@@ -299,7 +304,17 @@ function fullFrame(doc: EditorDocument): TransformBox {
   return boxFromRect({ x: 0, y: 0, width: doc.width, height: doc.height })
 }
 
-function cropRatio(shape: CropShape, doc: EditorDocument): number | null {
+// Photos and pictures can be cropped on their own; talking characters are drawn, so they can't be.
+function canCropPhoto(layer: Layer): layer is PixelLayer {
+  return layer.kind === 'raster' && layer.visible && !layer.locked && !layer.character && !isBlank(layer.canvas)
+}
+
+// A photo, or a shape or words with a photo inside, can get another photo instead.
+function canSwapPhoto(layer: Layer): boolean {
+  return layer.kind === 'raster' ? !layer.character && !isBlank(layer.canvas) : layerPhoto(layer) !== null
+}
+
+function cropRatio(shape: CropShape, doc: { width: number; height: number }): number | null {
   if (shape === 'original') return doc.width / doc.height
   if (shape === 'square') return 1
   if (shape === 'portrait') return 4 / 5
@@ -394,6 +409,17 @@ function placementBox(canvas: HTMLCanvasElement, doc: EditorDocument, at: Point)
   return { cx: Math.round(at.x), cy: Math.round(at.y), width: canvas.width * scale, height: canvas.height * scale, rotation: 0 }
 }
 
+// Makes something at a size, smaller and smaller (down to half) until it fits.
+function shrinkToFit<T>(size: number, make: (size: number) => T, fits: (made: T) => boolean): T {
+  const smallest = Math.max(4, size * 0.5)
+  let made = make(size)
+  while (!fits(made) && size > smallest) {
+    size = Math.max(smallest, size * 0.92)
+    made = make(size)
+  }
+  return made
+}
+
 function nameFromFile(file: File): string {
   const dot = file.name.lastIndexOf('.')
   return (dot > 0 ? file.name.slice(0, dot) : file.name).trim() || t('Photo')
@@ -463,6 +489,9 @@ interface CropState {
   height: number
   box: TransformBox
   shape: CropShape
+  // Cropping just one photo: the whole photo (with parts cropped away before), and the frame around
+  // what shows of it now. Null when the whole design is cropped.
+  photo: { layer: PixelLayer & { box: TransformBox }; start: TransformBox } | null
 }
 
 // The first line of a text, short enough to fit a row of the font list.
@@ -557,6 +586,8 @@ export default function App() {
   const [, setGapsFilled] = useState(0)
   useEffect(() => onGapFilled(() => setGapsFilled((n) => n + 1)), [])
   const [cropEdit, setCropEdit] = useState<CropState | null>(null)
+  // Whether the Crop tool cuts just the picked photo, or the whole design.
+  const [cropPhotoOnly, setCropPhotoOnly] = useState(false)
   // The right-click menu: where it opens, and whether it's for things picked or for the page.
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; thing: boolean } | null>(null)
   const closeContextMenu = useCallback(() => setContextMenu(null), [])
@@ -613,7 +644,7 @@ export default function App() {
   const workspaceRef = useRef<HTMLElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // What the next picked file is for: opening a design, adding a photo, or filling a shape (its id).
-  const fileModeRef = useRef<'open' | 'place' | { into: string }>('open')
+  const fileModeRef = useRef<'open' | 'place' | { into: string } | { swap: string }>('open')
   const strokeActiveRef = useRef(false)
   const pendingDiscardRef = useRef<(() => void) | null>(null)
   // After picking a color, go back to the drawing tool you came from.
@@ -694,18 +725,22 @@ export default function App() {
   }
   const setTransformBox = (box: TransformBox) => session && setTransformEdit({ session, box })
 
-  // While the Crop tool is on, a frame is ready, starting around the whole design.
-  const crop: CropState | null =
-    tool === 'crop' && doc
-      ? cropEdit && cropEdit.layers === doc.layers && cropEdit.width === doc.width && cropEdit.height === doc.height
-        ? cropEdit
-        : { layers: doc.layers, width: doc.width, height: doc.height, box: fullFrame(doc), shape: 'free' }
-      : null
-  const setCrop = (box: TransformBox, shape: CropShape) =>
-    doc && setCropEdit({ layers: doc.layers, width: doc.width, height: doc.height, box, shape })
+  // While the Crop tool is on, a frame is ready, starting around the whole design, or around what
+  // shows of the picked photo.
+  const cropTarget = useMemo(() => (tool === 'crop' && activeNow && canCropPhoto(activeNow) ? activeNow : null), [tool, activeNow])
+  const freshCrop = useMemo((): CropState | null => {
+    if (tool !== 'crop' || !doc) return null
+    const start = cropPhotoOnly && cropTarget ? photoFrame(cropTarget) : null
+    const layer = start && cropTarget ? uncropped(cropTarget) : null
+    return { layers: doc.layers, width: doc.width, height: doc.height, box: start ?? fullFrame(doc), shape: 'free', photo: start && layer ? { layer, start } : null }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool, doc?.layers, doc?.width, doc?.height, cropPhotoOnly, cropTarget])
+  const crop: CropState | null = freshCrop && cropEdit && doc && cropEdit.layers === doc.layers && cropEdit.width === doc.width && cropEdit.height === doc.height ? cropEdit : freshCrop
+  const setCrop = (box: TransformBox, shape: CropShape) => crop && setCropEdit({ ...crop, box, shape })
 
   const transformChanged = !!transform && !isIdentity(transform.box, transform.session.original)
-  const cropChanged = !!crop && !!doc && !isIdentity(crop.box, fullFrame(doc))
+  const cropStart = crop?.photo?.start ?? (doc && fullFrame(doc))
+  const cropChanged = !!crop && !!cropStart && !isIdentity(crop.box, cropStart)
 
   // While the Adjust tool is on, the selected layer (or its selected part) shows the adjustments
   // live. Why it can't be adjusted, if that's the case.
@@ -1891,7 +1926,17 @@ export default function App() {
 
   function applyCrop() {
     const d = current()
-    if (!crop || !d || isIdentity(crop.box, fullFrame(d))) return
+    if (!crop || !d || !cropChanged) return
+    if (crop.photo) {
+      const { box } = crop
+      const id = crop.photo.layer.id
+      editor.change(t('Crop photo'), (doc) => {
+        const layer = doc.layers.find((l) => l.id === id)
+        return layer?.kind === 'raster' ? replaceLayer(doc, cropPhoto(layer, box)) : doc
+      }, { bytes: canvasBytes(crop.photo.layer.canvas) })
+      setCropEdit(null)
+      return
+    }
     const rect = cropRect(crop.box)
     editor.change(t('Crop'), (doc) => changeEveryPage(doc, (page) => cropDocument(page, rect)))
     // Keep the part you kept exactly where it was on screen, if it all shows; else fit it in view.
@@ -1902,6 +1947,13 @@ export default function App() {
       return inView ? kept : fitted(rect, false)
     })
     setCropEdit(null)
+  }
+
+  // Crop's own button and Enter. A cropped photo goes right back to Arrange, ready to be moved.
+  function finishCrop() {
+    const photo = !!crop?.photo
+    applyCrop()
+    if (photo) setTool('move')
   }
 
   // Unfinished resizing or cropping is applied before doing anything else, so nothing gets mixed up.
@@ -1965,6 +2017,12 @@ export default function App() {
       }
     }
     if (next === 'brush' || next === 'eraser') lastDrawToolRef.current = next
+    // With a photo picked, Crop starts with just that photo; paint and everything else crops the design.
+    if (next === 'crop' && tool !== 'crop') {
+      const d = current()
+      const layer = d && activeLayer(d)
+      setCropPhotoOnly(!!layer && !d.selection && layer.kind === 'raster' && !!layer.box && canCropPhoto(layer))
+    }
     setToolState(next)
   }
 
@@ -2056,6 +2114,58 @@ export default function App() {
     }
   }
 
+  // Several pictures added at once, side by side, as one step.
+  function placePictures(pictures: { canvas: HTMLCanvasElement; name: string }[]) {
+    settle()
+    const d = current()
+    if (!d) return void openPictures(pictures)
+    setTool('move')
+    const boxes = photoGrid(pictures.map((p) => p.canvas), d, isRtl())
+    const made = pictures.map((p, i): PixelLayer => ({ ...layerFromCanvas(p.name, p.canvas), box: boxes[i] }))
+    editor.change(t('Add photos'), (doc) => ({ ...made.reduce((next, layer) => insertLayerAboveActive(next, layer), doc), selection: null }), { bytes: made.reduce((sum, l) => sum + canvasBytes(l.canvas), 0) })
+    pickMany(made.map((l) => l.id))
+    inform(t('{count} photos added side by side. Click one to move or resize just that one.', { count: made.length }))
+  }
+
+  // Pictures one after another, so a phone never has to read many big photos at the same time. One
+  // that can't be opened is left out and said.
+  async function readPictures(files: File[]): Promise<{ canvas: HTMLCanvasElement; name: string }[]> {
+    const pictures: { canvas: HTMLCanvasElement; name: string }[] = []
+    if (files.length > 3) inform(t('Opening {count} photos…', { count: files.length }))
+    for (const file of files) {
+      try {
+        pictures.push({ canvas: await imageFileToCanvas(file), name: nameFromFile(file) })
+      } catch (e) {
+        problem(errorMessage(e))
+      }
+    }
+    return pictures
+  }
+
+  async function placePhotos(files: File[], at?: Point) {
+    if (files.length === 1) return placePhoto(files[0], at)
+    const pictures = await readPictures(files)
+    if (pictures.length > 0) placePictures(pictures)
+  }
+
+  // Several pictures with no design open become one design with a page for each.
+  async function openPictures(pictures: { canvas: HTMLCanvasElement; name: string }[]) {
+    if (pictures.length === 0) return
+    const docs = pictures.map((p) => createDocumentFromImage(p.name, p.canvas, p.canvas.width, p.canvas.height))
+    const pages = docs.slice(1).map((page) => ({ id: createId('page'), width: page.width, height: page.height, background: page.background, layers: page.layers, activeLayerId: page.activeLayerId }))
+    await leaveDesign(() => {
+      showDocument(goToPage(insertPages(docs[0], pages), 0))
+      if (pages.length > 0) inform(t('Each photo is on its own page. Download them together as one PDF, or add words and shapes.'))
+    })
+  }
+
+  // Files picked or dropped to open: one design, or several pictures as one design.
+  async function openFiles(files: File[]) {
+    const projects = await Promise.all(files.map(isProjectDrop))
+    if (files.length === 1 || projects.some(Boolean)) return openFile(files[Math.max(0, projects.indexOf(true))])
+    await openPictures(await readPictures(files))
+  }
+
   // Puts a picture inside a shape, filling it, or inside text, showing through its letters.
   async function photoInto(file: File, layerId: string) {
     try {
@@ -2078,6 +2188,25 @@ export default function App() {
           ? t('The photo shows through the letters. Use Photo size and Move photo in the Text panel to show the part you want.')
           : t('The photo fills the shape. Use Photo size and Move photo in the Shape panel to show the part you want.'),
       )
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  // Another photo in the place of the picked one.
+  async function swapWith(file: File, layerId: string) {
+    const now = () => current()?.layers.find((l) => l.id === layerId)
+    const target = now()
+    // Inside a shape or words, the new photo fills it like the old one did.
+    if (target && target.kind !== 'raster') return photoInto(file, layerId)
+    try {
+      const canvas = await imageFileToCanvas(file)
+      settle()
+      const layer = now()
+      if (layer?.kind !== 'raster') return
+      editor.change(t('Swap the photo'), (d) => replaceLayer(d, swapPhoto(layer, canvas, nameFromFile(file))), { bytes: canvasBytes(canvas) })
+      setTool('move')
+      if (wholePhoto(current()!.layers.find((l) => l.id === layerId) as PixelLayer)) inform(t('It was cropped to fit the same place. Use Crop to show another part of it.'))
     } catch (e) {
       problem(errorMessage(e))
     }
@@ -2138,13 +2267,14 @@ export default function App() {
   }
 
   // A picture dropped on the design goes inside the shape under it, or onto a layer of its own.
-  async function dropFile(file: File, clientX: number, clientY: number) {
+  // Several go side by side.
+  async function dropFiles(files: File[], clientX: number, clientY: number) {
     const d = current()
     const rect = workspaceRef.current?.getBoundingClientRect()
-    if (!d || !rect || (await isProjectDrop(file))) {
-      void openFile(file)
-      return
-    }
+    const projects = await Promise.all(files.map(isProjectDrop))
+    if (!d || !rect || projects.some(Boolean)) return openFiles(files)
+    if (files.length > 1) return placePhotos(files)
+    const [file] = files
     const point = screenToDocument(viewport, clientX - rect.left, clientY - rect.top)
     const under = layerAt(d, point)
     if ((under?.kind === 'shape' && canFill(under.geometry)) || (under?.kind === 'text' && !under.pageNumber)) void photoInto(file, under.id)
@@ -2157,20 +2287,22 @@ export default function App() {
   }
 
   // Opens the computer's file picker for one of the jobs a picked file can have.
-  function pickFile(mode: 'open' | 'place' | { into: string }) {
+  function pickFile(mode: 'open' | 'place' | { into: string } | { swap: string }) {
     const input = fileInputRef.current
     if (!input) return
     fileModeRef.current = mode
     input.accept = mode === 'open' ? `${OPEN_FILES},.${EXPORT_FORMATS.project.extension}` : PICTURE_FILES
+    input.multiple = mode === 'open' || mode === 'place'
     input.click()
   }
 
-  function handlePickedFile(file: File) {
+  function handlePickedFiles(files: File[]) {
     const mode = fileModeRef.current
     fileModeRef.current = 'open'
-    if (mode === 'open') void openFile(file)
-    else if (mode === 'place') void placePhoto(file)
-    else void photoInto(file, mode.into)
+    if (mode === 'open') void openFiles(files)
+    else if (mode === 'place') void placePhotos(files)
+    else if ('swap' in mode) void swapWith(files[0], mode.swap)
+    else void photoInto(files[0], mode.into)
   }
 
   // A picture becomes a new design; a project file comes back with all its layers.
@@ -2851,16 +2983,108 @@ export default function App() {
     inform(t('Pasted on a new layer. Drag it to put it where you want.'))
   }
 
-  async function pasteFile(file: File) {
-    const ownCopy = ownCopyCheck()
-    try {
-      const canvas = await imageFileToCanvas(file)
-      settle()
-      // Pixel Studio's own copy remembers where it came from, so it goes back in place.
-      pastePiece(ownCopy(canvas.width, canvas.height) ?? { canvas })
-    } catch (e) {
-      problem(errorMessage(e))
+  // What was copied here, pasted: whole things as they are, or part of a picture.
+  function pasteClip(clip: Clip) {
+    const { things, picture } = clip
+    if (!things) return pastePiece(picture)
+    if (!current()) {
+      // With no design open, the things become a new design that fits right around them.
+      const { canvas, x, y } = picture
+      const page = createBlankDocument(t('Pasted picture'), Math.min(MAX_DOCUMENT_SIDE, canvas.width), Math.min(MAX_DOCUMENT_SIDE, canvas.height), 'white')
+      showDocument(pasteThings(page, things, { dx: -x, dy: -y }).doc)
+      return
     }
+    setTool('move')
+    const d = current()
+    if (!d) return
+    const { doc: next, ids } = pasteThings(d, things)
+    editor.change(t('Paste'), () => next, { bytes: things.layers.reduce((sum, l) => sum + layerBytes(l), 0) })
+    pickMany(ids)
+    inform(t('Pasted. Drag it to put it where you want.'))
+  }
+
+  // Words copied anywhere else become words here that can be changed, and rows copied in a
+  // spreadsheet become a table. Long words get smaller to fit the page.
+  function pasteWords(incoming: string, html: string) {
+    const d = current()
+    const text = incoming.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
+    if (!d) return problem(t('Open or make a design first, then paste the words into it.'))
+    const rows = readPastedRows(incoming, html)
+    // A few words stay on their own line, big enough to see; more go in a box that wraps them.
+    const wrap = text.length > 40 || text.includes('\n')
+    const base = rows || wrap ? newTextStyle(d, 'body') : newTextStyle(d)
+    void loadFont(base, text)
+    if (rows) {
+      const rtl = rowsReadRtl(rows)
+      const width = Math.round(d.width * 0.86)
+      const make = (size: number) => {
+        const table = newTable(rows.length, rows[0].length, { x: d.width / 2, y: 0 }, width, { ...base, size }, rtl, t('Table'))
+        return fitTable({ ...table, cells: rows, columnWidths: columnShares(rows).map((share) => share * width) })
+      }
+      const table = shrinkToFit(base.size, make, (made) => made.box.height <= d.height * 0.92)
+      const placed = { ...table, box: { ...table.box, cx: d.width / 2, cy: d.height / 2 } }
+      setTool('move')
+      editor.change(t('Paste'), (doc) => ({ ...insertLayerAboveActive(doc, placed), selection: null }))
+      inform(t('Pasted as a table. Double-click a cell to change its words.'))
+      return
+    }
+    const make = (size: number) => {
+      const style = { ...base, size }
+      const box = wrap ? { cx: d.width / 2, cy: d.height / 2, width: Math.round(d.width * 0.8), height: size, rotation: 0 } : newTextBox({ x: d.width / 2, y: d.height / 2 }, style)
+      return fitText(textObject(style, box, text, wrap))
+    }
+    const layer = shrinkToFit(base.size, make, ({ box }) => box.height <= d.height * 0.92 && box.width <= d.width * 0.92)
+    // Words taller than the page start at its top, so the beginning can be read.
+    const cy = Math.max(d.height / 2, Math.abs(layer.box.height) / 2 + d.height * 0.04)
+    setTool('move')
+    editor.change(t('Paste'), (doc) => ({ ...insertLayerAboveActive(doc, { ...layer, box: { ...layer.box, cx: d.width / 2, cy } }), selection: null }))
+    inform(t('Pasted as words. Double-click them to change them.'))
+  }
+
+  // Something pasted: what was copied here, pictures and photos, words, or rows of a spreadsheet.
+  async function pasteIncoming({ files, text, html }: Incoming) {
+    const ownCopy = ownCopyCheck()
+    settle()
+    const pictures: { canvas: HTMLCanvasElement; name: string }[] = []
+    let trouble: unknown
+    for (const file of files) {
+      try {
+        pictures.push({ canvas: await imageFileToCanvas(file), name: nameFromFile(file) })
+      } catch (e) {
+        trouble = e
+      }
+    }
+    settle()
+    // Pixel Studio's own copy remembers where it came from, so it goes back in place.
+    const own = pictures.length < 2 ? ownCopy(pictures[0]?.canvas ?? null) : null
+    if (own) return pasteClip(own)
+    // Spreadsheets and Word also send a picture of the words; the words themselves are better. A
+    // copied file sends its name along, which isn't something to paste.
+    const names = files.map((f) => f.name)
+    const words = text.trim() && !text.trim().split(/\s*\n\s*/).every((line) => names.some((name) => line.endsWith(name)))
+    if (words) return pasteWords(text, html)
+    if (pictures.length > 1) return placePictures(pictures)
+    if (pictures.length === 1) return pastePiece({ canvas: pictures[0].canvas })
+    if (trouble) return problem(errorMessage(trouble))
+    const clip = getClipboard()
+    if (clip) return pasteClip(clip)
+    problem(t('Nothing to paste yet. Copy something in your design first, or copy a picture or words in another program and press {keys}.', { keys: shortcut('mod', 'V') }))
+  }
+
+  // What Copy and Cut take: the selected part of a picture, or all the picked things as they are.
+  function takeCopy(): Clip | null {
+    const d = current()
+    if (!d) return null
+    const ids = targets()
+    if (d.selection || ids.length === 0) {
+      const piece = selectedPiece()
+      return piece && { picture: piece }
+    }
+    const layer = activeLayer(d)!
+    if (ids.length === 1 && layer.kind === 'raster' && !selectedPiece()) return null
+    const things = takeThings(d, ids)
+    const picture = thingsPicture(d, things)
+    return picture && { picture, things, text: thingsText(things) }
   }
 
   function moveBy(dx: number, dy: number, mergeKey?: string) {
@@ -3062,7 +3286,7 @@ export default function App() {
 
   type ExtraCommands = {
     nudge: (dx: number, dy: number) => void
-    pasteFile: (file: File) => void
+    pasteIncoming: (incoming: Incoming) => void
     openFile: (file: File) => void
     deleteObject: () => void
     // Delete with the Pen: the last point drawn, the picked point, or else the picked shape.
@@ -3209,20 +3433,21 @@ export default function App() {
     },
     copy: () => {
       settle()
-      const piece = selectedPiece()
-      if (!piece) return
-      setClipboard(piece)
+      const clip = takeCopy()
+      if (!clip) return
+      setClipboard(clip)
       inform(t('Copied. {hint}', { hint: pasteHint }))
     },
     cut: () => {
       settle()
       const d = current()
-      // No area selected: the picked thing itself is cut, copied and then taken off the design.
-      if (d && !d.selection && activeLayer(d) && targets().length === 1) {
-        const piece = selectedPiece()
-        if (!piece) return
-        setClipboard(piece)
-        editor.change(t('Cut'), (doc) => removeLayers(doc, [d.activeLayerId]), { bytes: layerBytes(activeLayer(d)!) })
+      // No area selected: the picked things themselves are copied and then taken off the design.
+      const ids = targets()
+      if (d && !d.selection && ids.length > 0) {
+        const clip = takeCopy()
+        if (!clip) return
+        setClipboard(clip)
+        editor.change(t('Cut'), (doc) => removeLayers(doc, ids), { bytes: d.layers.reduce((sum, l) => (ids.includes(l.id) ? sum + layerBytes(l) : sum), 0) })
         inform(t('Cut. {hint}', { hint: pasteHint }))
         return
       }
@@ -3234,17 +3459,17 @@ export default function App() {
       const area = editArea(d)
       const piece = layer && selectedPiece()
       if (!layer || !piece || !area) return
-      setClipboard(piece)
+      setClipboard({ picture: piece })
       editor.paint(t('Cut'), layer.id, area, (ctx, l) => clearSelected(ctx, l, d))
       inform(t('Cut. {hint}', { hint: pasteHint }))
     },
     paste: () => {
       settle()
-      const piece = getClipboard()
-      if (piece) pastePiece(piece)
-      else problem(t('Nothing to paste yet. Copy part of your design first, or copy a picture in another program and press {keys}.', { keys: shortcut('mod', 'V') }))
+      if (clipboardIsOurs()) return pasteClip(getClipboard()!)
+      // Something may have been copied in another program, which a Paste button has to ask for.
+      void readSystemClipboard().then((incoming) => pasteIncoming(incoming ?? { files: [], text: '', html: '' }))
     },
-    pasteFile: (file) => void pasteFile(file),
+    pasteIncoming: (incoming) => void pasteIncoming(incoming),
     openFile: (file) => void openFile(file),
     selectAll: () => {
       settle()
@@ -3318,6 +3543,30 @@ export default function App() {
       editor.change(t('Paste the look'), (doc) => ({ ...doc, layers: doc.layers.map((l) => (ids.includes(l.id) ? withLook(l, look) : l)) }))
     },
     pasteLookBlocked: () => (lookRef.current ? null : t('Copy a look first: pick something and press Copy the look.')),
+    cropPhoto: () => {
+      settle()
+      setCropEdit(null)
+      setTool('crop')
+      setCropPhotoOnly(true)
+    },
+    swapPhoto: () => {
+      settle()
+      const d = current()
+      const layer = d && activeLayer(d)
+      if (layer && canSwapPhoto(layer)) pickFile({ swap: layer.id })
+    },
+    fillPage: () => {
+      settle()
+      const d = current()
+      const layer = d && activeLayer(d)
+      const box = layer?.kind === 'raster' ? arrangeBox(layer) : null
+      if (!d || !layer || !box) return
+      editor.change(t('Fill the page'), (doc) => {
+        const next = replaceLayer(doc, { ...placeInBox(layer, fillPageBox(box, doc)), locked: true })
+        return moveLayersTo(next, [layer.id], 'back')
+      }, { bytes: layerBytes(layer) })
+      inform(t('It is the background now, and locked so it stays put. Unlock it to move it.'))
+    },
     toNewLayer: () => {
       settle()
       const d = current()
@@ -3380,7 +3629,7 @@ export default function App() {
       if (tool === 'pen' && pen.finish()) return true
       if (transformChanged) return applyTransform(), true
       if (pickedText && tool === 'move' && !doc?.selection && !picked) return editText(pickedText.id, 'all'), true
-      if (tool === 'crop' && cropChanged) return applyCrop(), true
+      if (tool === 'crop' && cropChanged) return finishCrop(), true
       if (adjustChanged) return applyAdjust(), true
       if (blurBackground.apply()) return true
       if (straightenPhoto.pending) return straightenPhoto.apply(), true
@@ -3666,7 +3915,7 @@ export default function App() {
         actionsById(['cut', 'copy', 'paste', 'layer-duplicate', 'layer-delete']),
         actionsById(['layer-front', 'layer-up', 'layer-down', 'layer-back']),
         [...fitting(['keep-together', 'take-apart']), ...actionsById(['layer-join'])],
-        [...actionsById(['effects', 'add-link']), ...fitting(['remove-background', 'select-shape'])],
+        [...actionsById(['effects', 'add-link']), ...fitting(['crop-photo', 'swap-photo', 'fill-page', 'remove-background', 'select-shape'])],
       ]
     : [actionsById(['paste', 'select-all']), actionsById(['color-page', 'add-photo', 'add-table']), actionsById(['fit'])]
 
@@ -3806,13 +4055,16 @@ export default function App() {
         if (hasDoc && !dialogOpen && !isTypingTarget(event.target)) event.preventDefault()
       }
     }
-    // Ctrl+V arrives as a paste event, which also carries pictures copied in other programs.
+    // Ctrl+V arrives as a paste event, which also carries what was copied in other programs.
     const onPaste = (event: ClipboardEvent) => {
       if (stateRef.current.dialogOpen || isTypingTarget(event.target)) return
       event.preventDefault()
-      const file = Array.from(event.clipboardData?.files ?? []).find((f) => f.type.startsWith('image/'))
-      if (file) commandsRef.current.pasteFile(file)
-      else commandsRef.current.paste()
+      const { clipboardData } = event
+      commandsRef.current.pasteIncoming({
+        files: Array.from(clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/') || /\.(heic|heif|psd)$/i.test(f.name)),
+        text: clipboardData?.getData('text/plain') ?? '',
+        html: clipboardData?.getData('text/html') ?? '',
+      })
     }
     const reset = () => {
       setSpaceHeld(false)
@@ -3854,12 +4106,18 @@ export default function App() {
     if (!hasFiles(event)) return
     event.preventDefault()
     setDropActive(false)
-    const file = event.dataTransfer.files[0]
-    if (file) void dropFile(file, event.clientX, event.clientY)
+    const files = Array.from(event.dataTransfer.files)
+    if (files.length > 0) void dropFiles(files, event.clientX, event.clientY)
   }
 
   function changeCropShape(shape: CropShape) {
     if (!doc || !crop) return
+    if (crop.photo) {
+      const { layer, start } = crop.photo
+      const ratio = cropRatio(shape, { width: start.width, height: start.height })
+      setCrop(ratio ? smartPhotoFrame(layer, ratio, crop.box) : crop.box, shape)
+      return
+    }
     const ratio = cropRatio(shape, doc)
     // The biggest frame of the new shape that fits inside the current one, over the main thing.
     setCrop(ratio ? smartCropFrame(doc, ratio, crop.box) : crop.box, shape)
@@ -3918,11 +4176,12 @@ export default function App() {
             value: crop.box,
             keepProportions: crop.shape !== 'free',
             edges: crop.shape === 'free',
-            onChange: (next) => setCrop(tidyCropBox(next), crop.shape),
+            onChange: (next) => setCrop(crop.photo ? frameInside(crop.photo.layer.box, next, crop.shape !== 'free') : tidyCropBox(next), crop.shape),
           }
         : null
 
   const override: LayerOverride | null =
+    (crop?.photo ? { layerId: crop.photo.layer.id, layer: crop.photo.layer } : null) ??
     straightenPhoto.override ??
     cleanScan.override ??
     corners.override ??
@@ -4027,6 +4286,9 @@ export default function App() {
       },
       flip: (axis) => placeLayer(activeNow.id, flipBox(objectBox, axis), axis === 'horizontal' ? t('Flip left to right') : t('Flip upside down')),
       rotate90: (direction) => placeLayer(activeNow.id, rotateBox90(objectBox, direction), direction > 0 ? t('Turn right') : t('Turn left')),
+      cropPhoto: canCropPhoto(activeNow) ? commands.cropPhoto : undefined,
+      swapPhoto: canSwapPhoto(activeNow) ? commands.swapPhoto : undefined,
+      fillPage: activeNow.kind === 'raster' && !activeNow.character ? commands.fillPage : undefined,
       removeBackground: activeNow.kind === 'raster' ? () => void removeBackground(activeNow.id) : undefined,
       putInside: activeNow.kind === 'raster' && insideTarget(doc, activeNow) ? { name: insideTarget(doc, activeNow)!.name, put: () => putInside(activeNow.id) } : undefined,
       blurBackground: activeNow.kind === 'raster' ? () => void blurBackground.start(activeNow.id) : undefined,
@@ -4325,8 +4587,19 @@ export default function App() {
           shape: crop?.shape ?? 'free',
           onShape: changeCropShape,
           changed: cropChanged,
-          apply: applyCrop,
+          apply: finishCrop,
           reset: () => setCropEdit(null),
+          photo: crop?.photo ? crop.photo.layer.name : null,
+          choosePhoto: cropTarget
+            ? (only) => {
+                setCropEdit(null)
+                setCropPhotoOnly(only)
+              }
+            : undefined,
+          showWhole:
+            crop?.photo && !isIdentity(crop.box, { ...crop.photo.layer.box, width: Math.abs(crop.photo.layer.box.width), height: Math.abs(crop.photo.layer.box.height) })
+              ? () => crop.photo && setCrop(frameInside(crop.photo.layer.box, crop.photo.layer.box, false), 'free')
+              : undefined,
         }}
         adjust={{
           target: doc && activeNow ? (doc.selection ? t('Changes the selected part of “{name}”', { name: activeNow.name }) : t('Changes “{name}”', { name: activeNow.name })) : null,
@@ -4454,6 +4727,10 @@ export default function App() {
                 pen={tool === 'pen' ? pen : null}
                 draw={tool === 'draw' ? { color: shapeDefaults.line.color, width: shapeDefaults.line.width, onDrawn: drawnLine } : null}
                 onEditShape={editPoints}
+                onCropPhoto={(id) => {
+                  pickOne(id)
+                  commands.cropPhoto()
+                }}
                 photoMove={
                   photoMoveOn
                     ? { onMove: (_id, x, y) => setPhotoFill({ x, y }, t('Move photo')) }
@@ -4863,9 +5140,9 @@ export default function App() {
         accept={`${OPEN_FILES},.${EXPORT_FORMATS.project.extension}`}
         className="hidden"
         onChange={(event) => {
-          const file = event.target.files?.[0]
+          const files = Array.from(event.target.files ?? [])
           event.target.value = ''
-          if (file) handlePickedFile(file)
+          if (files.length > 0) handlePickedFiles(files)
         }}
       />
 
