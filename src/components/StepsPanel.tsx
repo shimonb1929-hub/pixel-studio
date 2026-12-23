@@ -22,7 +22,7 @@ export function StepsPanel({ state }: { state: StepsPanelState }) {
       aria-label={t('Steps between')}
       // Arrow keys move the slider here instead of nudging what's picked; Enter and Esc still apply or cancel.
       onKeyDown={(event) => event.key !== 'Enter' && event.key !== 'Escape' && event.stopPropagation()}
-      className="absolute bottom-20 end-3 z-10 flex w-[320px] max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-card border border-line bg-surface/95 p-4 shadow-card backdrop-blur"
+      className="absolute bottom-20 end-3 [@media(max-height:500px)]:bottom-3 z-20 flex max-h-[calc(100%-5.75rem)] [@media(max-height:500px)]:max-h-[calc(100%-1.5rem)] w-[320px] max-w-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-card border border-line bg-surface/95 p-4 shadow-card backdrop-blur"
     >
       <Tooltip title={t('Steps between')} description={t('Shapes in between the two picked ones, slowly turning one into the other: place, size, color and shape.')}>
         <h2 className="flex cursor-help items-center gap-1.5 text-[14px] font-semibold text-ink">

@@ -41,7 +41,7 @@ import { ToolOptions, type ArrangeBarControls, type CropShape, type TextWrapCont
 import { canWrapText, defaultTextWrap, wrapTextOn } from './text/wrapAround.ts'
 import { Clapperboard, Eclipse, File, Palette, Shapes, SlidersHorizontal, Table2, Type, type LucideIcon } from 'lucide-react'
 import { OPEN_YOUR_PANELS, PanelButtons, SidePanels, type OpenPanel } from './components/SidePanels.tsx'
-import { PHONE_SCREEN, useMediaQuery, WIDE_SCREEN } from './hooks/useMediaQuery.ts'
+import { PHONE_SCREEN, SHORT_SCREEN, useMediaQuery, WIDE_SCREEN } from './hooks/useMediaQuery.ts'
 import { TopBar } from './components/TopBar.tsx'
 import { WelcomeScreen } from './components/WelcomeScreen.tsx'
 import { TourPlayer } from './tour/TourPlayer.tsx'
@@ -155,7 +155,7 @@ import type { LayerOverride } from './editor/render.ts'
 import { invertSelection, refineSelection, selectAll, selectionInfo, type Selection, type SelectionMode, type SelectionShape } from './editor/selection.ts'
 import { colorMaskAt, paintedMaskAt } from './editor/colorSelect.ts'
 import type { StrokeResult } from './editor/stroke.ts'
-import { boxCorners, boxFromRect, describeChange, flipBox, isIdentity, normalizeAngle, rotateBox90, type TransformBox } from './editor/transform.ts'
+import { boxCorners, boxFromRect, describeChange, flipBox, isIdentity, normalizeAngle, rotateBox90, rotationKnob, type TransformBox } from './editor/transform.ts'
 import { commitTransform, startTransform, transformParts, type TransformSession } from './editor/transformSession.ts'
 import type { EditorDocument, Layer, LayerHide, PageLayout, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
 import { screenToDocument } from './editor/viewport.ts'
@@ -181,7 +181,7 @@ import { photoOnMainThing, smartCropFrame } from './editor/smartPhoto.ts'
 import { usePen } from './hooks/usePen.ts'
 import { useInstallApp } from './hooks/useInstallApp.ts'
 import { useElementSize } from './hooks/useElementSize.ts'
-import { isLetterKey, isTypingTarget, shortcut, worksWhileTyping } from './keys.ts'
+import { isFocusedButton, isFocusedTick, isLetterKey, isTypingTarget, shortcut, worksWhileTyping } from './keys.ts'
 import type { SizePreset } from './presets.ts'
 import { DEFAULT_FONT, loadFont, nearestWeight, onFontsLoaded } from './text/fonts.ts'
 import { hasRtlLetters, resolveAlign } from './text/layout.ts'
@@ -602,6 +602,9 @@ export default function App() {
   // Wide screens keep the panels beside the design; narrower ones open one over it when asked.
   const wide = useMediaQuery(WIDE_SCREEN)
   const phone = useMediaQuery(PHONE_SCREEN)
+  const short = useMediaQuery(SHORT_SCREEN)
+  // Where the buttons that open the panels are, seen from the tool's hint.
+  const panelButtons = wide ? undefined : short ? 'beside' : 'above'
   const [openPanel, setOpenPanel] = useState<OpenPanel | null>(null)
   // The video studio: the same design, with its pages as scenes, a timeline and moves.
   const [videoMode, setVideoMode] = useRememberedChoice('pixel-studio-video-studio')
@@ -730,6 +733,10 @@ export default function App() {
   // Make copies: copies of what is picked in a row, a grid or around a circle, shown before they're kept.
   const repeat = useRepeat(editor, problem)
   const steps = useSteps(editor, problem)
+  // A card at the top of the view takes the place of the hint, and of the buttons that open the panels.
+  // Where there is hardly any height, the cards at the bottom reach the top too.
+  const topCard = !!(straightenPhoto.panel || cleanScan.panel || corners.panel)
+  const cardOpen = topCard || (short && !!(repeat.panel || steps.panel))
   // Commands read the design through this, so they see changes made earlier in the same click.
   const current = () => editor.getDoc()
 
@@ -740,7 +747,9 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [notice])
 
-  // When the window changes size, keep whatever was in the middle of the view in the middle.
+  // When the window changes size or a phone or tablet is turned, keep whatever was in the middle of
+  // the view in the middle. A design shown whole stays whole (not while typing, when the keyboard on
+  // the screen takes some of the room for a moment).
   const lastWorkspaceRef = useRef(workspace)
   useLayoutEffect(() => {
     const last = lastWorkspaceRef.current
@@ -748,7 +757,17 @@ export default function App() {
     if (!last.width || !last.height) return
     const dx = (workspace.width - last.width) / 2
     const dy = (workspace.height - last.height) / 2
-    if (dx || dy) setViewport((v) => panBy(v, dx, dy))
+    if (!dx && !dy) return
+    const design = editor.getDoc()
+    setViewport((v) => {
+      for (const allowUpscale of [false, true]) {
+        if (!design || !workspace.width || !workspace.height || textEditRef.current) break
+        const fit = (size: { width: number; height: number }) => fitViewport(design.width, design.height, size.width, size.height, { allowUpscale, padding: FIT_PADDING })
+        const was = fit(last)
+        if (Math.abs(was.zoom / v.zoom - 1) < 1e-6 && Math.hypot(was.panX - v.panX, was.panY - v.panY) < 1) return fit(workspace)
+      }
+      return panBy(v, dx, dy)
+    })
   }, [workspace])
 
   // With Arrange and a selection, handles are ready around the selected part of the layer.
@@ -4004,6 +4023,11 @@ export default function App() {
     ? { x: quickBounds.x * viewport.zoom + viewport.panX, y: quickBounds.y * viewport.zoom + viewport.panY, width: quickBounds.width * viewport.zoom, height: quickBounds.height * viewport.zoom }
     : null
 
+  // The round handle is over the thing's own top, wherever that points; several things turn by their frame.
+  const quickLayer = quickPicked.length === 1 ? doc?.layers.find((l) => l.id === quickPicked[0]) : undefined
+  const quickBox = (quickLayer && arrangeBox(quickLayer)) || quickFrame
+  const quickKnob = quickBox && rotationKnob(quickBox, viewport.zoom)
+
   // The right-click menu: the everyday things to do with what was clicked, in short sections.
   const actionsById = (ids: string[]) => ids.map((id) => actions.find((a) => a.id === id)).filter((a): a is Action => !!a)
   // Choices that only fit some things (a photo, several things) are left out when they don't fit.
@@ -4066,9 +4090,14 @@ export default function App() {
         // while typing, where Alt can switch keyboard languages or make letters).
         if (hasDoc && !dialogOpen && !isTypingTarget(event.target)) event.preventDefault()
       }
-      if (dialogOpen || (isTypingTarget(event.target) && !worksWhileTyping(event))) return
-      const c = commandsRef.current
       const mod = event.ctrlKey || event.metaKey
+      if (dialogOpen) {
+        // A window that is open stays, and still nobody gets to save or print this program.
+        if (mod && !event.altKey && hasDoc && (event.code === 'KeyS' || event.code === 'KeyP')) event.preventDefault()
+        return
+      }
+      if (isTypingTarget(event.target) && !worksWhileTyping(event)) return
+      const c = commandsRef.current
       // event.code names the physical key, so shortcuts work with any keyboard language.
       const code = event.code
       const plain = !mod && !event.altKey
@@ -4078,13 +4107,14 @@ export default function App() {
 
       // While a design is open, Space is the temporary Hand. Without one, Space presses buttons as usual.
       if (code === 'Space' && !mod && hasDoc) {
+        if (isFocusedTick(event.target)) return
         event.preventDefault()
         setSpaceHeld(true)
         return
       }
       // Enter and Esc finish or undo an unapplied resize or crop. Enter keeps the frame on screen, even
       // while it is still held.
-      if (plain && event.key === 'Enter' && c.applyPending()) return event.preventDefault()
+      if (plain && event.key === 'Enter' && !isFocusedButton(event.target) && c.applyPending()) return event.preventDefault()
       // Until a stroke or a drag on the design is let go, no other key changes the design under it.
       if (busyRef.current()) return event.preventDefault()
       if (event.key === 'Escape' && c.cancelPending()) return event.preventDefault()
@@ -4156,7 +4186,7 @@ export default function App() {
       if (event.code === 'Space') {
         setSpaceHeld(false)
         // Stop Space from also pressing whichever button has focus.
-        if (hasDoc && !dialogOpen && !isTypingTarget(event.target)) event.preventDefault()
+        if (hasDoc && !dialogOpen && !isTypingTarget(event.target) && !isFocusedTick(event.target)) event.preventDefault()
       }
     }
     // Ctrl+V arrives as a paste event, which also carries what was copied in other programs.
@@ -4769,8 +4799,18 @@ export default function App() {
           ref={workspaceRef}
           onContextMenu={openDesignMenu}
           onPointerDownCapture={(event) => !(event.target as HTMLElement).closest('[data-quickbar]') && setPressing(true)}
+          // Typing past the edge makes the browser scroll to the cursor. The view moves there instead,
+          // so the buttons over the design stay where they are and the design is drawn all the way.
+          onScroll={(event) => {
+            const main = event.currentTarget
+            const { scrollLeft, scrollTop } = main
+            if (event.target !== main || (!scrollLeft && !scrollTop)) return
+            main.scrollLeft = 0
+            main.scrollTop = 0
+            setViewport((v) => panBy(v, -scrollLeft, -scrollTop))
+          }}
           // The start screen sits on the bright room itself; the table with its dots appears with a design.
-          className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${doc ? 'rounded-card border border-line bg-workspace shadow-card' : ''}`}
+          className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${doc ? 'touch-none rounded-card border border-line bg-workspace shadow-card' : ''}`}
           style={doc ? DOT_BACKGROUND : undefined}
         >
           {doc ? (
@@ -4859,7 +4899,17 @@ export default function App() {
                 onEditTable={editTable}
               />
               {quickAround && (
-                <QuickBar around={quickAround} width={workspace.width} height={workspace.height} actions={actions} onMore={(x, y) => setContextMenu({ x, y, thing: true })} />
+                <QuickBar
+                  around={quickAround}
+                  knob={quickKnob && { x: quickKnob.x * viewport.zoom + viewport.panX, y: quickKnob.y * viewport.zoom + viewport.panY }}
+                  topRoom={panelButtons === 'above' ? 116 : 68}
+                  // With several pages, their little pictures make the row at the bottom taller.
+                  bottomRoom={allPages(doc).length > 1 && !videoMode ? 84 : 56}
+                  width={workspace.width}
+                  height={workspace.height}
+                  actions={actions}
+                  onMore={(x, y) => setContextMenu({ x, y, thing: true })}
+                />
               )}
               {showRulers && <Rulers doc={doc} viewport={viewport} width={workspace.width} height={workspace.height} />}
               {(showRulers || hasGuides(doc.guides)) && (
@@ -4892,11 +4942,11 @@ export default function App() {
                 smart.preview ? (
                   <SmartPreviewBar preview={smart.preview} onApply={smart.apply} onCancel={smart.cancel} />
                 ) : (
-                  !straightenPhoto.panel && !cleanScan.panel && !corners.panel && (
+                  !topCard && (
                     <ToolHint
                       tool={hintTool}
                       extra={hintExtra}
-                      lower={!wide}
+                      panelButtons={panelButtons}
                       below={
                         // While the edge is being tried out, its own Apply and Cancel are the way out.
                         doc.selection && !edgeShown ? (
@@ -4918,7 +4968,7 @@ export default function App() {
                   )
                 )
               )}
-              {!wide && !openPanel && <PanelButtons settingsName={settingsName} settingsIcon={settingsIcon} onOpen={setOpenPanel} />}
+              {!wide && !openPanel && !cardOpen && <PanelButtons settingsName={settingsName} settingsIcon={settingsIcon} onOpen={setOpenPanel} />}
               <ZoomControls
                 zoom={viewport.zoom}
                 onZoomIn={commands.zoomIn}

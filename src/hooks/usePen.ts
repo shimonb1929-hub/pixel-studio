@@ -24,7 +24,7 @@ import { t } from '../i18n/i18n.ts'
 // point to switch between a sharp corner and a smooth curve.
 
 // How close (in screen pixels) the pointer has to be to grab a point, a handle or a line.
-const GRAB = 8
+export const PEN_REACH = 8
 const BLUE = '#3366ff'
 
 type Target =
@@ -47,6 +47,8 @@ export interface PenInput {
   altKey: boolean
   // Screen pixels the pointer must move before a press counts as a drag.
   slop: number
+  // How close it has to be to a point to grab it, in screen pixels.
+  reach: number
 }
 
 export interface PenControls {
@@ -151,8 +153,7 @@ export function usePen(options: PenOptions): PenControls {
   const editing = () => (draftRef.current ? null : penShape(optionsRef.current.getDoc()))
   const selectedIn = (layer: ShapeLayer | null) => (layer && selectedRef.current?.layerId === layer.id ? selectedRef.current.index : null)
 
-  function targetAt(layer: ShapeLayer, path: ShapePath, point: Point, zoom: number): Target {
-    const reach = GRAB / zoom
+  function targetAt(layer: ShapeLayer, path: ShapePath, point: Point, reach: number): Target {
     let best: Target = null
     let bestDistance = reach
     path.nodes.forEach((n, index) => {
@@ -212,9 +213,9 @@ export function usePen(options: PenOptions): PenControls {
       if (draft) {
         const first = draft.nodes[0]
         const last = draft.nodes[draft.nodes.length - 1]
-        if (draft.nodes.length > 2 && distance(first, point) <= GRAB / zoom) {
+        if (draft.nodes.length > 2 && distance(first, point) <= input.reach / zoom) {
           dragRef.current = { start: first, moved: false, draw: 'close' }
-        } else if (draft.nodes.length > 1 && distance(last, point) <= GRAB / zoom) {
+        } else if (draft.nodes.length > 1 && distance(last, point) <= input.reach / zoom) {
           // Clicking the last point again finishes the line.
           commitDraft(false)
           return
@@ -229,7 +230,7 @@ export function usePen(options: PenOptions): PenControls {
       const layer = editing()
       if (layer) {
         const path = pathInDesign(layer.geometry.path!, layer.box)
-        const target = targetAt(layer, path, point, zoom)
+        const target = targetAt(layer, path, point, input.reach / zoom)
         if (target) {
           if (target.kind === 'node') selectedRef.current = { layerId: layer.id, index: target.index }
           dragRef.current = { start: point, moved: false, edit: { layer, path, target } }
@@ -302,6 +303,12 @@ export function usePen(options: PenOptions): PenControls {
       if (!drag) return
       if (cancelled) {
         previewRef.current = null
+        // The point just placed goes away again.
+        const draft = draftRef.current
+        if (drag.draw === 'add' && draft) {
+          draft.nodes.pop()
+          if (draft.nodes.length === 0) draftRef.current = null
+        }
         bump()
         return
       }
@@ -337,12 +344,12 @@ export function usePen(options: PenOptions): PenControls {
       if (dragRef.current || !point) return 'crosshair'
       const draft = draftRef.current
       if (draft) {
-        if (draft.nodes.length > 2 && distance(draft.nodes[0], point) <= GRAB / zoom) return 'pointer'
+        if (draft.nodes.length > 2 && distance(draft.nodes[0], point) <= PEN_REACH / zoom) return 'pointer'
         return 'crosshair'
       }
       const layer = editing()
       if (!layer) return 'crosshair'
-      const target = targetAt(layer, pathInDesign(layer.geometry.path!, layer.box), point, zoom)
+      const target = targetAt(layer, pathInDesign(layer.geometry.path!, layer.box), point, PEN_REACH / zoom)
       if (!target) return 'crosshair'
       return target.kind === 'segment' ? 'copy' : 'move'
     },
@@ -351,7 +358,7 @@ export function usePen(options: PenOptions): PenControls {
       const layer = editing()
       if (!layer) return
       const path = pathInDesign(layer.geometry.path!, layer.box)
-      const target = targetAt(layer, path, point, zoom)
+      const target = targetAt(layer, path, point, PEN_REACH / zoom)
       if (target?.kind !== 'node') return
       const node = path.nodes[target.index]
       selectedRef.current = { layerId: layer.id, index: target.index }

@@ -19,3 +19,5 @@ export function useMediaQuery(query: string): boolean {
 export const WIDE_SCREEN = '(min-width: 1024px)'
 // A phone held upright: the tools sit in a row along the bottom, and panels slide up from below.
 export const PHONE_SCREEN = '(max-width: 767px)'
+// A phone on its side: there is hardly any height to share.
+export const SHORT_SCREEN = '(min-width: 768px) and (max-height: 500px)'

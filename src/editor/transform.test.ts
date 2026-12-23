@@ -133,6 +133,18 @@ describe('hitHandle', () => {
     expect(hitHandle(box(), { x: 204, y: 154 }, 4, { rotate: false })).toBeNull()
     expect(hitHandle(box(), { x: 204, y: 154 }, 1, { rotate: false })).toBe('se')
   })
+
+  it('reaches further for a finger, but always leaves a middle to move a small thing by', () => {
+    const finger = { rotate: true, reach: 22 }
+    expect(hitHandle(box(), { x: 212, y: 162 }, 1, { rotate: false })).toBeNull()
+    expect(hitHandle(box(), { x: 212, y: 162 }, 1, finger)).toBe('se')
+    // Between the top edge and the round handle above it, the nearer one wins.
+    expect(hitHandle(box(), { x: 150, y: 90 }, 1, finger)).toBe('n')
+    expect(hitHandle(box(), { x: 150, y: 80 }, 1, finger)).toBe('rotate')
+    const small = { cx: 100, cy: 100, width: 30, height: 30, rotation: 0 }
+    expect(hitHandle(small, { x: 100, y: 100 }, 1, finger)).toBe('move')
+    expect(hitHandle(small, { x: 120, y: 120 }, 1, finger)).toBe('se')
+  })
 })
 
 describe('describeChange', () => {

@@ -9,7 +9,7 @@ import { dropCapShift, dropCapStyle, straightBox, textLayout } from '../text/tex
 import { avoidMargins } from '../text/avoid.ts'
 import { isCurved } from '../text/textCurve.ts'
 import { language, t } from '../i18n/i18n.ts'
-import { isLetterKey, isTypingTarget } from '../keys.ts'
+import { isFocusedButton, isTypingTarget } from '../keys.ts'
 import { TypingHandles } from './TypingHandles.tsx'
 
 export interface TextEditing {
@@ -59,7 +59,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   const composing = useRef(false)
   const [, redraw] = useState(0)
   // The cursor or the picked letters when the box last had the keyboard.
-  const lastPick = useRef<{ start: number; end: number } | null>(null)
+  const lastPick = useRef({ start: 0, end: 0 })
   const photoUrl = usePhotoAddress(layer.photo?.canvas ?? null)
 
   // Draws the text and its looks into the box, keeping the cursor and picked letters where they were.
@@ -136,26 +136,38 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     return () => document.removeEventListener('selectionchange', report)
   }, [])
 
-  // Typing goes on after a click in a panel: its buttons leave the cursor in the text, and letters
-  // typed after using a slider go into the text too, never to the tools' keyboard shortcuts.
+  // Pressing a panel's button leaves the cursor in the text.
   useEffect(() => {
     const press = (event: MouseEvent) => {
       const button = event.target instanceof Element ? event.target.closest('button, [role="option"]') : null
       if (button?.closest('[data-keeps-typing]') && !button.hasAttribute('aria-expanded') && document.activeElement === ref.current) event.preventDefault()
     }
-    const key = (event: KeyboardEvent) => {
-      const el = ref.current
-      if (!el || !isLetterKey(event) || isTypingTarget(event.target) || document.querySelector('dialog[open]')) return
-      const pick = lastPick.current
-      el.focus({ preventScroll: true })
-      if (pick) selectRange(el, pick.start, pick.end)
-    }
     document.addEventListener('mousedown', press, true)
-    document.addEventListener('keydown', key, true)
-    return () => {
-      document.removeEventListener('mousedown', press, true)
-      document.removeEventListener('keydown', key, true)
+    return () => document.removeEventListener('mousedown', press, true)
+  }, [])
+
+  // Using a slider or a list in a panel can take the keyboard away from the words. What is
+  // typed next still goes into them, where the cursor was, never to a tool's shortcut.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const el = ref.current
+      const target = event.target
+      if (!el || !(target instanceof HTMLElement) || isTypingTarget(target) || isFocusedButton(target)) return
+      // A list that is open, like the fonts, is what the keys are for.
+      if (target.matches('[aria-haspopup][aria-expanded=true]')) return
+      if (target.closest('dialog, [role=dialog], [role=menu], [role=listbox]') || document.querySelector('dialog[open]')) return
+      const mod = event.ctrlKey || event.metaKey
+      const types = !mod && !event.altKey && (event.key.length === 1 || event.key === 'Enter' || event.key === 'Backspace' || event.key === 'Delete')
+      const moves = !mod && !event.altKey && /^(Arrow|Home|End)/.test(event.key) && !(target instanceof HTMLInputElement) && !target.matches('[role=slider], [role=separator]')
+      const edits = mod && !event.altKey && ['KeyA', 'KeyC', 'KeyX', 'KeyV'].includes(event.code)
+      if (!types && !moves && !edits) return
+      event.stopPropagation()
+      const picked = lastPick.current
+      el.focus({ preventScroll: true })
+      selectRange(el, picked.start, picked.end)
     }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [])
 
   // The box never scrolls: it always grows to fit the text.

@@ -312,6 +312,7 @@ function FontPicker({
         <button
           type="button"
           aria-label={t('Font: {font}', { font: fontName(value) })}
+          aria-haspopup="listbox"
           aria-expanded={open}
           onClick={() => {
             if (!open) {
