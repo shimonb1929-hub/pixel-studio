@@ -1113,6 +1113,7 @@ test('undoing further back than the typing never loses the words: redo brings th
   await page.keyboard.press('Control+y')
   await expect.poll(names).toEqual(['שלום עולם!'])
 })
+
 for (const [way, wrapped] of [['in a box', true], ['on lines of their own', false]] as const) {
   test(`one text with bigger, smaller and bold words, a centered heading and a line on the far side, ${way}, exactly as shown while typing`, async ({ page }) => {
     const size = await newDesign(page, 560, 460)
@@ -1177,7 +1178,9 @@ for (const [way, wrapped] of [['in a box', true], ['on lines of their own', fals
     const typed = (await box.boundingBox())!
     // The big words make their own lines taller, so the text is taller than four lines (or more, wrapped).
     expect(typed.height).toBeGreaterThan(usual * 1.2 * 5.2)
-    const clip = { x: typed.x + 3, y: typed.y + 3, width: typed.width - 6, height: typed.height - 6 }
+    // Text that isn't in a box has room for more letters at both sides, past its dashed outline.
+    const side = wrapped ? 3 : usual + 3
+    const clip = { x: typed.x + side, y: typed.y + 3, width: typed.width - 2 * side, height: typed.height - 6 }
     const whileTyping = (await page.screenshot({ clip })).toString('base64')
     await page.keyboard.press('Escape')
     await page.keyboard.press('b')
