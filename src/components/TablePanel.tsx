@@ -107,7 +107,7 @@ export function TablePanel(props: TablePanelProps) {
   const columns = table.columnWidths.length
   const lines = table.lines
   return (
-    <section aria-label={t('Table')} className="shrink-0 rounded-card border border-line bg-surface p-4 shadow-card">
+    <section data-keeps-typing="" aria-label={t('Table')} className="shrink-0 rounded-card border border-line bg-surface p-4 shadow-card">
       <div className="mb-3 flex items-center justify-between gap-2">
         <Tooltip
           title={t('Table (rows and columns)')}

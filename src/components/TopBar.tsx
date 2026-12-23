@@ -230,7 +230,7 @@ export function TopBar({
       <div className="flex min-w-0 items-center gap-1 sm:gap-2">
         <span className="hidden whitespace-nowrap px-2 text-[15px] font-semibold tracking-tight text-ink sm:inline">Pixel Studio</span>
         <MainMenu actions={actions} hasDocument={hasDocument} />
-        <div className="flex items-center sm:ms-1">
+        <div data-keeps-typing="" className="flex items-center sm:ms-1">
           <Button
             variant="ghost"
             aria-label={t("Undo")}

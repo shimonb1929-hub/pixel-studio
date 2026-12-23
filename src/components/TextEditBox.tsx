@@ -9,6 +9,7 @@ import { dropCapShift, dropCapStyle, straightBox, textLayout } from '../text/tex
 import { avoidMargins } from '../text/avoid.ts'
 import { isCurved } from '../text/textCurve.ts'
 import { language, t } from '../i18n/i18n.ts'
+import { isLetterKey, isTypingTarget } from '../keys.ts'
 import { TypingHandles } from './TypingHandles.tsx'
 
 export interface TextEditing {
@@ -21,6 +22,12 @@ export interface TextEditing {
   // can change only those words.
   onSelect: (start: number, end: number) => void
   onDone: () => void
+  // Undo and redo go through the app's own steps: the browser's lose their way when words are drawn
+  // again in a new look.
+  onUndo: () => void
+  onRedo: () => void
+  // Where the cursor goes after undo or redo: a new object each time.
+  restore?: { start: number; end: number }
   // In a table's cell, Tab goes to the next cell and Shift+Tab to the one before.
   onTab?: (back: boolean) => void
   // Puts the text in a new place or size while typing goes on (the handles around it). Left out
@@ -47,12 +54,18 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   const shown = useRef<{ text: string; spans: string; gap: number; cap: string; marks: string } | null>(null)
   const latest = useRef(editing)
   latest.current = editing
+  // Letters being put together by the keyboard (accents, phone keyboards): the box isn't drawn again
+  // until they're finished, which would break the word off.
+  const composing = useRef(false)
+  const [, redraw] = useState(0)
+  // The cursor or the picked letters when the box last had the keyboard.
+  const lastPick = useRef<{ start: number; end: number } | null>(null)
   const photoUrl = usePhotoAddress(layer.photo?.canvas ?? null)
 
   // Draws the text and its looks into the box, keeping the cursor and picked letters where they were.
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el) return
+    if (!el || composing.current) return
     const spans = JSON.stringify(layer.spans ?? [])
     const gap = layout.paragraphGap ?? 0
     const cap = capKey(layout.dropCap)
@@ -77,16 +90,71 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layer.id])
 
+  // After undo or redo, the cursor (or the picked letters) is back where it was.
+  const { restore } = editing
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || !restore) return
+    el.focus({ preventScroll: true })
+    selectRange(el, restore.start, restore.end)
+  }, [restore])
+
+  // Before the browser changes the letters.
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const beforeInput = (event: InputEvent) => {
+      const type = event.inputType
+      // Only plain letters: bold, italic and the like come from the Text panel, never from the
+      // browser's own shortcuts.
+      if (type.startsWith('format')) event.preventDefault()
+      // A hyphen where a word breaks isn't a letter: deleting deletes the letter next to it.
+      if (type.startsWith('delete')) dropHyphens(el)
+      // The browser's own undo (its menus have one too) is never used.
+      if (type === 'historyUndo' || type === 'historyRedo') {
+        event.preventDefault()
+        if (type === 'historyUndo') latest.current.onUndo()
+        else latest.current.onRedo()
+      }
+    }
+    el.addEventListener('beforeinput', beforeInput)
+    return () => el.removeEventListener('beforeinput', beforeInput)
+  }, [])
+
   // Tells which letters are picked whenever that changes.
   useEffect(() => {
     const report = () => {
       const el = ref.current
       if (!el || document.activeElement !== el) return
       const range = selectedRange(el)
-      if (range) latest.current.onSelect(range.start, range.end)
+      if (!range) return
+      lastPick.current = range
+      latest.current.onSelect(range.start, range.end)
     }
     document.addEventListener('selectionchange', report)
     return () => document.removeEventListener('selectionchange', report)
+  }, [])
+
+  // Typing goes on after a click in a panel: its buttons leave the cursor in the text, and letters
+  // typed after using a slider go into the text too, never to the tools' keyboard shortcuts.
+  useEffect(() => {
+    const press = (event: MouseEvent) => {
+      const button = event.target instanceof Element ? event.target.closest('button, [role="option"]') : null
+      if (button?.closest('[data-keeps-typing]') && !button.hasAttribute('aria-expanded') && document.activeElement === ref.current) event.preventDefault()
+    }
+    const key = (event: KeyboardEvent) => {
+      const el = ref.current
+      if (!el || !isLetterKey(event) || isTypingTarget(event.target) || document.querySelector('dialog[open]')) return
+      const pick = lastPick.current
+      el.focus({ preventScroll: true })
+      if (pick) selectRange(el, pick.start, pick.end)
+    }
+    document.addEventListener('mousedown', press, true)
+    document.addEventListener('keydown', key, true)
+    return () => {
+      document.removeEventListener('mousedown', press, true)
+      document.removeEventListener('keydown', key, true)
+    }
   }, [])
 
   // The box never scrolls: it always grows to fit the text.
@@ -220,19 +288,14 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
         spellCheck
         autoCorrect="off"
         autoCapitalize="off"
-        onInput={(event) => {
-          // Letters still being put together by the keyboard (accents, some input methods) are read
-          // once they're finished.
-          if (!(event.nativeEvent as InputEvent).isComposing) typed()
-        }}
-        onCompositionEnd={typed}
-        onBeforeInput={(event) => {
-          // Only plain letters: bold, italic and the like come from the Text panel, never from
-          // the browser's own shortcuts.
-          const type = (event.nativeEvent as InputEvent).inputType
-          if (type?.startsWith('format')) event.preventDefault()
-          // A hyphen where a word breaks isn't a letter: deleting deletes the letter next to it.
-          if (type?.startsWith('delete') && ref.current) dropHyphens(ref.current)
+        // Phone keyboards put a whole word together before it counts as typed, so its letters are read
+        // as they come: the box grows with them, and clicking away in the middle of a word keeps it.
+        onCompositionStart={() => (composing.current = true)}
+        onInput={typed}
+        onCompositionEnd={() => {
+          composing.current = false
+          typed()
+          redraw((n) => n + 1)
         }}
         onPaste={(event) => {
           event.preventDefault()
@@ -243,6 +306,10 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
           if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
             event.preventDefault()
             editing.onDone()
+          } else if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'KeyZ' || event.code === 'KeyY')) {
+            event.preventDefault()
+            if (event.code === 'KeyY' || event.shiftKey) editing.onRedo()
+            else editing.onUndo()
           } else if (event.key === 'Tab' && editing.onTab && !event.nativeEvent.isComposing) {
             event.preventDefault()
             editing.onTab(event.shiftKey)

@@ -23,3 +23,8 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   if (target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true
   return target instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(target.type)
 }
+
+// True for a key that writes a letter, a number, a sign or a space, in any language.
+export function isLetterKey(event: KeyboardEvent): boolean {
+  return [...event.key].length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey
+}
