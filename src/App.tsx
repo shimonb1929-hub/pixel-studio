@@ -127,7 +127,7 @@ import {
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
-import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints } from './editor/objects.ts'
+import { canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints, settleLayer } from './editor/objects.ts'
 import { wholePhoto } from './editor/wholePhoto.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
@@ -703,7 +703,8 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   // What the next picked file is for: opening a design, adding a photo, or filling a shape (its id).
   const fileModeRef = useRef<'open' | 'place' | { into: string } | { swap: string }>('open')
-  const strokeActiveRef = useRef(false)
+  // Whether something is being painted, dragged or drawn on the design right now (the canvas says).
+  const busyRef = useRef(() => false)
   const pendingDiscardRef = useRef<(() => void) | null>(null)
   // After picking a color, go back to the drawing tool you came from.
   const lastDrawToolRef = useRef<'brush' | 'eraser'>('brush')
@@ -755,6 +756,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [edgeShown?.base, edgeShown?.soften, edgeShown?.grow],
   )
+  const edgeChanged = !!edgeShown && (edgeShown.soften > 0 || edgeShown.grow !== 0)
   const transformOn = tool === 'move' && !!doc?.selection
   const session = useMemo(
     () => (transformOn && doc ? startTransform(doc, fillGap) : null),
@@ -799,8 +801,9 @@ export default function App() {
   // changed in its pixels.
   const adjustWhole = !doc?.selection
   const storedAdjust = adjustWhole && adjustLayer?.adjust ? adjustLayer.adjust : NO_ADJUSTMENTS
+  // They stay while something else about the layer changes (its name, its lock, an effect).
   const adjustments =
-    adjustEdit && adjustEdit.layer === adjustLayer && adjustEdit.selection === (doc?.selection ?? null) ? adjustEdit.settings : storedAdjust
+    adjustEdit && adjustLayer && adjustEdit.layer.id === adjustLayer.id && (adjustEdit.layer.adjust ?? null) === (adjustLayer.adjust ?? null) && adjustEdit.selection === (doc?.selection ?? null) ? adjustEdit.settings : storedAdjust
   const adjustChanged = !!adjustLayer && !sameAdjustments(adjustments, storedAdjust)
   const setAdjustments = (settings: Adjustments) => {
     const d = current()
@@ -815,7 +818,7 @@ export default function App() {
     if (!adjustChanged || !adjustLayer || !doc) return null
     if (adjustWhole) return { layerId: adjustLayer.id, layer: { ...adjustLayer, adjust: isNeutral(previewSettings) ? null : previewSettings } }
     if (isNeutral(previewSettings)) return null
-    return { layerId: adjustLayer.id, parts: previewParts(doc, layerPixels(adjustLayer), previewSettings, screenScale) }
+    return { layerId: adjustLayer.id, parts: previewParts(doc, adjustLayer.kind === 'raster' ? settleLayer(adjustLayer) : layerPixels(adjustLayer), previewSettings, screenScale) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adjustChanged, adjustLayer, adjustWhole, doc?.selection, doc?.width, doc?.height, previewSettings, screenScale, editor.revision])
   const lookPictures = useMemo(
@@ -2040,6 +2043,7 @@ export default function App() {
     if (transformChanged && !applyTransform()) return false
     if (cropChanged) applyCrop()
     if (adjustChanged) applyAdjust()
+    if (edgeChanged) applyEdge()
     if (straightenPhoto.pending) straightenPhoto.apply()
     if (cleanScan.pending) cleanScan.apply()
     if (corners.pending) corners.apply()
@@ -2066,6 +2070,7 @@ export default function App() {
         setCropEdit(null)
       }
       if (tool === 'adjust') applyAdjust()
+      if (tool === 'select') applyEdge()
       if (tool === 'pen') pen.finish()
       // Adjusting an empty layer does nothing, so start on the top layer that has something on it.
       if (next === 'adjust') {
@@ -2675,6 +2680,7 @@ export default function App() {
 
   // Same color: everything of a similar color to the clicked spot, in what you see.
   function colorSelect(point: Point, mode: SelectionMode) {
+    if (edgeChanged) applyEdge()
     const d = current()
     if (!d) return
     const mask = colorMaskAt(d, point, Math.round(colorTolerance * 255), colorTouching)
@@ -2688,6 +2694,7 @@ export default function App() {
 
   // Paint over: the brush picks what it touches and spreads to the look-alike colors around it.
   function paintSelect(points: Point[], radius: number, mode: SelectionMode) {
+    if (edgeChanged) applyEdge()
     const d = current()
     if (!d) return
     const mask = paintedMaskAt(d, points, radius, Math.round(colorTolerance * 255))
@@ -2743,7 +2750,8 @@ export default function App() {
     const shape = layerAt(d, point)
     if (shape?.kind === 'text') {
       editor.select(shape.id)
-      editor.change(t('Color text'), (doc) => replaceLayer(doc, { ...shape, style: { ...shape.style, color } }))
+      // One color for all its letters, in place of a gradient, a photo or words with their own color.
+      editor.change(t('Color text'), (doc) => replaceLayer(doc, withPhoto(changeText(shape, { style: { color, gradient: null } }), null)))
       rememberColor(color)
       return
     }
@@ -2760,7 +2768,7 @@ export default function App() {
     const target = drawingTarget()
     // On empty paper, with no drawing picked, the bucket colors the page itself.
     if (!target && !d.selection && sampleColor({ ...d, background: null }, point.x, point.y) === null) {
-      editor.change(t('Page color'), (doc) => ({ ...doc, background: color }))
+      editor.change(t('Page color'), (doc) => ({ ...doc, background: color, pageGradient: null }))
       rememberColor(color)
       return
     }
@@ -2906,6 +2914,7 @@ export default function App() {
 
   // Magic selection: AI finds the thing that was clicked (or boxed) in everything that shows.
   async function magicSelect(target: { point: Point } | { box: Rect }, mode: SelectionMode, mainThing = false) {
+    if (edgeChanged) applyEdge()
     const d = current()
     if (!d) return
     const { key, width, height, picture } = aiPicture(d)
@@ -2986,10 +2995,13 @@ export default function App() {
       const out = createCanvas(source.width, source.height)
       const ctx = getContext2d(out)
       ctx.drawImage(source, 0, 0)
+      // Put back afterwards: this becomes the layer, and later painting on it expects a fresh context.
+      ctx.save()
       ctx.globalCompositeOperation = 'destination-in'
       ctx.imageSmoothingEnabled = true
       ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(mask, 0, 0, source.width, source.height)
+      ctx.restore()
       setNotice(null)
       editor.change(t('Remove background'), (next) => {
         const now = next.layers.find((l) => l.id === layerId)
@@ -3153,6 +3165,11 @@ export default function App() {
     const layer = usableLayer(t('move it'))
     const d = current()
     if (!layer || !d) return
+    // A selected part can be moved out of a locked picture, but the picture itself stays put.
+    if (!d.selection && layer.locked) {
+      problem(t('“{name}” is locked. Click its lock in the Layers panel to unlock it first.', { name: layer.name }))
+      return
+    }
     if (d.selection && layer.kind !== 'raster') {
       problem(t('Only pictures and paint can be moved part by part. To move the whole thing, clear the selection first.'))
       return
@@ -3470,10 +3487,10 @@ export default function App() {
         editor.close()
         autosave.stop()
       }),
-    // Undo waits until a stroke is finished, so it never pulls pixels out from under the brush.
+    // Undo waits until a stroke or a drag is finished, so it never takes away what is under the pointer.
     // While resizing or cropping, it first takes back the unapplied change.
     undo: () => {
-      if (strokeActiveRef.current) return
+      if (busyRef.current()) return
       // While drawing with the Pen, undo takes back the last point.
       if (tool === 'pen' && pen.removeLast()) return
       // While typing, undo takes back the last words or look first.
@@ -3482,6 +3499,7 @@ export default function App() {
       if (transformChanged) return cancelTransform()
       if (cropChanged) return setCropEdit(null)
       if (adjustChanged) return cancelAdjust()
+      if (edgeChanged) return setEdgeEdit(null)
       if (straightenPhoto.pending) return straightenPhoto.cancel()
       if (cleanScan.pending) return cleanScan.cancel()
       if (corners.pending) return corners.cancel()
@@ -3492,7 +3510,7 @@ export default function App() {
     redo: () => {
       if (pen.drawing) return
       if (stepTyping(stepForward)) return
-      if (strokeActiveRef.current || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
+      if (busyRef.current() || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
       finishText()
       editor.redo()
     },
@@ -4049,8 +4067,11 @@ export default function App() {
         setSpaceHeld(true)
         return
       }
-      // Enter and Esc finish or undo an unapplied resize or crop.
+      // Enter and Esc finish or undo an unapplied resize or crop. Enter keeps the frame on screen, even
+      // while it is still held.
       if (plain && event.key === 'Enter' && c.applyPending()) return event.preventDefault()
+      // Until a stroke or a drag on the design is let go, no other key changes the design under it.
+      if (busyRef.current()) return event.preventDefault()
       if (event.key === 'Escape' && c.cancelPending()) return event.preventDefault()
 
       // Keys that change objects never act on the text being typed, even when the typing box lost
@@ -4604,8 +4625,8 @@ export default function App() {
         saveStatus={autosave.status}
         saveProblem={autosave.problem}
         onRename={commands.renameDesign}
-        undoLabel={transformChanged ? t('Resize changes') : cropChanged ? t('Crop frame') : adjustChanged ? t('Adjustments') : textEdit?.steps?.past.length ? typingLabel : editor.undoLabel}
-        redoLabel={transformChanged || cropChanged || adjustChanged ? null : textEdit?.steps?.future.length ? typingLabel : editor.redoLabel}
+        undoLabel={transformChanged ? t('Resize changes') : cropChanged ? t('Crop frame') : adjustChanged ? t('Adjustments') : edgeChanged ? t('Change selection edge') : textEdit?.steps?.past.length ? typingLabel : editor.undoLabel}
+        redoLabel={transformChanged || cropChanged || adjustChanged || edgeChanged ? null : textEdit?.steps?.future.length ? typingLabel : editor.redoLabel}
         onUndo={commands.undo}
         onRedo={commands.redo}
         onSearch={commands.search}
@@ -4774,7 +4795,7 @@ export default function App() {
                 onStrokeCancelled={() => editor.cancelDrawing()}
                 onCut={cutShapes}
                 onEraseShape={eraseShapePart}
-                onStrokeActiveChange={(activeStroke) => (strokeActiveRef.current = activeStroke)}
+                busyRef={busyRef}
                 onPickColor={handlePickColor}
                 onMove={handleMove}
                 fillGap={fillGap}

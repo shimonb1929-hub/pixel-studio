@@ -1,7 +1,9 @@
 import { live, msg } from '../i18n/i18n.ts'
 import type { BrushSettings } from './brushes.ts'
 import { createCanvas, getContext2d } from './document.ts'
+import { unionRect } from './geometry.ts'
 import { hidePlacement, layerBounds, layerFrame, MAX_HIDE_SIDE } from './objects.ts'
+import { cachedContentBounds } from './pixels.ts'
 import { markPixelsChanged } from './pixelVersion.ts'
 import { DabPainter, type InputPoint } from './stroke.ts'
 import { applyAffine, invertAffine } from './transform.ts'
@@ -47,6 +49,32 @@ function copyHide(hide: LayerHide): LayerHide {
   return { canvas, rect: hide.rect }
 }
 
+// What's hidden on a layer now (or nothing yet), with room for the whole layer: a drawing may have
+// been painted further out since something was first hidden on it.
+function roomyHide(layer: Layer): LayerHide {
+  const hide = layer.hide
+  if (!hide) return emptyHide(layer)
+  const { canvas, rect } = hide
+  const whole = unionRect(rect, coverRect(layer))
+  if (whole.width <= rect.width * 1.01 && whole.height <= rect.height * 1.01) return hide
+  const width = Math.min(MAX_HIDE_SIDE, Math.round((canvas.width * whole.width) / rect.width))
+  const height = Math.min(MAX_HIDE_SIDE, Math.round((canvas.height * whole.height) / rect.height))
+  const roomy = createCanvas(width, height)
+  const kx = width / whole.width
+  const ky = height / whole.height
+  getContext2d(roomy).drawImage(canvas, (rect.x - whole.x) * kx, (rect.y - whole.y) * ky, rect.width * kx, rect.height * ky)
+  return { canvas: roomy, rect: whole }
+}
+
+// The part of the layer's frame a ready-made fade runs over: the whole frame, or on a drawing, the
+// part that is drawn on, so the fade shows on the drawing and not on empty paper around it.
+function fadedPart(layer: Layer): LayerHide['rect'] {
+  const drawn = layer.kind === 'raster' && !layer.box ? cachedContentBounds(layer) : null
+  if (layer.kind !== 'raster' || !drawn) return { x: 0, y: 0, width: 1, height: 1 }
+  const { width, height } = layer.canvas
+  return { x: (drawn.x - layer.x) / width, y: (drawn.y - layer.y) / height, width: drawn.width / width, height: drawn.height / height }
+}
+
 export type FadeSide = 'edges' | 'bottom' | 'top' | 'left' | 'right'
 
 export interface FadeChoice {
@@ -69,10 +97,12 @@ const FADE_LENGTH = 0.45
 
 // Adds a soft fade to what's already hidden (or starts hiding with it).
 export function addFade(layer: Layer, side: FadeSide, length = FADE_LENGTH): LayerHide {
-  const hide = layer.hide ? copyHide(layer.hide) : emptyHide(layer)
-  const { canvas, rect } = hide
+  const hide = copyHide(roomyHide(layer))
+  const { canvas } = hide
   const ctx = getContext2d(canvas)
-  // In frame coordinates: the layer's box is 0 to 1 both ways.
+  // The part the fade runs over is 0 to 1 both ways.
+  const part = fadedPart(layer)
+  const rect = { x: (hide.rect.x - part.x) / part.width, y: (hide.rect.y - part.y) / part.height, width: hide.rect.width / part.width, height: hide.rect.height / part.height }
   ctx.setTransform(canvas.width / rect.width, 0, 0, canvas.height / rect.height, (-rect.x * canvas.width) / rect.width, (-rect.y * canvas.height) / rect.height)
   const outside = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
   const ramp = (x0: number, y0: number, x1: number, y1: number) => {
@@ -142,7 +172,7 @@ export class HideStroke {
   private readonly strength: number
 
   constructor(layer: Layer, brush: HideBrush, mode: HideMode) {
-    const start = layer.hide ?? emptyHide(layer)
+    const start = roomyHide(layer)
     this.base = start.canvas
     this.hide = copyHide(start)
     this.mode = mode

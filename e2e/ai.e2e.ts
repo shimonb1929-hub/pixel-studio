@@ -83,6 +83,31 @@ test('painting on an opened photo after Remove background leaves the rest of it 
   expectColor(await designPixel(page, size, 200, 180), BALL)
 })
 
+test('after Remove background, the eraser rubs out only where it goes', async ({ page }) => {
+  test.setTimeout(AI_TIMEOUT + 30_000)
+  await page.goto('/')
+  await page.locator('input[type=file]').setInputFiles(await ballPhoto(page))
+  await expect(page.getByRole('button', { name: /^Layer: / })).toHaveCount(1)
+  const size = { width: 400, height: 300 }
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Remove background')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await designPixel(page, size, 20, 20))[0], { timeout: AI_TIMEOUT }).not.toBe(SKY[0])
+  const gone = (await designPixel(page, size, 20, 20)).slice(0, 3) as [number, number, number]
+
+  await page.getByRole('button', { name: /^Layer: / }).hover()
+  await page.getByRole('button', { name: /^Unlock / }).click()
+  await page.keyboard.press('e')
+  await drag(page, size, [
+    [140, 150],
+    [150, 150],
+  ])
+  expectColor(await designPixel(page, size, 145, 150), gone, 20)
+  expectColor(await designPixel(page, size, 220, 150), BALL)
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => Math.abs((await designPixel(page, size, 145, 150))[1] - BALL[1])).toBeLessThan(8)
+})
+
 test('Magic select picks the thing that was clicked', async ({ page }) => {
   test.setTimeout(AI_TIMEOUT + 30_000)
   const size = await newDesign(page)

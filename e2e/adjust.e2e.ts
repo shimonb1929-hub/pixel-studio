@@ -359,3 +359,72 @@ test('creative looks: two colors, fewer colors, flip colors, speed blur and focu
   await page.keyboard.press('Enter')
   await expect(await undoTip(page)).toContainText('Undo speed blur')
 })
+
+test('a look being tried stays when the layer is locked', async ({ page }) => {
+  const size = await blueDesign(page)
+  await page.getByRole('button', { name: 'Adjust tool' }).click()
+  await page.getByRole('radio', { name: 'Black & white' }).click()
+  await expectPixel(page, size, 200, 150, isGray, 'black and white preview')
+  await page.getByRole('button', { name: 'Layer: Drawing 1' }).hover()
+  await page.getByRole('button', { name: 'Lock Drawing 1' }).click()
+  await expect(page.getByRole('button', { name: 'Unlock Drawing 1' })).toBeAttached()
+  expect(isGray(await designPixel(page, size, 200, 150))).toBe(true)
+  await expect(page.getByRole('radio', { name: 'Black & white' })).toHaveAttribute('aria-checked', 'true')
+  // It is still there to be kept.
+  await page.keyboard.press('Enter')
+  await expect(await undoTip(page)).toContainText('Undo black & white look')
+  expect(isGray(await designPixel(page, size, 200, 150))).toBe(true)
+})
+
+test('an adjusted picture stays adjusted while it is painted on or a part of it is moved', async ({ page }) => {
+  const size = await blueDesign(page)
+  await page.getByRole('button', { name: 'Adjust tool' }).click()
+  await page.getByRole('radio', { name: 'Black & white' }).click()
+  await page.keyboard.press('Enter')
+  await expectPixel(page, size, 200, 150, isGray, 'black and white')
+
+  await page.keyboard.press('b')
+  const start = await screenPoint(page, size, 40, 30)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(start.x + 60, start.y, { steps: 5 })
+  // Still painting: the picture must not jump back to blue.
+  expect(isGray(await designPixel(page, size, 200, 150))).toBe(true)
+  await page.mouse.up()
+  expect(isGray(await designPixel(page, size, 200, 150))).toBe(true)
+
+  await page.keyboard.press('m')
+  await drag(page, size, [
+    [150, 100],
+    [250, 200],
+  ])
+  await page.keyboard.press('v')
+  const part = await screenPoint(page, size, 200, 150)
+  await page.mouse.move(part.x, part.y)
+  await page.mouse.down()
+  await page.mouse.move(part.x + 40, part.y, { steps: 5 })
+  expect(isGray(await designPixel(page, size, 270, 150))).toBe(true)
+  expect(isGray(await designPixel(page, size, 130, 150))).toBe(true)
+  await page.mouse.up()
+})
+
+test('adjusting a part of a faded drawing shows it just as it will be kept', async ({ page }) => {
+  const size = await blueDesign(page)
+  await page.keyboard.press('f')
+  await page.getByRole('region', { name: 'Fade' }).getByRole('button', { name: 'Fade right' }).click()
+  await page.keyboard.press('m')
+  await drag(page, size, [
+    [20, 20],
+    [390, 290],
+  ])
+  const blueThere = await designPixel(page, size, 330, 150)
+  expect(blueThere[0]).toBeGreaterThan(BLUE[0] + 40)
+  await page.getByRole('button', { name: 'Adjust tool' }).click()
+  await page.getByRole('radio', { name: 'Black & white' }).click()
+  await expectPixel(page, size, 330, 150, isGray, 'black and white being tried')
+  const tried = await designPixel(page, size, 330, 150)
+  await page.keyboard.press('Enter')
+  await expect(await undoTip(page)).toContainText('Undo black & white look')
+  const kept = await designPixel(page, size, 330, 150)
+  expect(Math.abs(tried[0] - kept[0])).toBeLessThan(4)
+})

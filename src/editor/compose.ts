@@ -133,9 +133,11 @@ export function mergeLayers(doc: EditorDocument, ids: string[], name: string): E
   const top = joined[joined.length - 1]
   const merged = layerFromCanvas(name, picture.canvas, picture.x, picture.y)
   const gone = new Set(joined.map((l) => l.id))
+  // Parts of one group, joined, stay in it.
+  const group = joined.every((l) => l.group?.id === top.group?.id) ? top.group : undefined
   const layers: Layer[] = []
   for (const layer of doc.layers) {
-    if (layer === top) layers.push(merged)
+    if (layer === top) layers.push(group ? { ...merged, group } : merged)
     else if (!gone.has(layer.id)) layers.push(layer)
   }
   return tidyGroups({ ...doc, layers, activeLayerId: merged.id })

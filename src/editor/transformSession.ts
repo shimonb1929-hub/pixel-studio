@@ -2,7 +2,7 @@ import { createCanvas, getContext2d, layerRect } from './document.ts'
 import { cutGap, gapFor, type GapFill } from './gapFill.ts'
 import { polygonBounds, snapRect, unionRect } from './geometry.ts'
 import { activeLayer, replaceLayer } from './layers.ts'
-import { settleLayer } from './objects.ts'
+import { settleLayer, withPixels } from './objects.ts'
 import type { RenderPart } from './render.ts'
 import { selectionInfo, type Selection } from './selection.ts'
 import { applyAffine, boxCorners, boxFromRect, boxMatrix, multiplyAffine, translateAffine, type TransformBox } from './transform.ts'
@@ -83,7 +83,7 @@ export function commitTransform(doc: EditorDocument, session: TransformSession, 
   ctx.drawImage(source, 0, 0)
   ctx.restore()
 
-  const next = replaceLayer(doc, { ...layer, canvas, x: target.x, y: target.y })
+  const next = replaceLayer(doc, withPixels(layer, canvas, target.x, target.y))
   // The selection outline follows the picture: from design to source, then through the transform.
   const toNew = multiplyAffine(matrix, translateAffine(-(session.original.cx - Math.abs(session.original.width) / 2), -(session.original.cy - Math.abs(session.original.height) / 2)))
   const selection: Selection = {
