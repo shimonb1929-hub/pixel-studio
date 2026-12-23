@@ -1,6 +1,8 @@
 import { containsRect, snapRect, unionRect, type Rect } from './geometry.ts'
 import type { EditorDocument, Layer, PixelLayer } from './types.ts'
 import { t } from '../i18n/i18n.ts'
+import { pixelVersion } from './pixelVersion.ts'
+import { wholePhoto } from './wholePhoto.ts'
 
 // Browsers refuse or silently fail on canvases much larger than this.
 export const MAX_DOCUMENT_SIDE = 10000
@@ -74,7 +76,10 @@ export function duplicateLayer(original: Layer): Layer {
   if (layer.kind !== 'raster') return { ...layer, id, name, locked: false }
   const canvas = createCanvas(layer.canvas.width, layer.canvas.height)
   getContext2d(canvas).drawImage(layer.canvas, 0, 0)
-  return { ...layer, id, name, locked: false, canvas }
+  const { whole: ___, ...rest } = layer
+  const whole = wholePhoto(layer)
+  // A cropped photo's copy can still be cropped another way.
+  return { ...rest, id, name, locked: false, canvas, ...(whole ? { whole: { ...whole, part: canvas, version: pixelVersion(canvas) } } : {}) }
 }
 
 // The area a pixel layer's canvas covers, in design coordinates (before any resizing or turning).

@@ -87,7 +87,7 @@ export const TOOLS: ToolInfo[] = [
     key: 'C',
     icon: Crop,
     get description() {
-      return t('Cut your design down to just the part you want to keep. Nothing is thrown away: you can undo it, or crop again to bring parts back.')
+      return t('Cut your design, or just the picked photo, down to the part you want to keep. Nothing is thrown away: you can undo it, or crop again to bring parts back.')
     },
     get hint() {
       return t('Drag the edges or corners to choose what to keep. Press Enter to crop, Esc to start over.')

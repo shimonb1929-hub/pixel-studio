@@ -6,6 +6,7 @@ import { LOOKS } from './editor/adjust.ts'
 import { activeLayer, layersToJoin } from './editor/layers.ts'
 import { allPages, pageCount, pageIndex } from './editor/pages.ts'
 import { photoSources } from './editor/palette.ts'
+import { layerPhoto } from './editor/photoFill.ts'
 import { hasPageNumbers } from './editor/everyPage.ts'
 import type { LineUpEdge } from './editor/organize.ts'
 import type { EditorDocument, ToolId } from './editor/types.ts'
@@ -123,6 +124,9 @@ export interface AppCommands {
   showAdjustPart: (part: 'match' | 'denoise' | 'dehaze') => void
   // Opens the Effects panel for what is picked.
   showEffects: () => void
+  cropPhoto: () => void
+  swapPhoto: () => void
+  fillPage: () => void
   removeBackground: () => void
   // The design helpers (src/hooks/useSmartDesign.ts): each shows its result first.
   matchPhotoColors: () => void
@@ -1178,6 +1182,36 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: noLayerPicked,
       run: c.showEffects,
+    },
+    {
+      id: 'crop-photo',
+      group: 'Photo',
+      title: t('Crop this photo'),
+      description: t('Cut just the picked photo down to the part you want to see. Nothing is lost: crop it again any time to show another part.'),
+      keywords: ['crop', 'crop photo', 'crop picture', 'trim', 'cut photo', 'frame'],
+      needsDocument: true,
+      disabledReason: doc && (active?.kind !== 'raster' || active.locked || active.character) ? (active?.locked ? t('It is locked. Unlock it first.') : t('Pick a photo first: click it on your design.')) : undefined,
+      run: c.cropPhoto,
+    },
+    {
+      id: 'swap-photo',
+      group: 'Photo',
+      title: t('Swap the photo'),
+      description: t('Put another photo in the place of the picked one, with the same size, spot and effects.'),
+      keywords: ['replace photo', 'change photo', 'switch', 'exchange', 'replace image', 'replace contents', 'relink'],
+      needsDocument: true,
+      disabledReason: doc && !(active && (active.kind === 'raster' ? !active.character : layerPhoto(active))) ? t('Pick a photo first: click it on your design.') : undefined,
+      run: c.swapPhoto,
+    },
+    {
+      id: 'fill-page',
+      group: 'Photo',
+      title: t('Fill the page'),
+      description: t('Make the picked photo the background: as big as the page and behind everything else.'),
+      keywords: ['background', 'full page', 'cover', 'fit to page', 'set as background', 'stretch', 'wallpaper'],
+      needsDocument: true,
+      disabledReason: doc && (active?.kind !== 'raster' || active.character) ? t('Pick a photo first: click it on your design.') : undefined,
+      run: c.fillPage,
     },
     {
       id: 'remove-background',
