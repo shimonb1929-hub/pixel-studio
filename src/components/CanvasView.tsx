@@ -1688,7 +1688,8 @@ export function CanvasView(props: CanvasViewProps) {
     selectRef.current = null
     if (!drag) return
     const p = propsRef.current
-    const current = p.doc.selection
+    // An edge being tried counts as part of the selection, just as it shows.
+    const current = p.selectionPreview ?? p.doc.selection
     if (drag.kind === 'outline') {
       if (current && (drag.dx !== 0 || drag.dy !== 0)) p.onSelect(translateSelection(current, drag.dx, drag.dy), t('Move selection outline'))
       requestOverlay()

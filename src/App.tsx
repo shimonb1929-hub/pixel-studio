@@ -2486,6 +2486,7 @@ export default function App() {
 
   // Same color: everything of a similar color to the clicked spot, in what you see.
   function colorSelect(point: Point, mode: SelectionMode) {
+    if (edgeChanged) applyEdge()
     const d = current()
     if (!d) return
     const mask = colorMaskAt(d, point, Math.round(colorTolerance * 255), colorTouching)
@@ -2499,6 +2500,7 @@ export default function App() {
 
   // Paint over: the brush picks what it touches and spreads to the look-alike colors around it.
   function paintSelect(points: Point[], radius: number, mode: SelectionMode) {
+    if (edgeChanged) applyEdge()
     const d = current()
     if (!d) return
     const mask = paintedMaskAt(d, points, radius, Math.round(colorTolerance * 255))
@@ -2718,6 +2720,7 @@ export default function App() {
 
   // Magic selection: AI finds the thing that was clicked (or boxed) in everything that shows.
   async function magicSelect(target: { point: Point } | { box: Rect }, mode: SelectionMode, mainThing = false) {
+    if (edgeChanged) applyEdge()
     const d = current()
     if (!d) return
     const { key, width, height, picture } = aiPicture(d)

@@ -157,3 +157,23 @@ test('an edge being tried is used by the next tool, and undo takes back only the
   expectColor(await designPixel(page, size, 95, 150), GREEN)
   expectColor(await designPixel(page, size, 85, 150), WHITE)
 })
+
+test('adding to a selection keeps the edge being tried', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await selectRect(page, size, 200, 100, 300, 200)
+  await page.getByRole('button', { name: 'Soften, grow or shrink the edge' }).click()
+  await page.getByLabel('Grow or shrink (Expand, Contract)').focus()
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('toolbar')).toContainText('+10 px')
+  await page.keyboard.down('Shift')
+  await drag(page, size, [
+    [40, 100],
+    [100, 200],
+  ])
+  await page.keyboard.up('Shift')
+  await page.keyboard.press('Alt+Backspace')
+  expectColor(await designPixel(page, size, 70, 150), GREEN)
+  expectColor(await designPixel(page, size, 305, 150), GREEN)
+  expectColor(await designPixel(page, size, 315, 150), WHITE)
+})
