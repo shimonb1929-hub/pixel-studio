@@ -682,6 +682,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [edgeShown?.base, edgeShown?.soften, edgeShown?.grow],
   )
+  const edgeChanged = !!edgeShown && (edgeShown.soften > 0 || edgeShown.grow !== 0)
   const transformOn = tool === 'move' && !!doc?.selection
   const session = useMemo(
     () => (transformOn && doc ? startTransform(doc, fillGap) : null),
@@ -1928,6 +1929,7 @@ export default function App() {
     if (transformChanged && !applyTransform()) return false
     if (cropChanged) applyCrop()
     if (adjustChanged) applyAdjust()
+    if (edgeChanged) applyEdge()
     if (straightenPhoto.pending) straightenPhoto.apply()
     if (cleanScan.pending) cleanScan.apply()
     if (corners.pending) corners.apply()
@@ -1954,6 +1956,7 @@ export default function App() {
         setCropEdit(null)
       }
       if (tool === 'adjust') applyAdjust()
+      if (tool === 'select') applyEdge()
       if (tool === 'pen') pen.finish()
       // Adjusting an empty layer does nothing, so start on the top layer that has something on it.
       if (next === 'adjust') {
@@ -3196,6 +3199,7 @@ export default function App() {
       if (transformChanged) return cancelTransform()
       if (cropChanged) return setCropEdit(null)
       if (adjustChanged) return cancelAdjust()
+      if (edgeChanged) return setEdgeEdit(null)
       if (straightenPhoto.pending) return straightenPhoto.cancel()
       if (cleanScan.pending) return cleanScan.cancel()
       if (corners.pending) return corners.cancel()
@@ -3205,7 +3209,7 @@ export default function App() {
     },
     redo: () => {
       if (pen.drawing) return
-      if (busyRef.current() || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
+      if (busyRef.current() || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
       finishText()
       editor.redo()
     },
@@ -4266,8 +4270,8 @@ export default function App() {
         saveStatus={autosave.status}
         saveProblem={autosave.problem}
         onRename={commands.renameDesign}
-        undoLabel={transformChanged ? t('Resize changes') : cropChanged ? t('Crop frame') : adjustChanged ? t('Adjustments') : editor.undoLabel}
-        redoLabel={transformChanged || cropChanged || adjustChanged ? null : editor.redoLabel}
+        undoLabel={transformChanged ? t('Resize changes') : cropChanged ? t('Crop frame') : adjustChanged ? t('Adjustments') : edgeChanged ? t('Change selection edge') : editor.undoLabel}
+        redoLabel={transformChanged || cropChanged || adjustChanged || edgeChanged ? null : editor.redoLabel}
         onUndo={commands.undo}
         onRedo={commands.redo}
         onSearch={commands.search}
