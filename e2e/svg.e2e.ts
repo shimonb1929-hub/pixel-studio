@@ -127,3 +127,37 @@ test('a design downloads as SVG with sharp shapes, gradients and Hebrew text tha
   const misses = xs.filter((x) => designInk[x] !== svgInk[x] && !(designInk[x] ? near(svgInk, x) : near(designInk, x)))
   expect(misses.length, `columns that differ: ${misses.join(', ')}`).toBeLessThan(6)
 })
+
+async function downloadSvg(page: Page): Promise<string> {
+  await page.keyboard.press('Control+k')
+  const search = page.getByRole('combobox', { name: 'What do you want to do?' })
+  await search.fill('svg')
+  await expect(page.locator('#palette-results').getByRole('option').first()).toContainText('Download as SVG')
+  await search.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Download your design' })
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()])
+  return readFileSync((await download.path())!, 'utf8')
+}
+
+test('a blurred shape downloads as SVG with its whole soft edge', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('u')
+  await page.getByRole('radio', { name: 'Rectangle' }).click()
+  await drag(page, size, [
+    [120, 100],
+    [280, 200],
+  ])
+  await page.getByRole('button', { name: 'Adjust tool' }).click()
+  await page.getByRole('slider', { name: 'Blur' }).focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  // Just outside where the shape was, the soft edge shows on the design, and in the file.
+  const outside: [number, number][] = [
+    [116, 150],
+    [284, 150],
+    [200, 96],
+  ]
+  await expect.poll(async () => (await designPixel(page, size, ...outside[0]))[0]).toBeLessThan(200)
+  const shown = await svgPixels(page, await downloadSvg(page), size, outside)
+  for (const [i, [x, y]] of outside.entries()) expect(distance(shown[i], await designPixel(page, size, x, y)), `at ${x}, ${y}`).toBeLessThan(25)
+})

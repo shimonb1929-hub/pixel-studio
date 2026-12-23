@@ -1,11 +1,11 @@
 import { isNeutral } from './adjust.ts'
 import { hexToCmyk, normalizeHex } from './color.ts'
-import { adjustedLayer, drawLayer } from './compose.ts'
+import { drawLayer, layerArea } from './compose.ts'
 import { createCanvas, getContext2d } from './document.ts'
-import { effectsReach, hasEffects, type BlendMode } from './effects.ts'
-import { intersectRect, unionRect, type Rect } from './geometry.ts'
+import { hasEffects, type BlendMode } from './effects.ts'
+import type { Rect } from './geometry.ts'
 import { paintPage } from './gradient.ts'
-import { arrowHead, arrowWidth, canFill, fillRule, hasArrow, isLineShape, layerBounds, outlineCap, outlineDash, outlineIsPlain, outlineJoin, shapePath, type PathSink } from './objects.ts'
+import { arrowHead, arrowWidth, canFill, fillRule, hasArrow, isLineShape, outlineCap, outlineDash, outlineIsPlain, outlineJoin, shapePath, type PathSink } from './objects.ts'
 import type { PdfDrawing, PdfInkImage } from './pdf.ts'
 import type { PdfLayout } from './pdfLayout.ts'
 import { letterOutline } from './pdfLetters.ts'
@@ -194,15 +194,6 @@ export function toInks(rgba: Uint8ClampedArray): { inks: Uint8Array; alpha: Uint
   }
   if (!any) return null
   return { inks: out, alpha: solid ? null : alpha }
-}
-
-// Where a layer shows: its box, what its adjustments and effects reach, within the page.
-function layerArea(doc: EditorDocument, layer: Layer, page: Rect): Rect | null {
-  let bounds = layerBounds(layer)
-  const adjusted = adjustedLayer(doc, layer)
-  if (adjusted) bounds = unionRect(bounds, { x: adjusted.x, y: adjusted.y, width: adjusted.canvas.width, height: adjusted.canvas.height })!
-  const reach = effectsReach(layer.effects)
-  return intersectRect({ x: bounds.x - reach, y: bounds.y - reach, width: bounds.width + 2 * reach, height: bounds.height + 2 * reach }, page)
 }
 
 // A picture of part of the page at print detail, drawn by `draw` in design coordinates.

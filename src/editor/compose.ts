@@ -1,7 +1,7 @@
 import { isNeutral } from './adjust.ts'
 import { adjustArea, renderAdjusted } from './adjustSession.ts'
 import { createCanvas, getContext2d, layerFromCanvas, MAX_LAYER_SIDE } from './document.ts'
-import { unionRect, type Rect } from './geometry.ts'
+import { intersectRect, unionRect, type Rect } from './geometry.ts'
 import { tidyGroups } from './layers.ts'
 import { drawWithEffects, effectsReach, type DrawOptions, type LayerEffects } from './effects.ts'
 import { drawLayerContent, layerBounds, layerPixels } from './objects.ts'
@@ -48,6 +48,15 @@ export function drawLayer(ctx: CanvasRenderingContext2D, doc: EditorDocument, la
   } else {
     drawWithEffects(ctx, layer.effects, layer.blend, layerBounds(layer), (c) => drawLayerContent(c, layer), layer, layerVersion(layer), options)
   }
+}
+
+// Where a layer shows: its box, what its adjustments and effects reach, within the page.
+export function layerArea(doc: EditorDocument, layer: Layer, page: Rect): Rect | null {
+  let bounds = layerBounds(layer)
+  const adjusted = adjustedLayer(doc, layer)
+  if (adjusted) bounds = unionRect(bounds, { x: adjusted.x, y: adjusted.y, width: adjusted.canvas.width, height: adjusted.canvas.height })!
+  const reach = effectsReach(layer.effects)
+  return intersectRect({ x: bounds.x - reach, y: bounds.y - reach, width: bounds.width + 2 * reach, height: bounds.height + 2 * reach }, page)
 }
 
 // Merges the page and all visible layers into a single canvas. A see-through page stays
