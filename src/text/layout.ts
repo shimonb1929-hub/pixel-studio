@@ -31,6 +31,9 @@ export interface TextMeasure {
   // How wide one letter is at a font size, and how far its ink reaches above the baseline, for a
   // big first letter. Without it, the letter's height is guessed from the size.
   letter?: (text: string, size: number) => { width: number; ascent: number }
+  // Where a line may wrap inside a word (letters and signs with no space between them), asked from
+  // the browser itself: browsers differ, and the typing box wraps the browser's way.
+  wordBreaks?: (word: string) => number[]
 }
 
 export interface LayoutSettings {
@@ -130,6 +133,8 @@ export interface LayoutLine {
   // Set when the line ends with part of a word, drawn with a hyphen after it (its width is part of
   // the line's width).
   hyphen?: boolean
+  // Set when the line ends inside a word too long for a whole line, between two letters.
+  split?: boolean
   // For each Tab on the line, in the order they're typed: how far from where the line starts it
   // ends (for the typing box, whose tab stops count from there).
   tabStops?: number[]
@@ -195,8 +200,10 @@ const HEBREW_BEFORE = /[\u05d0-\u05ea\u05f0-\u05f2][\u0591-\u05c7]*$/
 // ("ב-12", "ו-₪3", "בית-ספר"); after a maqaf or dash they keep anything with it.
 const BREAKS_AFTER_HEBREW_HYPHEN = /[A-Za-z([{'"]/
 
-// Splits a paragraph into pieces that each end where a line may wrap.
-export function wrapPieces(paragraph: string): string[] {
+// Splits a paragraph into pieces that each end where a line may wrap. `wordBreaks` tells where that is
+// inside a word; without it, after hyphens and dashes.
+export function wrapPieces(paragraph: string, wordBreaks?: TextMeasure['wordBreaks']): string[] {
+  if (wordBreaks) return wrapWords(paragraph, wordBreaks)
   const pieces: string[] = []
   let start = 0
   for (let i = 0; i < paragraph.length; i++) {
@@ -217,6 +224,26 @@ export function wrapPieces(paragraph: string): string[] {
     }
   }
   if (start < paragraph.length) pieces.push(paragraph.slice(start))
+  return pieces
+}
+
+function wrapWords(paragraph: string, wordBreaks: (word: string) => number[]): string[] {
+  const pieces: string[] = []
+  let at = 0
+  while (at < paragraph.length) {
+    let end = at
+    while (end < paragraph.length && !SPACE.test(paragraph[end])) end++
+    const word = paragraph.slice(at, end)
+    let from = 0
+    for (const cut of word ? wordBreaks(word) : []) {
+      pieces.push(word.slice(from, cut))
+      from = cut
+    }
+    // The spaces after a word stay with its last piece.
+    while (end < paragraph.length && SPACE.test(paragraph[end])) end++
+    pieces.push(paragraph.slice(at + from, end))
+    at = end
+  }
   return pieces
 }
 
@@ -263,6 +290,8 @@ export interface WrappedLine {
   slot: LineSlot
   // The line ends inside a word, which goes on in the next line after a hyphen.
   hyphen?: boolean
+  // The line ends inside a word too long for a whole line, between two letters.
+  split?: boolean
 }
 
 // Breaking long words at the end of lines: where a piece of a paragraph (a word with what follows
@@ -279,7 +308,7 @@ const MAX_SKIPPED_ROWS = 10000
 // line keeps the spaces it ends with, so the lines put together give back the paragraph exactly.
 // `width` is told where in the paragraph the piece it measures starts, for text whose words look
 // different from each other.
-export function wrapInRows(paragraph: string, firstRow: number, slots: RowSlots, width: (text: string, start: number) => number, breaks?: WordBreaks): WrappedLine[] {
+export function wrapInRows(paragraph: string, firstRow: number, slots: RowSlots, width: (text: string, start: number) => number, breaks?: WordBreaks, wordBreaks?: TextMeasure['wordBreaks']): WrappedLine[] {
   let row = firstRow
   let slot = openSlot()
   function openSlot(): LineSlot {
@@ -293,14 +322,14 @@ export function wrapInRows(paragraph: string, firstRow: number, slots: RowSlots,
   const fits = (text: string) => width(trimEnd(text), lineStart) <= slot.width + FIT_SLACK
   const lines: WrappedLine[] = []
   let line = ''
-  const push = (next: string) => {
-    lines.push({ text: line, row, slot })
+  const push = (next: string, split = false) => {
+    lines.push({ text: line, row, slot, ...(split ? { split } : {}) })
     lineStart += line.length
     line = next
     row++
     slot = openSlot()
   }
-  for (const whole of wrapPieces(paragraph)) {
+  for (const whole of wrapPieces(paragraph, wordBreaks)) {
     let piece = whole
     if (fits(line + piece)) {
       line += piece
@@ -342,7 +371,8 @@ export function wrapInRows(paragraph: string, firstRow: number, slots: RowSlots,
     }
     // A word longer than a whole line wraps between letters.
     for (const letter of graphemes(piece)) {
-      if (line && !fits(line + letter)) push(letter)
+      // The space after it hangs at the end of the line, even when a letter alone is too wide.
+      if (line && !SPACE.test(letter) && !fits(line + letter)) push(letter, true)
       else line += letter
     }
   }
@@ -356,13 +386,18 @@ export function wrapParagraph(paragraph: string, maxWidth: number, width: (text:
   return wrapInRows(paragraph, 0, () => slot, width).map((line) => line.text)
 }
 
+// Emoji and other signs past the first 65,536 characters, which are two places long in the text.
+const LONG_SIGN = /(?![\p{L}\p{N}])[\u{10000}-\u{10ffff}]/gu
+
 let bidi: ReturnType<typeof bidiFactory> | null = null
 
 // How deep each letter of a paragraph sits in right-to-left and left-to-right reading (odd reads
 // right to left), by the Unicode rules.
 export function readingLevels(paragraph: string, direction: Direction): Uint8Array {
   bidi ??= bidiFactory()
-  return bidi.getEmbeddingLevels(paragraph, direction).levels
+  // The rules' table takes each half of an emoji for an English letter, which would turn the words
+  // around it, so a sign of the same length stands in for it.
+  return bidi.getEmbeddingLevels(paragraph.replace(LONG_SIGN, '☺☺'), direction).levels
 }
 
 // The pieces of part of a paragraph, ordered left to right as they appear (Unicode rule L2: from
@@ -521,7 +556,7 @@ export function layoutText(
   const tabGap = settings.size * TAB_GAP
   const widthOf: RangeWidth = text.includes('\t') ? withTabs(text, rangeWidth, tabGap) : rangeWidth
   const hyphenWidth = settings.hyphenate && wrapWidth !== null ? measure.width('-', 'ltr') : 0
-  const raw: { start: number; full: string; direction: Direction; last: boolean; runs: TextRun[]; row: number; slot: LineSlot | null; paragraph: number; hyphen: boolean }[] = []
+  const raw: { start: number; full: string; direction: Direction; last: boolean; runs: TextRun[]; row: number; slot: LineSlot | null; paragraph: number; hyphen: boolean; split: boolean }[] = []
   const fullWidth = wrapWidth === null ? null : { x: 0, width: wrapWidth, narrowed: false }
   const slots: RowSlots | null = wrapWidth === null ? null : (rows ?? (() => fullWidth))
   const ascentOffset = measure.baseline?.(lineHeight) ?? (lineHeight - (measure.ascent + measure.descent)) / 2 + measure.ascent
@@ -547,8 +582,8 @@ export function layoutText(
         : slots
     // Only English words break, in paragraphs that read left to right.
     const breaks: WordBreaks | undefined = hyphenWidth && paragraphDirection === 'ltr' ? { points: hyphenPoints, hyphenWidth } : undefined
-    const lines: { text: string; row: number; slot: LineSlot | null; hyphen?: boolean }[] =
-      capSlots === null ? [{ text: paragraph, row, slot: null }] : wrapInRows(paragraph, row, capSlots, (t, from) => widthOf(at + from, at + from + t.length, paragraphDirection), breaks)
+    const lines: { text: string; row: number; slot: LineSlot | null; hyphen?: boolean; split?: boolean }[] =
+      capSlots === null ? [{ text: paragraph, row, slot: null }] : wrapInRows(paragraph, row, capSlots, (t, from) => widthOf(at + from, at + from + t.length, paragraphDirection), breaks, measure.wordBreaks)
     let start = 0
     lines.forEach((line, i) => {
       const full = line.text
@@ -561,7 +596,7 @@ export function layoutText(
             : { ...piece, rtl, width: rangeWidth(piece.start, piece.end, rtl ? 'rtl' : 'ltr') },
         )
       })
-      raw.push({ start: offset + start, full, direction: paragraphDirection, last: i === lines.length - 1, runs, row: line.row, slot: line.slot, paragraph: paragraphIndex, hyphen: !!line.hyphen })
+      raw.push({ start: offset + start, full, direction: paragraphDirection, last: i === lines.length - 1, runs, row: line.row, slot: line.slot, paragraph: paragraphIndex, hyphen: !!line.hyphen, split: !!line.split })
       start += full.length
       row = line.row + 1
     })
@@ -600,6 +635,7 @@ export function layoutText(
       wordSpacing: spaces > 0 ? (room.width - line.width) / spaces : 0,
       runs: line.runs,
       ...(line.hyphen ? { hyphen: true } : {}),
+      ...(line.split ? { split: true } : {}),
       ...(tabs.length ? { tabStops: tabStops(line.runs, x, line.width, line.direction, room, wrapWidth ?? width) } : {}),
     }
   })
@@ -706,7 +742,7 @@ function dropCapFor(text: string, settings: LayoutSettings, wrapWidth: number, l
   if (!letter || !/[\p{L}\p{N}]/u.test(letter)) return null
   // It stands on the side its paragraph starts from.
   const rest = text.split('\n', 1)[0].slice(letter.length)
-  const direction = settings.direction === 'auto' ? (firstStrongDirection(rest) ?? firstStrongDirection(letter) ?? 'ltr') : settings.direction
+  const direction = settings.direction === 'auto' ? (firstStrongDirection(rest) ?? firstStrongDirection(letter) ?? mainDirection(text, 'auto')) : settings.direction
   const { size } = settings
   // How tall the letter's ink is for its size; a guess when it can't be measured.
   const ink = measure.letter?.(letter, size).ascent ?? size * 0.7

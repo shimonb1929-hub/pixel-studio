@@ -1,3 +1,5 @@
+import { isRtl } from './i18n/i18n.ts'
+
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
 
 const MODIFIER_LABELS = {
@@ -27,4 +29,22 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 // True for a key that writes a letter, a number, a sign or a space, in any language.
 export function isLetterKey(event: KeyboardEvent): boolean {
   return [...event.key].length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey
+}
+
+// Shortcuts for the whole program also work from a text box (Alt is left out: with Ctrl it writes
+// letters on many keyboards). Without this, Ctrl+S would save the web page instead of the design.
+const EVERYWHERE = new Set(['KeyS', 'KeyP', 'KeyF', 'KeyK', 'KeyO', 'Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract', 'Digit0', 'Numpad0'])
+
+export function worksWhileTyping(event: KeyboardEvent): boolean {
+  return event.key === 'F1' || ((event.ctrlKey || event.metaKey) && !event.altKey && EVERYWHERE.has(event.code))
+}
+
+// Which way an arrow key goes in a grid of choices: 1 to the next one, -1 to the one before. In
+// Hebrew and Yiddish the next one is on the left.
+export function arrowStep(key: string): -1 | 0 | 1 {
+  if (key === 'ArrowDown') return 1
+  if (key === 'ArrowUp') return -1
+  if (key === 'ArrowRight') return isRtl() ? -1 : 1
+  if (key === 'ArrowLeft') return isRtl() ? 1 : -1
+  return 0
 }

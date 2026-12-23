@@ -492,15 +492,18 @@ function ChoiceRow<T extends string>({
   value,
   choices,
   onChange,
+  sides = false,
 }: {
   label: string
   value: T
   // Each choice shows its icon, its `shows` words, or else its name.
   choices: { value: T; label: string; icon?: LucideIcon; shows?: string; description: string }[]
   onChange: (value: T) => void
+  // The choices are sides, so left stays on the left in every language.
+  sides?: boolean
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex gap-0.5 rounded-[10px] border border-line bg-subtle p-0.5">
+    <div role="radiogroup" aria-label={label} dir={sides ? 'ltr' : undefined} className="flex gap-0.5 rounded-[10px] border border-line bg-subtle p-0.5">
       {choices.map((choice) => (
         <Tooltip key={choice.value} title={choice.label} description={choice.description} className="flex flex-1">
           <button
@@ -842,7 +845,7 @@ export function TextPanel(props: TextPanelProps) {
 
         {!props.table && <TextMarks style={props.style} words={props.scope === 'words'} onStyle={props.onStyle} />}
 
-        <ChoiceRow label={t("Line up")} value={alignShown} choices={ALIGNS} onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
+        <ChoiceRow label={t("Line up")} value={alignShown} choices={ALIGNS} sides onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
         {!props.table && (
           <ChoiceRow
             label={t('List')}
