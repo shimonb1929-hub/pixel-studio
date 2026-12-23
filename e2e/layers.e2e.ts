@@ -210,3 +210,25 @@ test('each row has its own trash can, and Pick several picks layers with a tap e
   await expect(layerButton(page, 'Rectangle 3')).toHaveAttribute('aria-pressed', 'true')
   await expect(layerButton(page, 'Rectangle 1')).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('joining two parts of things kept together keeps the rest together', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('v')
+  for (const x of [20, 110, 200, 290]) {
+    await page.keyboard.press('u')
+    await drag(page, size, [
+      [x, 50],
+      [x + 60, 110],
+    ])
+  }
+  await page.keyboard.press('v')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Control+g')
+  const kept = page.getByRole('button', { name: /^Kept together: / })
+  await expect(kept).toHaveCount(1)
+  await page.getByRole('button', { name: /^Show the parts of/ }).click()
+  await page.getByRole('button', { name: 'Layer: Rectangle 3' }).click()
+  await page.getByRole('button', { name: 'Join into one layer' }).click()
+  await expect(page.getByRole('button', { name: /^Layer: / })).toHaveCount(3)
+  await expect(kept).toHaveCount(1)
+})
