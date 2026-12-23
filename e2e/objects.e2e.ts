@@ -557,6 +557,16 @@ test('dragging between two things evens out the gaps', async ({ page }) => {
   expectColor(await designPixel(page, size, 176, 125), WHITE)
 })
 
+test('a click with a shaky hand drops a whole shape, never a speck', async ({ page }) => {
+  const size = await newDesign(page)
+  // The hand slips 5 pixels, near the middle of the page, where both ends line up with it.
+  await drawShape(page, size, 'Oval', [198, 148], [202, 151])
+  await expectPickedSize(page, 75, 75)
+  await drawShape(page, size, 'Line', [60, 60], [64, 63])
+  expect(await layerNames(page)).toEqual(['Line 1', 'Oval 1'])
+  await expectPickedSize(page, 105, 8)
+})
+
 test('with the Shapes tool, clicking a shape picks it instead of adding another', async ({ page }) => {
   const size = await newDesign(page)
   await drawShape(page, size, 'Rectangle', [100, 100], [200, 200])
