@@ -56,3 +56,15 @@ test('margins and columns show as faint lines, can be undone, and are never down
   await again.getByRole('button', { name: 'Done' }).click()
   await expect.poll(async () => (await overlayPixel(page, 400, 300, 21, 150))[3]).toBe(0)
 })
+
+test('margins are kept even when nothing is on the page yet', async ({ page }) => {
+  await newDesign(page, 400, 300)
+  const dialog = await openLayout(page)
+  await dialog.getByRole('radio', { name: 'Medium' }).click()
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(page.locator('header').getByText('Saved', { exact: true })).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: 'Open My design 1' }).click()
+  await page.getByRole('button', { name: 'Arrange tool' }).click()
+  await expect.poll(async () => (await overlayPixel(page, 400, 300, 21, 150))[3]).toBeGreaterThan(0)
+})

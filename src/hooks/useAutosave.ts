@@ -34,19 +34,11 @@ function sameAs(doc: EditorDocument, kept: Snapshot | null): boolean {
 }
 
 // True if only the chosen layer differs, which on its own isn't a reason to start keeping a design.
+// Everything else counts, also what only helps while designing, like margins and guide lines.
 function onlyLayerChoiceChanged(doc: EditorDocument, kept: Snapshot): boolean {
   const before = kept.doc
-  return (
-    doc.layers === before.layers &&
-    doc.background === before.background &&
-    doc.pageGradient === before.pageGradient &&
-    doc.video === before.video &&
-    doc.selection === before.selection &&
-    doc.name === before.name &&
-    doc.width === before.width &&
-    doc.height === before.height &&
-    doc.layers.every((layer, i) => layerVersion(layer) === kept.versions[i])
-  )
+  const keys = new Set([...Object.keys(doc), ...Object.keys(before)]) as Set<keyof EditorDocument>
+  return [...keys].every((key) => key === 'activeLayerId' || doc[key] === before[key]) && doc.layers.every((layer, i) => layerVersion(layer) === kept.versions[i])
 }
 
 export interface Autosave {
