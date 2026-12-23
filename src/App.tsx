@@ -425,6 +425,33 @@ function typeInCell(table: TableLayer, row: number, column: number, caret: numbe
   return { layer: placedCell(table, row, column), isNew: false, caret, original: null, cell: { table, row, column, original } }
 }
 
+// What keeping the typed words does to the design: new text joins it, changed text is updated, and
+// text with every letter taken out is removed. Null when nothing was changed.
+function keepTyping({ layer, original, isNew, cell }: TextEditState): { label: string; update: (d: EditorDocument) => EditorDocument } | null {
+  if (cell) return cell.table === cell.original ? null : { label: t('Edit table'), update: (d) => replaceLayer(d, cell.table) }
+  const empty = !layer.text.trim()
+  // Names follow the words, unless the text was given a name of its own.
+  const autoNamed = !original || original.name === textName(original.text)
+  const named = { ...layer, name: autoNamed ? textName(layer.text) : original.name }
+  if (isNew) return empty ? null : { label: t('Add text'), update: (d) => ({ ...insertLayerAboveActive(d, named), selection: null }) }
+  // A box the text runs on from is never removed for being empty: the story fills it again.
+  if (original?.flow) {
+    if (sameText({ ...layer, box: original.box, wrap: original.wrap }, original)) return null
+    return {
+      label: t('Edit text'),
+      update: (d) => {
+        const next = editFlowPart(d, layer.id, layer.text, layer.spans)
+        // A look chosen for all of the text while typing goes to every box of it.
+        if (layer.style === original.style) return next
+        return storyBoxes(next, layer).reduce((doc, box) => replaceLayer(doc, { ...box, style: layer.style }), next)
+      },
+    }
+  }
+  if (empty) return { label: t('Delete text'), update: (d) => removeLayer(d, layer.id) }
+  if (original && sameText(layer, original) && named.name === original.name) return null
+  return { label: t('Edit text'), update: (d) => replaceLayer(d, named) }
+}
+
 // The color of one part of a table, and the table with that part in a new color.
 function tablePartColor(table: TableLayer, part: TablePart): string | null {
   if (part === 'heading') return table.header
@@ -476,7 +503,21 @@ export default function App() {
   const language = useLanguage()
   const editor = useEditor()
   const { doc } = editor
-  const autosave = useAutosave(editor)
+  // Text being typed: new text (not in the design until it has words) or text already there.
+  const [textEdit, setTextEditState] = useState<TextEditState | null>(null)
+  const textEditRef = useRef<TextEditState | null>(null)
+  // Words still being typed are saved along the way too, so closing the window never loses them.
+  // Asking again gives the same design until something changes, so nothing is saved twice.
+  const typedDesignRef = useRef<{ doc: EditorDocument; edit: TextEditState; typed: EditorDocument } | null>(null)
+  const autosave = useAutosave(editor, textEdit, (design) => {
+    const edit = textEditRef.current
+    if (!edit) return design
+    const last = typedDesignRef.current
+    if (last?.doc === design && last.edit === edit) return last.typed
+    const typed = keepTyping(edit)?.update(design) ?? design
+    typedDesignRef.current = { doc: design, edit, typed }
+    return typed
+  })
   const app = useInstallApp()
   const [viewport, setViewport] = useState<Viewport>({ zoom: 1, panX: 0, panY: 0 })
   // For the tour's pointer, which needs the latest view between draws.
@@ -598,9 +639,6 @@ export default function App() {
   const [pickedState, setPicked] = useState<string[] | null>(null)
   // True while pressing and holding to see how the design looked before adjusting.
   const [comparing, setComparing] = useState(false)
-  // Text being typed: new text (not in the design until it has words) or text already there.
-  const [textEdit, setTextEditState] = useState<TextEditState | null>(null)
-  const textEditRef = useRef<TextEditState | null>(null)
   // The look kept by Copy the look, for Paste the look.
   const lookRef = useRef<Look | null>(null)
   // The letters picked while typing: the Text and Color panels change just those words.
@@ -651,21 +689,6 @@ export default function App() {
     const dy = (workspace.height - last.height) / 2
     if (dx || dy) setViewport((v) => panBy(v, dx, dy))
   }, [workspace])
-
-  // Closing the tab asks first while changes are still being saved, or if they couldn't be saved
-  // in the browser and haven't been downloaded either.
-  const unsafeToLeave =
-    autosave.status === 'unsaved' || autosave.status === 'saving' || (autosave.status === 'failed' && editor.isDirty)
-  useEffect(() => {
-    if (!unsafeToLeave) return
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      // Older browsers and Safari only ask when this is set too.
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [unsafeToLeave])
 
   // With Arrange and a selection, handles are ready around the selected part of the layer.
   // A new layer or selection, including one brought back by undo, starts fresh handles.
@@ -859,6 +882,24 @@ export default function App() {
     onChange: (layerId, patch, label) => editor.change(label, (d) => updateShape(d, layerId, patch)),
     preview: (path) => newPenShape(path, []),
   })
+
+  // Closing the tab asks first while changes are still being saved, if they couldn't be saved in the
+  // browser and haven't been downloaded either, or while something is being tried out that only
+  // becomes part of the design when it's finished.
+  const tryingOut =
+    transformChanged || cropChanged || adjustChanged || pen.drawing || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending
+  const unsafeToLeave =
+    tryingOut || autosave.status === 'unsaved' || autosave.status === 'saving' || (autosave.status === 'failed' && editor.isDirty)
+  useEffect(() => {
+    if (!unsafeToLeave) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      // Older browsers and Safari only ask when this is set too.
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsafeToLeave])
 
   // Draw: a line drawn by hand becomes smooth curves that stay sharp. Ending where it started makes a
   // closed shape, with no fill yet, so nothing unexpected appears; the Shape panel can fill it.
@@ -1570,41 +1611,15 @@ export default function App() {
     setTextEdit(typeInCell(table, Math.floor(index / columns), index % columns, 'all', cell.original))
   }
 
-  // Keeps what was typed: new text joins the design (with handles ready to place it), changed text
-  // is updated, and text with every letter taken out is removed.
+  // Keeps what was typed (new text gets handles ready to place it).
   function finishText() {
     const edit = textEditRef.current
     if (!edit) return
     setTextEdit(null)
-    if (edit.cell) {
-      const { table, original } = edit.cell
-      if (table !== original) editor.change(t('Edit table'), (d) => replaceLayer(d, table))
-      return
-    }
-    const { layer, original } = edit
-    const empty = !layer.text.trim()
-    // Names follow the words, unless the text was given a name of its own.
-    const autoNamed = !original || original.name === textName(original.text)
-    const named = { ...layer, name: autoNamed ? textName(layer.text) : original.name }
-    if (edit.isNew) {
-      if (empty) return
-      editor.change(t('Add text'), (d) => ({ ...insertLayerAboveActive(d, named), selection: null }))
-      setToolState('move')
-      return
-    }
-    // A box the text runs on from is never removed for being empty: the story fills it again.
-    if (original?.flow) {
-      if (sameText({ ...layer, box: original.box, wrap: original.wrap }, original)) return
-      editor.change(t('Edit text'), (d) => {
-        const next = editFlowPart(d, layer.id, layer.text, layer.spans)
-        // A look chosen for all of the text while typing goes to every box of it.
-        if (layer.style === original.style) return next
-        return storyBoxes(next, layer).reduce((doc, box) => replaceLayer(doc, { ...box, style: layer.style }), next)
-      })
-      return
-    }
-    if (empty) editor.change(t('Delete text'), (d) => removeLayer(d, layer.id))
-    else if (!original || !sameText(layer, original) || named.name !== original.name) editor.change(t('Edit text'), (d) => replaceLayer(d, named))
+    const kept = keepTyping(edit)
+    if (!kept) return
+    editor.change(kept.label, kept.update)
+    if (edit.isNew) setToolState('move')
   }
 
   function changeTextStyle(patch: Partial<TextStyle>, label: string, mergeKey?: string) {
