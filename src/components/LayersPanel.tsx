@@ -357,6 +357,19 @@ export function LayersPanel(props: LayersPanelProps) {
     })
   }
 
+  // Picking something on the design (or adding it) brings its row into view, so a long list never
+  // leaves people looking for it. Only the list itself scrolls.
+  const pickedRow = active && (rows.some((r) => r.kind === 'layer' && r.layer === active && isPicked(active)) ? active.id : active.group && `group:${active.group.id}`)
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const row = pickedRow && list?.querySelector<HTMLElement>(`[data-drop-key="${CSS.escape(pickedRow)}"]`)
+    if (!list || !row) return
+    const seen = list.getBoundingClientRect()
+    const at = row.getBoundingClientRect()
+    if (at.top < seen.top) list.scrollTop -= seen.top - at.top
+    else if (at.bottom > seen.bottom) list.scrollTop += at.bottom - seen.bottom
+  }, [pickedRow, doc?.layers.length])
+
   return (
     <section aria-label={t("Layers")} data-tour="layers" className="flex min-h-0 flex-1 flex-col rounded-card border border-line bg-surface shadow-card">
       <div className="flex h-12 shrink-0 items-center justify-between ps-4 pe-2">

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { designPixel, drag, expectColor, newDesign, screenPoint, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, newDesign, screenPoint, type Size } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const BLUE: [number, number, number] = [59, 91, 253]
@@ -275,4 +275,19 @@ test('parts softly hidden stay hidden in the same place when the whole design is
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await designPixel(page, size, 200, 4))[0]).toBeGreaterThan(230)
   expect((await designPixel(page, size, 200, 290))[0]).toBeLessThan(60)
+})
+
+test.describe('on a small laptop', () => {
+  test.use({ viewport: { width: 1280, height: 700 } })
+
+  test('picking something on the design brings its row into view in a long layers list', async ({ page }) => {
+    const size = await newDesign(page)
+    for (let i = 0; i < 8; i++) await drawRectangle(page, size, [20 + i * 45, 40], [50 + i * 45, 80])
+    await expect(layerButton(page, 'Rectangle 8')).toBeInViewport({ ratio: 0.9 })
+    await expect(layerButton(page, 'Rectangle 1')).not.toBeInViewport()
+    await page.keyboard.press('v')
+    await clickAt(page, size, 35, 60)
+    await expect(layerButton(page, 'Rectangle 1')).toHaveAttribute('aria-pressed', 'true')
+    await expect(layerButton(page, 'Rectangle 1')).toBeInViewport({ ratio: 0.9 })
+  })
 })
