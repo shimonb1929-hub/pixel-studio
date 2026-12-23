@@ -176,7 +176,10 @@ function gifFrames(doc: EditorDocument, everyPage: boolean): GifFrame[] {
 export async function exportDocument(doc: EditorDocument, format: ExportFormat, quality: number, pdf?: PdfSettings, extras: ExportExtras = {}): Promise<Blob> {
   if (format === 'project') return encodeProject(doc)
   await loadDesignFonts(doc)
-  if (format === 'pdf') return exportPdf(doc, pdf ?? { purpose: 'print', widthInches: 0, bleed: false, cropMarks: false })
+  if (format === 'pdf') {
+    for (const page of pageDocuments(doc)) await loadDesignFonts(page)
+    return exportPdf(doc, pdf ?? { purpose: 'print', widthInches: 0, bleed: false, cropMarks: false })
+  }
   if (format === 'svg') return exportSvg(doc)
   if (format === 'psd') return exportPsd(doc)
   if (format === 'gif') {
