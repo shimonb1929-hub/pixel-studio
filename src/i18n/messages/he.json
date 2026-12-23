@@ -4485,5 +4485,19 @@
  "Red eyes": "עיניים אדומות",
  "Spots": "כתמים",
  "What to fix": "מה לתקן",
- "Add shapes": "הוספת צורות"
+ "Add shapes": "הוספת צורות",
+ "A thin line between the words of the page and its notes.": "קו דק בין המילים של העמוד להערות שלו.",
+ "Add a note": "הוספת הערה",
+ "Add a note at the bottom of the page": "הוספת הערה בתחתית העמוד",
+ "Add notes at the bottom of the page, like in a book": "להוסיף הערות בתחתית העמוד, כמו בספר",
+ "Click in a text first, where the number of the note should go.": "לחץ קודם בתוך טקסט, במקום שבו צריך להיות מספר ההערה.",
+ "Counts with letters, like the notes of a sefer.": "סופר באותיות, כמו ההערות בספר.",
+ "Delete the note": "מחיקת ההערה",
+ "Double-click the text, click where the small number should go, and press Add a note in the Text panel. Then type the note. The notes count by themselves and stay on the page their number is on. Click a note to count with letters instead.": "לחץ פעמיים על הטקסט, לחץ במקום שבו צריך להיות המספר הקטן, ולחץ על “הוספת הערה” בחלונית הטקסט. אחר כך הקלד את ההערה. ההערות נספרות לבד ונשארות בעמוד שבו נמצא המספר שלהן. לחץ על הערה כדי לספור באותיות במקום במספרים.",
+ "Line above the notes": "קו מעל ההערות",
+ "Note": "הערה",
+ "Notes at the bottom": "הערות בתחתית",
+ "Puts a small number in the text where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves, in digits or in letters (א ב ג).": "שם מספר קטן בטקסט במקום הסמן, והערה עם אותו מספר בתחתית העמוד. המספרים נספרים לבד, בספרות או באותיות (א ב ג).",
+ "Puts a small number where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves.": "שם מספר קטן במקום הסמן, והערה עם אותו מספר בתחתית העמוד. המספרים נספרים לבד.",
+ "Type some words first. The number of the note goes after them.": "הקלד קודם כמה מילים. מספר ההערה בא אחריהן."
 }

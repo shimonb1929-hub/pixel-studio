@@ -4485,5 +4485,19 @@
  "Red eyes": "Yeux rouges",
  "Spots": "Taches",
  "What to fix": "Quoi corriger",
- "Add shapes": "Ajouter des formes"
+ "Add shapes": "Ajouter des formes",
+ "A thin line between the words of the page and its notes.": "Une ligne fine entre les mots de la page et ses notes.",
+ "Add a note": "Ajouter une note",
+ "Add a note at the bottom of the page": "Ajouter une note en bas de la page",
+ "Add notes at the bottom of the page, like in a book": "Ajouter des notes en bas de la page, comme dans un livre",
+ "Click in a text first, where the number of the note should go.": "Cliquez d’abord dans un texte, là où le numéro de la note doit aller.",
+ "Counts with letters, like the notes of a sefer.": "Compte avec des lettres, comme les notes d’un sefer.",
+ "Delete the note": "Supprimer la note",
+ "Double-click the text, click where the small number should go, and press Add a note in the Text panel. Then type the note. The notes count by themselves and stay on the page their number is on. Click a note to count with letters instead.": "Double-cliquez sur le texte, cliquez là où le petit numéro doit aller, puis appuyez sur Ajouter une note dans le panneau Texte. Tapez ensuite la note. Les notes se comptent toutes seules et restent sur la page de leur numéro. Cliquez sur une note pour compter avec des lettres.",
+ "Line above the notes": "Ligne au-dessus des notes",
+ "Note": "Note",
+ "Notes at the bottom": "Notes en bas",
+ "Puts a small number in the text where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves, in digits or in letters (א ב ג).": "Met un petit numéro dans le texte là où est le curseur, et une note avec le même numéro en bas de la page. Les numéros se comptent tout seuls, en chiffres ou en lettres (א ב ג).",
+ "Puts a small number where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves.": "Met un petit numéro là où est le curseur, et une note avec le même numéro en bas de la page. Les numéros se comptent tout seuls.",
+ "Type some words first. The number of the note goes after them.": "Tapez d’abord quelques mots. Le numéro de la note vient après."
 }

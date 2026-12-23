@@ -644,6 +644,8 @@ export interface TextPanelProps {
   pair?: PairControl | null
   // How page numbers count, while one is picked.
   pageNumbers?: ReactNode
+  // Adds a note at the bottom of the page, with its number where the cursor is.
+  onNote?: () => void
 }
 
 export interface PairControl {
@@ -971,6 +973,19 @@ export function TextPanel(props: TextPanelProps) {
 
         {!props.table && <TextMarks style={props.style} words={props.scope === 'words'} curved={!!props.along || !!style.bend} onStyle={props.onStyle} />}
         {props.signs && <SignsPicker {...props.signs} />}
+        {props.onNote && (
+          <Tooltip title={t('Add a note')} description={t('Puts a small number where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves.')} className="flex">
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={props.onNote}
+              className="flex h-8 w-full items-center gap-2 rounded-lg px-1.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-subtle hover:text-ink"
+            >
+              <Superscript size={15} />
+              {t('Add a note')}
+            </button>
+          </Tooltip>
+        )}
 
         <ChoiceRow keepTyping label={t("Line up")} value={alignShown} choices={ALIGNS} onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
         {!props.table && (

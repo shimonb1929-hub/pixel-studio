@@ -213,6 +213,8 @@ export interface ShapeLayer extends LayerBase {
   geometry: ShapeGeometry
   fill: ShapeFill
   outline: ShapeOutline | null
+  // The thin line above the notes at the bottom of a page. It is put in place with them.
+  noteLine?: boolean
 }
 
 export interface TextStyle {
@@ -288,6 +290,8 @@ export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | '
   list?: ListKind | null
   level?: number
   countOn?: boolean
+  // These letters are the number of a note at the bottom of the page (the note with this id).
+  note?: string
 }
 
 // Letters from `start` up to `end` that look different. Spans never overlap and are in order.
@@ -312,6 +316,8 @@ export interface TextLayer extends LayerBase {
   wrap: boolean
   // Set when the text runs on from box to box: what doesn't fit in one box continues in the next.
   flow?: TextFlow
+  // Set on a note at the bottom of the page, which belongs to a small number in a text.
+  noteOf?: NoteOf
   // Words that keep their middle in place as they get longer or shorter, like the words inside a shape.
   middle?: boolean
   // A page number: its text is always the number of the page it's on.
@@ -328,6 +334,16 @@ export interface TextLayer extends LayerBase {
   avoid?: AvoidArea[]
   // Set when the words run along the edge of a shape instead of in straight lines.
   along?: TextPath
+}
+
+// The same for every note of a design, apart from the id.
+export interface NoteOf {
+  // The same as the `note` of its number.
+  id: string
+  // Counts with letters (א ב ג) instead of 1 2 3.
+  letters?: boolean
+  // No thin line above the first note of a page.
+  noLine?: boolean
 }
 
 export interface PageNumbering {

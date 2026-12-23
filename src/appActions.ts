@@ -30,6 +30,7 @@ export interface AppCommands {
   addText: (kind: TextKind) => void
   addTable: () => void
   writeInside: () => void
+  addNote: () => void
   addChart: () => void
   addCalendar: () => void
   addCode: (kind: 'qr' | 'bars') => void
@@ -1206,6 +1207,16 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: noLayerPicked ?? (active?.kind === 'text' && active.flow ? t('Text that runs on from box to box can’t be the same on every page.') : undefined),
       run: c.everyPage,
+    },
+    {
+      id: 'add-note',
+      group: 'Pages',
+      title: t('Add a note at the bottom of the page'),
+      description: t('Puts a small number in the text where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves, in digits or in letters (א ב ג).'),
+      keywords: ['footnote', 'foot note', 'endnote', 'reference', 'citation', 'source', 'annotation', 'small number', 'mareh makom', 'haoros'],
+      needsDocument: true,
+      disabledReason: doc && active?.kind !== 'text' ? t('Click in a text first, where the number of the note should go.') : undefined,
+      run: c.addNote,
     },
     {
       id: 'page-numbers',

@@ -80,6 +80,7 @@ export const PRO_NAMES: Record<string, string> = {
   Sharpen: 'Sharpen, Unsharp Mask',
   'Fix spots': 'Spot Healing Brush',
   'Red eyes': 'Red Eye Tool',
+  'Add a note': 'Footnote',
   'Most detail (AI)': 'Super Resolution, AI upscale',
   'True to the photo': 'Preserve Details (enlargement)',
   'Fill the gap': 'Content-Aware Fill',

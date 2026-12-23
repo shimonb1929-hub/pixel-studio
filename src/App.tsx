@@ -115,7 +115,7 @@ import { addDesignPages } from './editor/joinDesigns.ts'
 import { numberingOf } from './editor/pageNumbers.ts'
 import { matchSize, type MatchSide } from './editor/matchSize.ts'
 import { canPickLike, likeIt, type LikeBy } from './editor/similar.ts'
-import { PageNumberOptions } from './components/PageNumberOptions.tsx'
+import { NoteOptions, PageNumberOptions } from './components/PageNumberOptions.tsx'
 import { addPage, allPages, changeEveryPage, emptyPageLike, facingPage, goToPage, insertPages, movePage, movePageTo, pageCount, pageDocuments, pageIndex, pagesSameSize, removePage } from './editor/pages.ts'
 import { readableOn } from './editor/readable.ts'
 import { roomBox, roomInside, wordsInside } from './editor/roomInside.ts'
@@ -125,6 +125,7 @@ import { intersectRect, polygonBounds, type Rect } from './editor/geometry.ts'
 import { EXPORT_FORMATS, nextNumberedName, uniqueName, type ExportFormat } from './editor/fileNames.ts'
 import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
 import { downloadBlob, exportDocument, imageFileToCanvas, openDesignFileWithNote } from './editor/io.ts'
+import { addNote, allNotes, canHaveNotes, changeNotes, noteWords } from './text/notes.ts'
 import { fixRedEye } from './editor/redEye.ts'
 import { isHeic } from './editor/heic.ts'
 import { isSvg, isSvgCode, placeShapes, svgToShapes } from './editor/svgImport.ts'
@@ -1863,6 +1864,26 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [textEdit])
 
+  // A note at the bottom of the page: a small number goes where the cursor is (or after the last
+  // letter), and typing goes on in the note.
+  function addNoteHere() {
+    const edit = textEditRef.current
+    const from = edit && !edit.cell ? edit.layer : pickedText
+    if (!from || !canHaveNotes(from)) return problem(t('Click in a text first, where the number of the note should go.'))
+    if (!from.text.trim()) return problem(t('Type some words first. The number of the note goes after them.'))
+    const at = Math.min(from.text.length, (edit && textPickRef.current?.end) ?? from.text.length)
+    finishText()
+    const d = current()
+    const made = d && addNote(d, from.id, at, t('Note'))
+    if (!made) return
+    editor.change(t('Add a note'), () => made.doc)
+    const page = allPages(current()!).findIndex((p) => p.layers.some((l) => l.id === made.noteId))
+    if (page < 0) return
+    if (page !== pageIndex(current()!)) editor.goToPage(page)
+    const note = current()!.layers.find((l) => l.id === made.noteId)
+    if (note?.kind === 'text') editText(note.id, note.text.length)
+  }
+
   // Changes the table being typed in, or the picked table.
   // `cell` is the cell being typed in, so rows and columns are added next to it.
   function changeTable(label: string, change: (table: TableLayer, cell: { row: number; column: number } | null) => TableLayer, mergeKey?: string, follow?: (table: TableLayer) => { row: number; column: number }) {
@@ -1945,10 +1966,11 @@ export default function App() {
     setTextEdit(null)
     const { original } = edit
     const { emptyEnd: _, ...layer } = edit.layer
-    const empty = !layer.text.trim()
+    const words = layer.noteOf ? noteWords(layer) : layer.text
+    const empty = !words.trim()
     // Names follow the words, unless the text was given a name of its own.
-    const autoNamed = !original || original.name === textName(original.text)
-    const named = { ...layer, name: autoNamed ? textName(layer.text) : original.name }
+    const autoNamed = !original || !!layer.noteOf || original.name === textName(original.text)
+    const named = { ...layer, name: autoNamed ? textName(words) : original.name }
     if (edit.isNew) {
       if (empty) return
       const shape = edit.inside ? current()?.layers.find((l) => l.id === edit.inside) : undefined
@@ -1980,7 +2002,12 @@ export default function App() {
       })
       return
     }
-    if (empty) editor.change(t('Delete text'), (d) => removeLayer(d, layer.id))
+    // The notes of a design all look the same.
+    if (layer.noteOf && !empty && original && layer.style !== original.style) {
+      editor.change(t('Edit text'), (d) => changeTexts(replaceLayer(d, named), allNotes(d).filter((l) => l.id !== layer.id).map((l) => l.id), (l) => fitText({ ...l, style: layer.style })))
+      return
+    }
+    if (empty) editor.change(layer.noteOf ? t('Delete the note') : t('Delete text'), (d) => removeLayer(d, layer.id))
     else if (!original || !sameText(layer, original) || named.name !== original.name) editor.change(t('Edit text'), (d) => replaceLayer(d, named))
   }
 
@@ -2026,7 +2053,7 @@ export default function App() {
       const many = manyIn(d)
       const chosen = many && d ? d.layers.filter((l): l is TextLayer => many.includes(l.id) && l.kind === 'text') : [layer]
       // Boxes the text runs on through all look the same.
-      const texts = [...new Map(chosen.flatMap((l) => (d ? storyBoxes(d, l) : [l])).map((l) => [l.id, l])).values()]
+      const texts = [...new Map(chosen.flatMap((l) => (d && l.noteOf ? allNotes(d) : d ? storyBoxes(d, l) : [l])).map((l) => [l.id, l])).values()]
       editor.change(label, (doc) => changeTexts(doc, texts.map((t) => t.id), (t) => changeText(t, { style: patch })), {
         mergeKey: mergeKey && `${mergeKey}:${texts.map((t) => t.id).join()}`,
       })
@@ -3910,6 +3937,7 @@ export default function App() {
       setSignsOpen(true)
     },
     writeInside: () => writeInside(),
+    addNote: addNoteHere,
     fixRedEyes: () => {
       setHealMode('eyes')
       setTool('heal')
@@ -5667,8 +5695,17 @@ export default function App() {
                     onGradientStop={setGradientStop}
                     flow={textTarget?.flow && doc ? { box: textTarget.flow.index + 1, boxes: storyBoxes(doc, textTarget).length } : null}
                     onIntoShapes={pickedText && pickedTexts <= 1 && canBeShapes(pickedText) && !tableTarget ? () => void wordsIntoShapes() : undefined}
+                    onNote={!tableTarget && textTarget && canHaveNotes(textTarget) && pickedTexts <= 1 && (textEdit || pickedText) ? addNoteHere : undefined}
                     pageNumbers={
-                      pickedText?.pageNumber && pickedTexts <= 1 ? (
+                      textTarget?.noteOf && pickedTexts <= 1 ? (
+                        <NoteOptions
+                          note={textTarget.noteOf}
+                          onChange={(patch) => {
+                            finishText()
+                            editor.change(t('Notes at the bottom'), (d) => changeNotes(d, (note) => JSON.parse(JSON.stringify({ ...note, ...patch }))))
+                          }}
+                        />
+                      ) : pickedText?.pageNumber && pickedTexts <= 1 ? (
                         <PageNumberOptions
                           numbering={pickedText.numbering ?? {}}
                           onChange={(patch, mergeKey) => {

@@ -1,5 +1,5 @@
 import { firstNumber } from '../editor/pageNumbers.ts'
-import type { PageNumbering } from '../editor/types.ts'
+import type { NoteOf, PageNumbering } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
 import { Tooltip } from './Tooltip.tsx'
 
@@ -68,6 +68,36 @@ export function PageNumberOptions({ numbering, onChange }: { numbering: PageNumb
       </div>
       <Switch label={t('No number on the first page')} help={t('Good when the first page is a cover.')} on={!!numbering.skipFirst} onChange={(on) => onChange({ skipFirst: on || undefined })} />
       <Switch label={t('Show how many pages there are')} help={t('Shows the last number too, like 3 / 12.')} on={!!numbering.total} onChange={(on) => onChange({ total: on || undefined })} />
+    </section>
+  )
+}
+
+// How the notes at the bottom of the pages count, shown while one of them is picked. Whatever is
+// chosen changes all of them.
+export function NoteOptions({ note, onChange }: { note: NoteOf; onChange: (patch: Partial<NoteOf>) => void }) {
+  const ways = [
+    { letters: false, shows: '1 2 3', label: t('Numbers'), help: t('Counts 1, 2, 3.') },
+    { letters: true, shows: 'א ב ג', label: t('Hebrew letters'), help: t('Counts with letters, like the notes of a sefer.') },
+  ]
+  return (
+    <section aria-label={t('Notes at the bottom')} className="mb-4 flex flex-col gap-2 border-b border-line pb-3">
+      <div role="radiogroup" aria-label={t('Count with')} className="flex gap-0.5 rounded-[10px] border border-line bg-subtle p-0.5">
+        {ways.map((choice) => (
+          <Tooltip key={choice.shows} title={choice.label} description={choice.help} className="flex flex-1">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!!note.letters === choice.letters}
+              aria-label={choice.label}
+              onClick={() => onChange({ letters: choice.letters || undefined })}
+              className={`h-8 flex-1 rounded-lg px-1.5 text-[12px] font-medium transition-colors ${!!note.letters === choice.letters ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'}`}
+            >
+              {choice.shows}
+            </button>
+          </Tooltip>
+        ))}
+      </div>
+      <Switch label={t('Line above the notes')} help={t('A thin line between the words of the page and its notes.')} on={!note.noLine} onChange={(on) => onChange({ noLine: !on || undefined })} />
     </section>
   )
 }

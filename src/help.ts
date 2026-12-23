@@ -42,6 +42,14 @@ export const GOALS: Goal[] = [
     keywords: ['button', 'label', 'text in shape', 'sticker', 'badge', 'speech bubble', 'sign'],
   },
   {
+    id: 'notes',
+    goal: msg('Add notes at the bottom of the page, like in a book'),
+    how: msg('Double-click the text, click where the small number should go, and press Add a note in the Text panel. Then type the note. The notes count by themselves and stay on the page their number is on. Click a note to count with letters instead.'),
+    action: 'add-note',
+    pro: 'Footnotes',
+    keywords: ['footnote', 'reference', 'source', 'citation', 'small number', 'sefer', 'book'],
+  },
+  {
     id: 'calendar',
     goal: msg('Make a calendar'),
     how: msg('Choose Text, then Calendar. Pick one month, a page for each month, or a year on one page, with Hebrew dates and holidays if you like. Double-click a day to write in it.'),

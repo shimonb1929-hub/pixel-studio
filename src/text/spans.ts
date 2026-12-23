@@ -6,7 +6,7 @@ import type { SpanStyle, TextSpan, TextStyle } from '../editor/types.ts'
 
 // Letter spacing on a few letters is the space after each of them: on one letter, it's the room
 // between it and the next (pro: Kerning).
-export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'highlight', 'raise', 'letterSpacing', 'smallCaps', 'scale', 'align', 'firstLine', 'stepIn', 'list', 'level', 'countOn'] as const
+export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'highlight', 'raise', 'letterSpacing', 'smallCaps', 'scale', 'align', 'firstLine', 'stepIn', 'list', 'level', 'countOn', 'note'] as const
 
 // The ones that belong to a whole paragraph.
 export const PARAGRAPH_KEYS = ['align', 'firstLine', 'stepIn', 'list', 'level', 'countOn'] as const
@@ -30,7 +30,7 @@ function differences(style: SpanStyle, base: TextStyle): SpanStyle {
     const value = style[key]
     if (value === undefined) continue
     const same =
-      key === 'scale' ? Math.abs(Number(value) - 1) < 1e-3 : key === 'color' ? String(value).toLowerCase() === base.color.toLowerCase() : key === 'letterSpacing' ? Math.abs(Number(value) - base.letterSpacing) < 1e-6 : (value || false) === (base[key as Exclude<typeof key, 'scale'>] || false)
+      key === 'scale' ? Math.abs(Number(value) - 1) < 1e-3 : key === 'color' ? String(value).toLowerCase() === base.color.toLowerCase() : key === 'letterSpacing' ? Math.abs(Number(value) - base.letterSpacing) < 1e-6 : (value || false) === (base[key as Exclude<typeof key, 'scale' | 'note'>] || false)
     if (!same) (kept as Record<string, unknown>)[key] = value
   }
   return kept
@@ -97,7 +97,12 @@ export function editSpans(spans: TextSpan[] | undefined, base: TextStyle, before
   // (A new line starts like the one it was made from.)
   const starts = head > 0 && before[head - 1] === '\n' && after[head] !== '\n' ? letters[head] : undefined
   const paragraph = starts ? PARAGRAPH_KEYS.map((key) => [key, starts[key]] as const) : []
-  const like = typed ?? (head > 0 ? { ...letters[head - 1], ...Object.fromEntries(paragraph) } : (behind ?? {}))
+  const like: SpanStyle = typed ? { ...typed } : (head > 0 ? { ...letters[head - 1], ...Object.fromEntries(paragraph) } : (behind ?? {}))
+  // Words typed after the number of a note are ordinary words.
+  if (like.note) {
+    delete like.note
+    delete like.raise
+  }
   const next = [...letters.slice(0, head), ...Array.from({ length: inserted }, () => ({ ...like })), ...letters.slice(before.length - tail)]
   return fromLetters(next, base)
 }
@@ -169,7 +174,7 @@ export function sharedStyle(spans: TextSpan[] | undefined, base: TextStyle, star
   const pieces = styledPieces(spans, base, start, Math.max(end, start + 1))
   const shared: SpanStyle = {}
   for (const key of KEYS) {
-    const values = new Set(pieces.map((p) => (key === 'scale' ? Math.round(scaleOf(p.style, base) * 1000) / 1000 : p.style[key])))
+    const values = new Set(pieces.map((p) => (key === 'scale' ? Math.round(scaleOf(p.style, base) * 1000) / 1000 : (p.style as SpanStyle)[key])))
     if (values.size === 1) (shared as Record<string, unknown>)[key] = [...values][0]
   }
   return shared

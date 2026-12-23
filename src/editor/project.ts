@@ -22,7 +22,7 @@ import { tidyGroups } from './layers.ts'
 import { allPages, pageIndex } from './pages.ts'
 import { hasLayout } from './pageLayout.ts'
 import { hasGuides, MAX_GUIDES } from './guides.ts'
-import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, PageNumbering, LayerGroup, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableJoin, TableLayer, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
+import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, PageNumbering, LayerGroup, NoteOf, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableJoin, TableLayer, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
 import type { Gradient, GradientStop } from './gradient.ts'
 import { PATTERN_KINDS, type Pattern, type PatternKind } from './pattern.ts'
 import { paintPage } from './gradient.ts'
@@ -136,6 +136,7 @@ export interface ProjectShapeLayer extends ProjectLayerBase {
   geometry: ShapeGeometry
   fill: ProjectFill
   outline: ShapeOutline | null
+  noteLine?: boolean
 }
 
 export interface ProjectTextLayer extends ProjectLayerBase {
@@ -149,6 +150,7 @@ export interface ProjectTextLayer extends ProjectLayerBase {
   pageNumber?: boolean
   numbering?: PageNumbering
   contents?: boolean
+  noteOf?: NoteOf
   middle?: boolean
   photo?: ProjectPhoto
   styleId?: string
@@ -728,7 +730,7 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
   if (!Array.isArray(value) || value.length > MAX_TEXT_LENGTH) damaged()
   const spans = value.map((span): TextSpan => {
     if (!isRecord(span) || !Number.isInteger(span.start) || !Number.isInteger(span.end) || !isRecord(span.style)) damaged()
-    const { font, weight, italic, color, underline, strike, highlight, raise, letterSpacing, smallCaps, scale, align, firstLine, stepIn, list, level, countOn } = span.style
+    const { font, weight, italic, color, underline, strike, highlight, raise, letterSpacing, smallCaps, scale, align, firstLine, stepIn, list, level, countOn, note } = span.style
     const style: SpanStyle = {}
     for (const [key, flag] of [['underline', underline], ['strike', strike], ['smallCaps', smallCaps], ['countOn', countOn]] as const) {
       if (flag === undefined) continue
@@ -738,6 +740,10 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
     if (raise !== undefined && raise !== null) {
       if (raise !== 'up' && raise !== 'down') damaged()
       style.raise = raise
+    }
+    if (note !== undefined) {
+      if (typeof note !== 'string' || !note || note.length > 100) damaged()
+      style.note = note
     }
     if (font !== undefined) {
       if (typeof font !== 'string' || font.length === 0 || font.length > 100) damaged()
@@ -784,6 +790,12 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
     return { start: span.start as number, end: span.end as number, style }
   })
   return tidySpans(spans, base, length)
+}
+
+// Which number a note at the bottom of the page belongs to, and how the notes count.
+function readNoteOf(value: unknown): NoteOf {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id || value.id.length > 100) damaged()
+  return { id: value.id, ...(value.letters === true ? { letters: true } : {}), ...(value.noLine === true ? { noLine: true } : {}) }
 }
 
 // Looks of words from the clipboard, checked the same way; it throws when they aren't right.
@@ -880,7 +892,7 @@ function readLayer(layer: unknown): ProjectLayer {
     base.textWrap = { mode: wrap.mode, gap: wrap.gap as number }
   }
   if (layer.kind === 'shape') {
-    return { ...base, kind: 'shape', box: readBox(layer.box), geometry: readGeometry(layer.geometry), fill: readFill(layer.fill), outline: readOutline(layer.outline) }
+    return { ...base, kind: 'shape', box: readBox(layer.box), geometry: readGeometry(layer.geometry), fill: readFill(layer.fill), outline: readOutline(layer.outline), ...(layer.noteLine === true ? { noteLine: true } : {}) }
   }
   if (layer.kind === 'table') return readTable(layer, base)
   if (layer.kind === 'text') {
@@ -894,6 +906,7 @@ function readLayer(layer: unknown): ProjectLayer {
       if (layer.middle !== true) damaged()
       text.middle = true
     }
+    if (layer.noteOf !== undefined) text.noteOf = readNoteOf(layer.noteOf)
     if (layer.contents !== undefined) {
       if (layer.contents !== true) damaged()
       text.contents = true
@@ -1185,6 +1198,7 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
       ...(layer.flow ? { flow: layer.flow } : {}),
       ...(layer.pageNumber ? { pageNumber: true, ...(layer.numbering ? { numbering: layer.numbering } : {}) } : {}),
       ...(layer.contents ? { contents: true } : {}),
+      ...(layer.noteOf ? { noteOf: layer.noteOf } : {}),
       ...(layer.middle ? { middle: true } : {}),
       ...(layer.along ? { along: layer.along } : {}),
       ...(layer.styleId ? { styleId: layer.styleId } : {}),
@@ -1200,7 +1214,7 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
     fill.kind === 'photo'
       ? { kind: 'photo', zoom: fill.zoom, x: fill.x, y: fill.y, width: fill.canvas.width, height: fill.canvas.height, bytes: sizes[0] }
       : fill
-  return { ...base, kind: 'shape', box: layer.box, geometry: layer.geometry, fill: savedFill, outline: layer.outline }
+  return { ...base, kind: 'shape', box: layer.box, geometry: layer.geometry, fill: savedFill, outline: layer.outline, ...(layer.noteLine ? { noteLine: true } : {}) }
 }
 
 export async function encodeProject(doc: EditorDocument): Promise<Blob> {
@@ -1305,6 +1319,7 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
       ...(info.flow ? { flow: info.flow } : {}),
       ...(info.pageNumber ? { pageNumber: true, ...(info.numbering ? { numbering: info.numbering } : {}) } : {}),
       ...(info.contents ? { contents: true } : {}),
+      ...(info.noteOf ? { noteOf: info.noteOf } : {}),
       ...(info.middle ? { middle: true } : {}),
       ...(info.along ? { along: info.along } : {}),
       ...(info.styleId ? { styleId: info.styleId } : {}),
@@ -1315,7 +1330,7 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[]): Promise<Layer>
     info.fill.kind === 'photo'
       ? { kind: 'photo' as const, canvas: await decodePicture(pngs[0], info.fill.width, info.fill.height), zoom: info.fill.zoom, x: info.fill.x, y: info.fill.y }
       : info.fill
-  return { id: createId('layer'), kind: 'shape', name, visible, opacity, locked, adjust, ...extras, box: info.box, geometry: info.geometry, fill, outline: info.outline }
+  return { id: createId('layer'), kind: 'shape', name, visible, opacity, locked, adjust, ...extras, box: info.box, geometry: info.geometry, fill, outline: info.outline, ...(info.noteLine ? { noteLine: true } : {}) }
 }
 
 // Turns a project back into a design. `id` keeps a design kept in the browser under its own

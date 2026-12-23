@@ -4485,5 +4485,19 @@
  "Red eyes": "רויטע אויגן",
  "Spots": "פלעקן",
  "What to fix": "וואס צו פארריכטן",
- "Add shapes": "צולייגן פארמען"
+ "Add shapes": "צולייגן פארמען",
+ "A thin line between the words of the page and its notes.": "א דינע ליניע צווישן די ווערטער פונעם בלאט און די הערות.",
+ "Add a note": "צולייגן א הערה",
+ "Add a note at the bottom of the page": "צולייגן א הערה אונטן אויפן בלאט",
+ "Add notes at the bottom of the page, like in a book": "צולייגן הערות אונטן אויפן בלאט, ווי אין א ספר",
+ "Click in a text first, where the number of the note should go.": "דריקט קודם אין א טעקסט, וואו דער נומער פון די הערה זאל זיין.",
+ "Counts with letters, like the notes of a sefer.": "ציילט מיט אותיות, ווי די הערות אין א ספר.",
+ "Delete the note": "אויסמעקן די הערה",
+ "Double-click the text, click where the small number should go, and press Add a note in the Text panel. Then type the note. The notes count by themselves and stay on the page their number is on. Click a note to count with letters instead.": "דריקט צוויי מאל אויפן טעקסט, דריקט וואו דער קליינער נומער זאל זיין, און דריקט צולייגן א הערה אינעם טעקסט פאנעל. דערנאך שרייבט די הערה. די הערות ציילן זיך אליין און בלייבן אויפן בלאט וואו זייער נומער איז. דריקט אויף א הערה צו ציילן מיט אותיות.",
+ "Line above the notes": "ליניע אויבער די הערות",
+ "Note": "הערה",
+ "Notes at the bottom": "הערות אונטן",
+ "Puts a small number in the text where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves, in digits or in letters (א ב ג).": "לייגט א קליינעם נומער אינעם טעקסט וואו דער קורסאר איז, און א הערה מיטן זעלבן נומער אונטן אויפן בלאט. די נומערן ציילן זיך אליין, מיט ציפערן אדער מיט אותיות (א ב ג).",
+ "Puts a small number where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves.": "לייגט א קליינעם נומער וואו דער קורסאר איז, און א הערה מיטן זעלבן נומער אונטן אויפן בלאט. די נומערן ציילן זיך אליין.",
+ "Type some words first. The number of the note goes after them.": "שרייבט קודם עטלעכע ווערטער. דער נומער פון די הערה גייט נאך זיי."
 }

@@ -4485,5 +4485,19 @@
  "Red eyes": "Ojos rojos",
  "Spots": "Manchas",
  "What to fix": "Qué corregir",
- "Add shapes": "Añadir formas"
+ "Add shapes": "Añadir formas",
+ "A thin line between the words of the page and its notes.": "Una línea fina entre las palabras de la página y sus notas.",
+ "Add a note": "Añadir una nota",
+ "Add a note at the bottom of the page": "Añadir una nota al pie de la página",
+ "Add notes at the bottom of the page, like in a book": "Añadir notas al pie de la página, como en un libro",
+ "Click in a text first, where the number of the note should go.": "Primero haz clic en un texto, donde debe ir el número de la nota.",
+ "Counts with letters, like the notes of a sefer.": "Cuenta con letras, como las notas de un séfer.",
+ "Delete the note": "Borrar la nota",
+ "Double-click the text, click where the small number should go, and press Add a note in the Text panel. Then type the note. The notes count by themselves and stay on the page their number is on. Click a note to count with letters instead.": "Haz doble clic en el texto, haz clic donde debe ir el numerito y pulsa Añadir una nota en el panel Texto. Luego escribe la nota. Las notas se cuentan solas y se quedan en la página donde está su número. Haz clic en una nota para contar con letras.",
+ "Line above the notes": "Línea encima de las notas",
+ "Note": "Nota",
+ "Notes at the bottom": "Notas al pie",
+ "Puts a small number in the text where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves, in digits or in letters (א ב ג).": "Pone un numerito en el texto donde está el cursor, y una nota con el mismo número al pie de la página. Los números se cuentan solos, con cifras o con letras (א ב ג).",
+ "Puts a small number where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves.": "Pone un numerito donde está el cursor, y una nota con el mismo número al pie de la página. Los números se cuentan solos.",
+ "Type some words first. The number of the note goes after them.": "Escribe primero unas palabras. El número de la nota va después."
 }
