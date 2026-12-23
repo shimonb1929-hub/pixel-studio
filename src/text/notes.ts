@@ -5,7 +5,7 @@ import { allPages, mapPages, pageIndex, replacePages } from '../editor/pages.ts'
 import type { DesignPage, EditorDocument, Layer, NoteOf, ShapeLayer, TextLayer, TextSpan } from '../editor/types.ts'
 import { replaceSpans } from './spans.ts'
 import { changeStories, editFlowPart } from './textFlow.ts'
-import { changeText, fitText } from './textLayer.ts'
+import { changeText, fitText, textName } from './textLayer.ts'
 import { readsRtl } from './fillPages.ts'
 
 // Notes at the bottom of the page (pro: Footnotes). A small raised number in a text (letters with a
@@ -234,7 +234,10 @@ function noteRoom(doc: EditorDocument, page: DesignPage, texts: TextLayer[]): { 
   const x = Math.max(0, Math.min(...boxes.map(leftOf)))
   const right = Math.min(page.width, Math.max(...boxes.map((b) => leftOf(b) + Math.abs(b.box.width))))
   const margin = doc.layout?.margin || Math.max(page.height * 0.03, Math.min(page.height * 0.08, x))
-  const ends = boxes.filter((b) => b.flow).map((b) => topOf(b) + b.flow!.height)
+  // A story's last box can be shorter than the page: the notes still go where its other boxes end.
+  const stories = new Set(boxes.flatMap((b) => (b.flow ? [b.flow.story] : [])))
+  const alike = stories.size ? allPages(doc).filter((p) => p.height === page.height) : []
+  const ends = alike.flatMap((p) => p.layers.flatMap((l) => (l.kind === 'text' && l.flow && stories.has(l.flow.story) ? [topOf(l) + l.flow.height] : [])))
   const bottom = ends.length ? Math.min(page.height, Math.max(...ends)) : page.height - margin
   return { x, width: Math.max(page.width * 0.1, right - x), bottom }
 }
@@ -386,6 +389,33 @@ function withMark(layer: TextLayer, at: number, id: string): TextLayer {
 
 export function allNotes(doc: EditorDocument): TextLayer[] {
   return allPages(doc).flatMap((p) => p.layers.filter(isNote))
+}
+
+// How much of the bottom of a page these notes take, with the room above them.
+export function notesHeight(notes: TextLayer[]): number {
+  if (!notes.length) return 0
+  const lines = notes.map((n) => n.style.size * n.style.lineHeight)
+  return notes.reduce((sum, n, i) => sum + Math.abs(n.box.height) + (i > 0 ? lines[i] * NOTE_GAP : 0), noteOutline(notes[0]).gap)
+}
+
+// A note that comes with its number and its words, ready to go to its place.
+export function readyNote(id: string, number: string, words: { text: string; spans?: TextSpan[] }, style: TextLayer['style'], width: number, letters: boolean): TextLayer {
+  const shift = number.length + 1
+  return fitText({
+    id: createId('layer'),
+    kind: 'text',
+    name: textName(words.text) || t('Note'),
+    visible: true,
+    opacity: 1,
+    locked: false,
+    adjust: null,
+    box: { cx: width / 2, cy: 0, width, height: 10, rotation: 0 },
+    text: `${number} ${words.text}`,
+    spans: [{ start: 0, end: number.length, style: { raise: 'up', note: id } }, ...(words.spans ?? []).map((s) => ({ ...s, start: s.start + shift, end: s.end + shift }))],
+    style,
+    wrap: true,
+    noteOf: { id, ...(letters ? { letters: true as const } : {}) },
+  })
 }
 
 // Room kept free above the notes of a page.

@@ -159,7 +159,40 @@ function wrapThings(layers: Layer[]): Thing[] {
 
 // A text told what it flows around. The same text when nothing changes.
 function wrapped(layer: TextLayer, things: Thing[]): TextLayer {
-  const areas = flows(layer) ? areasFor(layer, things) : []
+  if (!flows(layer)) return around(layer, [])
+  const others = things.filter((t) => !isNote(t.layer))
+  if (others.length === things.length) return around(keepingRoom(layer, 0), others)
+  // Text that runs on in another box ends above the notes.
+  if (layer.flow && layer.box.rotation === 0) return around(keepingRoom(layer, roomForNotes(layer, things)), others)
+  // Other text only has to do with the notes when it reaches them.
+  const alone = around(layer, others)
+  const top = alone.box.cy - Math.abs(alone.box.height) / 2
+  return things.some((t) => isNote(t.layer) && noteTop(t) < top + Math.abs(alone.box.height)) ? around(layer, things) : alone
+}
+
+const noteTop = (thing: Thing) => outlineBounds(thing.outlines).minY - thing.gap
+
+function roomForNotes(layer: TextLayer, things: Thing[]): number {
+  const width = Math.abs(layer.box.width)
+  const left = layer.box.cx - width / 2
+  const top = layer.box.cy - Math.abs(layer.box.height) / 2
+  const bottom = top + layer.flow!.height
+  const tops = things.flatMap((t) => {
+    if (!isNote(t.layer)) return []
+    const { minX, maxX } = outlineBounds(t.outlines)
+    return maxX <= left || minX >= left + width || noteTop(t) <= top || noteTop(t) >= bottom ? [] : [noteTop(t)]
+  })
+  return tops.length ? round(bottom - Math.min(...tops)) : 0
+}
+
+function keepingRoom(layer: TextLayer, room: number): TextLayer {
+  if (!layer.flow || (layer.flow.notes ?? 0) === room) return layer
+  const { notes: _, ...flow } = layer.flow
+  return { ...layer, flow: room ? { ...flow, notes: room } : flow }
+}
+
+function around(layer: TextLayer, things: Thing[]): TextLayer {
+  const areas = things.length ? areasFor(layer, things) : []
   if (sameAreas(layer.avoid, areas)) return layer
   const { avoid: _, ...rest } = layer
   const updated: TextLayer = areas.length ? { ...rest, avoid: areas } : rest
@@ -176,7 +209,7 @@ export function wrapTextOn(layers: Layer[], text: TextLayer): TextLayer {
 // nothing changes.
 export function wrapLayers(layers: Layer[]): Layer[] {
   const things = wrapThings(layers)
-  if (things.length === 0 && !layers.some((l) => l.kind === 'text' && l.avoid)) return layers
+  if (things.length === 0 && !layers.some((l) => l.kind === 'text' && (l.avoid || l.flow?.notes))) return layers
   let changed = false
   const next = layers.map((layer) => {
     if (layer.kind !== 'text') return layer

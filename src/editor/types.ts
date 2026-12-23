@@ -371,6 +371,9 @@ export interface TextFlow {
   end: number
   // The box's own height; the last box grows to show everything that's left.
   height: number
+  // How much of that height, at the bottom, is kept free for the notes of the page. Worked out again
+  // after every change; never saved.
+  notes?: number
   // The looks of single words in the whole story, so words of a box that is taken away keep theirs.
   // Worked out again after every change; never saved.
   looks?: TextSpan[]

@@ -25,6 +25,8 @@ export interface WordLook {
   list: ListKind | null
   level: number
   countOn: boolean
+  // For the number of a note at the bottom of the page: which note.
+  note?: string
 }
 
 export interface WordRun {
@@ -52,6 +54,9 @@ export interface WordFile {
   lineHeight: number
   paragraphSpace: number
   pageNumbers: boolean
+  // The notes at the bottom of the pages, in order, and whether Hebrew letters count them.
+  notes: { id: string; runs: WordRun[] }[]
+  noteLetters: boolean
   // Drawings and pictures of kinds that can't be shown.
   leftOut: number
 }
@@ -195,7 +200,10 @@ class Reader {
   private counts = new Map<string, number[]>()
   private links: Record<string, string> = {}
   private notes = new Map<string, XmlNode>()
-  private noteNumbers: string[] = []
+  // Notes for the bottom of a page, and those that come after everything else.
+  private pageNotes: string[] = []
+  private endNotes: string[] = []
+  noteLetters = false
   private blocks: WordBlock[] = []
   private runs: WordRun[] = []
   private waiting: WordBlock[] = []
@@ -340,7 +348,7 @@ class Reader {
     return null
   }
 
-  private put(text: string, letters: Letters, place: Place) {
+  private put(text: string, letters: Letters, place: Place, note?: string) {
     const before = this.runs[this.runs.length - 1]
     // The end of a line looks like the words before it.
     if (text === '\n' && before && !before.text.endsWith('\n')) {
@@ -363,6 +371,7 @@ class Reader {
       color: letters.color ?? '#000000',
       smallCaps: !!letters.smallCaps,
       ...place,
+      ...(note ? { note } : {}),
     }
     const last = this.runs[this.runs.length - 1]
     if (last && JSON.stringify(last.look) === JSON.stringify(look)) last.text += said
@@ -448,8 +457,15 @@ class Reader {
         case 'endnoteReference': {
           const key = `${child.name.slice(0, -9)}:${child.attrs.id}`
           if (!this.notes.has(key)) break
-          this.noteNumbers.push(key)
-          this.put(String(this.noteNumbers.length), { ...letters, raise: 'up' }, place)
+          // A number in a table's cell can't have its note at the bottom of the page.
+          if (child.name === 'footnoteReference' && !this.inCell && !this.pageNotes.includes(key)) {
+            this.pageNotes.push(key)
+            const n = this.pageNotes.length
+            this.put(this.noteLetters ? hebrewNumber(n) : String(n), { ...letters, raise: 'up' }, place, key)
+          } else {
+            this.endNotes.push(key)
+            this.put(this.endNumber(this.endNotes.length), { ...letters, raise: 'up' }, place)
+          }
           break
         }
         case 'drawing':
@@ -616,31 +632,52 @@ class Reader {
     }
   }
 
-  // The notes, after everything else, each with its number.
+  // Next to notes at the bottom of the pages, those at the end count their own way, as in Word.
+  private endNumber(n: number): string {
+    return this.notes.size && [...this.notes.keys()].some((key) => key.startsWith('footnote')) ? romanNumber(n) : String(n)
+  }
+
+  private readNote(key: string) {
+    for (const node of nodesUnder(this.notes.get(key)!, 'p')) {
+      const { letters, place } = this.paragraphStyle(node, true)
+      const from = this.runs.length
+      this.readRuns(node, letters, place)
+      // Word puts a space after the note's own number, which is already there.
+      if (this.runs[from]) this.runs[from].text = this.runs[from].text.trimStart()
+      this.put('\n', letters, place)
+    }
+  }
+
+  // The notes that come after everything else, each with its number.
   readNotesAtEnd() {
-    if (!this.noteNumbers.length) return
+    if (!this.endNotes.length) return
     const plain = this.plainLook()
     this.put('\n', plain, PLAIN)
-    for (let i = 0; i < this.noteNumbers.length; i++) {
-      const paragraphs = nodesUnder(this.notes.get(this.noteNumbers[i])!, 'p')
-      this.put(`${i + 1} `, { ...plain, raise: 'up' }, PLAIN)
-      for (const node of paragraphs) {
-        const { letters, place } = this.paragraphStyle(node, true)
-        const from = this.runs.length
-        this.readRuns(node, letters, place)
-        // Word puts a space after the note's own number, which is already there.
-        if (this.runs[from]) this.runs[from].text = this.runs[from].text.trimStart()
-        this.put('\n', letters, place)
-      }
+    for (let i = 0; i < this.endNotes.length; i++) {
+      this.put(`${this.endNumber(i + 1)} `, { ...plain, raise: 'up' }, PLAIN)
+      this.readNote(this.endNotes[i])
     }
+  }
+
+  // The words of the notes at the bottom of the pages.
+  private readPageNotes(): WordFile['notes'] {
+    return this.pageNotes.map((id) => {
+      this.runs = []
+      this.readNote(id)
+      const { runs } = this
+      const last = runs.at(-1)
+      if (last) last.text = last.text.replace(/\n+$/, '')
+      return { id, runs: runs.filter((r) => r.text) }
+    })
   }
 
   result(page: WordFile['page'], pageNumbers: boolean): WordFile {
     this.finish()
+    const notes = this.readPageNotes()
     // A page break at the very end, or the end of the last section, makes no empty page.
     while (this.blocks.at(-1)?.kind === 'page') this.blocks.pop()
     const top = (votes: Map<number, number>, otherwise: number) => [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? otherwise
-    return { page, blocks: this.blocks, lineHeight: 1.2 * top(this.lineVotes, 1), paragraphSpace: top(this.spaceVotes, 0), pageNumbers, leftOut: this.leftOut }
+    return { page, blocks: this.blocks, lineHeight: 1.2 * top(this.lineVotes, 1), paragraphSpace: top(this.spaceVotes, 0), pageNumbers, notes, noteLetters: this.noteLetters, leftOut: this.leftOut }
   }
 }
 
@@ -649,7 +686,7 @@ export function mostUsed(runs: WordRun[]): WordLook | null {
   const votes = new Map<string, { look: WordLook; count: number }>()
   for (const { text, look } of runs) {
     // Where a paragraph starts and which list it is in say nothing about its letters.
-    const key = JSON.stringify({ ...look, stepIn: 0, firstLine: 0, list: null, level: 0, countOn: false })
+    const key = JSON.stringify({ ...look, stepIn: 0, firstLine: 0, list: null, level: 0, countOn: false, note: undefined })
     const vote = votes.get(key) ?? { look, count: 0 }
     vote.count += text.replace(/\s/g, '').length
     votes.set(key, vote)
@@ -686,8 +723,8 @@ export async function readWord(files: ZipFiles): Promise<WordFile> {
     const file = files.get(name)
     return file ? parseXml(new TextDecoder().decode(await file())) : null
   }
-  const [main, theme, styles, lists, links, footnotes, endnotes] = await Promise.all(
-    ['document.xml', 'theme/theme1.xml', 'styles.xml', 'numbering.xml', '_rels/document.xml.rels', 'footnotes.xml', 'endnotes.xml'].map((name) => read(`word/${name}`)),
+  const [main, theme, styles, lists, links, footnotes, endnotes, settings] = await Promise.all(
+    ['document.xml', 'theme/theme1.xml', 'styles.xml', 'numbering.xml', '_rels/document.xml.rels', 'footnotes.xml', 'endnotes.xml', 'settings.xml'].map((name) => read(`word/${name}`)),
   )
   const body = nodeIn(main ?? undefined, 'document', 'body')
   if (!body) throw new Error('This Word document has no words in it.')
@@ -698,6 +735,8 @@ export async function readWord(files: ZipFiles): Promise<WordFile> {
   if (links) reader.readLinks(links)
   if (footnotes) reader.readNotes(footnotes, 'footnote')
   if (endnotes) reader.readNotes(endnotes, 'endnote')
+  const counted = [...nodesUnder(body, 'footnotePr'), ...(settings ? nodesUnder(settings, 'footnotePr') : [])].map((n) => nodeIn(n, 'numFmt')?.attrs.val).find(Boolean)
+  reader.noteLetters = counted === 'hebrew1' || counted === 'hebrew2'
   reader.readBody(body)
   reader.readNotesAtEnd()
   const edges = await Promise.all([...files.keys()].filter((name) => /^word\/(header|footer)\d*\.xml$/.test(name)).map(read))
