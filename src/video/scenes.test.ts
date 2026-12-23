@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest'
+import { allPages, goToPage, pageIndex, removePage } from '../editor/pages.ts'
+import type { DesignPage, EditorDocument, Layer, ShapeLayer } from '../editor/types.ts'
+import { clipMoment, clipSeconds, clipSounds, isClip, withClip, type ClipLayer } from './clips.ts'
+import { mixBox, sameThings } from './glide.ts'
+import { lookAt, timeline, videoLength, withMotion, withScene } from './motion.ts'
+import { readClip, readClipFile, readMotion, readSound } from './read.ts'
+import { changeEverywhere, copyScene, cutScene } from './scenes.ts'
+import { soundLength } from './audio.ts'
+import { cutSound, MIN_SOUND_PART, trimSound } from './sounds.ts'
+import type { Sound, VideoClip } from './types.ts'
+
+const box = { cx: 50, cy: 50, width: 20, height: 20, rotation: 0 }
+const shape = (name: string, change: Partial<ShapeLayer> = {}): Layer => ({ id: `s-${name}`, kind: 'shape', name, visible: true, opacity: 1, locked: false, adjust: null, box, geometry: { type: 'rectangle', corners: 0, sides: 5, arrow: false }, fill: { kind: 'color', color: '#ff0000' }, outline: null, ...change })
+const clip: VideoClip = { id: 'c', data: new Blob(['x']), duration: 10, sound: true, from: 0, length: null, speed: 1, volume: 1 }
+// Drawing a clip needs a browser; its timing doesn't.
+const canvas = { width: 100, height: 100 } as HTMLCanvasElement
+const clipLayer = (change: Partial<VideoClip> = {}): ClipLayer => ({ id: 'v', kind: 'raster', name: 'Clip', visible: true, opacity: 1, locked: false, adjust: null, canvas, x: 0, y: 0, box, clip: { ...clip, ...change } })
+const design = (layers: Layer[]): EditorDocument => ({ id: 'd', name: 'Test', width: 100, height: 100, background: '#ffffff', layers, activeLayerId: '', selection: null })
+const page = { width: 100, height: 100 }
+const bounds = { x: 40, y: 40, width: 20, height: 20 }
+
+describe('video clips', () => {
+  it('play the chosen part, at their speed', () => {
+    const slow = withClip(clipLayer(), { from: 2, length: 4, speed: 0.5 }).clip
+    expect(clipSeconds(slow)).toBe(8)
+    expect(clipMoment(slow, 0)).toBe(2)
+    expect(clipMoment(slow, 2)).toBe(3)
+    // Then they stay on their last moment, or start over.
+    expect(clipMoment(slow, 20)).toBeCloseTo(6, 2)
+    expect(clipMoment({ ...slow, again: true }, 9)).toBeCloseTo(2.5)
+  })
+
+  it('never start after they end, and playing to the end is the end', () => {
+    expect(withClip(clipLayer(), { from: 50 }).clip.from).toBeCloseTo(9.8)
+    expect(withClip(clipLayer(), { from: 3, length: 9 }).clip.length).toBeNull()
+  })
+
+  it('sound only while they show', () => {
+    const late = withMotion(clipLayer(), { start: 1 })
+    const d = withScene(design([late]), 'd-page', { seconds: 4 })
+    expect(clipSounds(d)).toMatchObject([{ start: 1, seconds: 3, skip: 0 }])
+    expect(clipSounds(design([clipLayer({ volume: 0 })]))).toEqual([])
+  })
+
+  it('are read from a project, and damaged ones refused', () => {
+    const { data: _, ...saved } = clip
+    expect(readClip(saved)).toEqual(saved)
+    expect(readClip({ ...saved, speed: 0 })).toBeNull()
+    expect(readClip({ ...saved, length: -1 })).toBeNull()
+    expect(readClipFile({ id: 'c', bytes: 5, type: 'video/mp4', apart: true })).toEqual({ id: 'c', bytes: 5, type: 'video/mp4', apart: true })
+    expect(readClipFile({ id: 'c', bytes: 5, type: 'text/html' })).toBeNull()
+  })
+})
+
+describe('cutting a scene in two', () => {
+  // Raster copies need a browser, so shapes stand in, and a clip's two halves are checked by its first.
+  it('keeps the video playing the same', () => {
+    const turning = withMotion(shape('Wheel'), { start: 1, enter: { kind: 'fade', seconds: 0.5 }, exit: { kind: 'fade', seconds: 1 }, travel: { kind: 'across', side: 'right' } })
+    const early = withMotion(shape('Early'), { end: 1.5 })
+    const late = withMotion(shape('Late'), { start: 3, enter: { kind: 'pop', seconds: 0.4 } })
+    const whole = withScene(design([turning, early, late]), 'd-page', { seconds: 6, change: null })
+    const cut = cutScene(whole, 2)
+    expect(timeline(cut).map((s) => [s.start, s.end])).toEqual([[0, 2], [2, 6]])
+    expect(pageIndex(cut)).toBe(1)
+    const [first, second] = allPages(cut)
+    expect(first.layers.map((l) => l.name)).toEqual(['Wheel', 'Early'])
+    expect(second.layers.map((l) => l.name)).toEqual(['Wheel', 'Late'])
+    for (const at of [1.2, 1.9]) expect(lookAt(first.layers[0], at, 2, bounds, page)).toEqual(lookAt(turning, at, 6, bounds, page))
+    for (const at of [2, 3.3, 5.6]) {
+      const a = lookAt(second.layers[0], at - 2, 4, bounds, page)!
+      const b = lookAt(turning, at, 6, bounds, page)!
+      expect(a.dx).toBeCloseTo(b.dx)
+      expect(a.alpha).toBeCloseTo(b.alpha)
+    }
+    expect(second.layers[1].motion).toMatchObject({ start: 1, enter: { kind: 'pop' } })
+    // What's kept in a project is read back.
+    expect(readMotion(second.layers[0].motion)).toMatchObject({ cut: { before: 1, after: 0 } })
+  })
+
+  it('leaves a scene alone when a part would be too short', () => {
+    const whole = withScene(design([shape('A')]), 'd-page', { seconds: 2 })
+    expect(cutScene(whole, 0.2)).toBe(whole)
+    expect(cutScene(whole, 1.8)).toBe(whole)
+  })
+})
+
+describe('whole scenes', () => {
+  it('a copy lasts as long as the scene it was made from', () => {
+    const d = copyScene(withScene(design([shape('A')]), 'd-page', { seconds: 7 }))
+    expect(videoLength(d)).toBe(14)
+  })
+
+  it('the scene left alone keeps its length', () => {
+    const two = copyScene(withScene(design([shape('A')]), 'd-page', { seconds: 7 }))
+    expect(videoLength(removePage(goToPage(two, 0)))).toBe(7)
+  })
+
+  it('one change goes before every scene but the first', () => {
+    const three = changeEverywhere(copyScene(copyScene(design([shape('A')]))), { kind: 'circle', seconds: 1 })
+    expect(timeline(three).map((s) => s.scene.change?.kind ?? null)).toEqual([null, 'circle', 'circle'])
+  })
+})
+
+describe('gliding', () => {
+  it('finds the things that are in both scenes by kind and name', () => {
+    const before = [shape('Sun'), shape('Sun'), shape('Hidden', { visible: false })]
+    const now = [shape('Sun'), shape('Moon'), shape('Hidden'), withMotion(shape('Sun'), { start: 2 })]
+    const pairs = sameThings(before, now)
+    expect([...pairs.keys()]).toEqual([now[0]])
+    expect(pairs.get(now[0])).toBe(before[0])
+  })
+
+  it('turns the short way round', () => {
+    const half = mixBox({ ...box, rotation: 3 }, { ...box, cx: 70, rotation: -3 }, 0.5)
+    expect(half.cx).toBe(60)
+    expect(Math.abs(half.rotation)).toBeCloseTo(Math.PI)
+  })
+})
+
+it('knows a clip from a photo', () => {
+  expect(isClip(clipLayer())).toBe(true)
+  expect(isClip(shape('A'))).toBe(false)
+  const p: DesignPage = { id: 'p', ...page, background: null, layers: [], activeLayerId: '' }
+  expect(isClip(p.layers[0])).toBe(false)
+})
+
+describe('sounds', () => {
+  const music: Sound = { id: 'm', name: 'Music', kind: 'music', data: new Blob(['x']), duration: 10, start: 1, from: 0, length: null, volume: 1, fadeIn: 1, fadeOut: 2 }
+  const withSounds = (sound: Sound): EditorDocument => ({ ...design([]), video: { scenes: {}, sounds: [sound] } })
+
+  it('music that repeats goes on to the end of the video, or to its own end', () => {
+    expect(soundLength(music, 60)).toBe(10)
+    expect(soundLength({ ...music, again: true }, 60)).toBe(59)
+    expect(soundLength({ ...music, again: true, until: 21 }, 60)).toBe(20)
+    expect(soundLength({ ...music, again: true, start: 70 }, 60)).toBe(0)
+  })
+
+  it('is trimmed at one end while the other stays', () => {
+    expect(trimSound(music, { from: 3 })).toEqual({ from: 3, length: null })
+    expect(trimSound({ ...music, from: 2, length: 5 }, { from: 4 })).toEqual({ from: 4, length: 3 })
+    expect(trimSound({ ...music, from: 2 }, { stop: 6 })).toEqual({ from: 2, length: 4 })
+    expect(trimSound({ ...music, from: 2 }, { stop: 1 }).length).toBeCloseTo(MIN_SOUND_PART)
+  })
+
+  it('is cut in two pieces that carry on from each other', () => {
+    const [a, b] = cutSound(withSounds(music), 'm', 4, 'n').video!.sounds!
+    expect(a).toMatchObject({ id: 'm', start: 1, from: 0, length: 4, fadeIn: 1, fadeOut: 0 })
+    expect(b).toMatchObject({ id: 'n', piece: 'm', start: 5, from: 4, length: null, fadeIn: 0, fadeOut: 2 })
+    const [c, d] = cutSound(withSounds({ ...music, again: true }), 'm', 13, 'n').video!.sounds!
+    expect([soundLength(c, 60), soundLength(d, 60), d.skip]).toEqual([13, 46, 3])
+    const whole = withSounds(music)
+    expect(cutSound(whole, 'm', 9.95, 'n')).toBe(whole)
+  })
+
+  it('is read back with its repeats and pieces', () => {
+    const { data: _, ...saved } = { ...music, again: true, until: 30, skip: 2, piece: 'k', bytes: 4, type: 'audio/wav', sameAs: 0 }
+    expect(readSound(saved)).toEqual(saved)
+  })
+})

@@ -9,7 +9,7 @@ import type { ShapePath } from './path.ts'
 import type { Selection } from './selection.ts'
 import type { TransformBox } from './transform.ts'
 import type { TextPath } from '../text/textCurve.ts'
-import type { LayerMotion, VideoSettings } from '../video/types.ts'
+import type { LayerMotion, VideoClip, VideoSettings } from '../video/types.ts'
 import type { CharacterSettings } from '../video/lips.ts'
 
 export interface Point {
@@ -108,6 +108,8 @@ export interface PixelLayer extends LayerBase {
   // A talking character: the pixels show him resting, and in the video he is drawn again for each
   // moment, his mouth following his voice.
   character?: CharacterSettings
+  // A video clip: the pixels show one moment of it, and in the video its frames play.
+  clip?: VideoClip
   // How round its corners are, from just over 0 to 1 (as round as they can be: a circle when it's
   // square), like a rectangle's. Only with a box. Missing means square corners.
   round?: number

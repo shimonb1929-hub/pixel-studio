@@ -2,13 +2,18 @@ import { drawLayer } from '../editor/compose.ts'
 import { createCanvas, getContext2d } from '../editor/document.ts'
 import { paintPage } from '../editor/gradient.ts'
 import { layerBounds } from '../editor/objects.ts'
+import type { TransformBox } from '../editor/transform.ts'
 import type { DesignPage, EditorDocument, Layer, PixelLayer, TextLayer, TextSpan } from '../editor/types.ts'
-import { changeInto, clamp, lookAt, sceneAt, timeline, type Look, type TimedScene } from './motion.ts'
+import { changeInto, clamp, ease, lookAt, motionOf, sceneAt, timeline, type Look, type TimedScene } from './motion.ts'
 import { drawChange } from './changes.ts'
 import { allCaptionLines, drawCaptions, type CaptionLine } from './captions.ts'
 import type { Sound } from './types.ts'
 import { drawCharacter, CHARACTER_HEIGHT, CHARACTER_WIDTH, type CharacterMoment } from './character.ts'
 import { characterMomentAt } from './lips.ts'
+import { clipAt } from './clipFrames.ts'
+import { isClip } from './clips.ts'
+import { looksSame, mixBox, mixLook, moveTo, sameThings } from './glide.ts'
+import { arrangeBox } from '../editor/arrange.ts'
 
 // Drawing one moment of a video: the scene playing then, each thing as it looks at that moment, and
 // the scene change while one scene turns into the next.
@@ -105,14 +110,16 @@ export function characterAt(layer: PixelLayer, moment: CharacterMoment, time: nu
   return { ...layer, canvas }
 }
 
-function drawMoving(ctx: CanvasRenderingContext2D, doc: EditorDocument, layer: Layer, look: Look, time: number) {
+function drawMoving(ctx: CanvasRenderingContext2D, doc: EditorDocument, layer: Layer, look: Look, time: number, local: number, screen: string) {
   const bounds = layerBounds(layer)
   const shown =
     layer.kind === 'text' && look.letters !== null
       ? partlyTyped(layer, look.letters, look.wordsOnly)
       : layer.kind === 'raster' && layer.character
         ? characterAt(layer, characterMomentAt(layer.character, doc.video?.sounds, time, layer.id), time)
-        : layer
+        : isClip(layer)
+          ? clipAt(screen, layer, local - motionOf(layer).start)
+          : layer
   const alpha = layer.opacity * look.alpha
   if (alpha <= 0.001 || look.scale <= 0.001 || look.wipe <= 0) return
   ctx.save()
@@ -157,22 +164,100 @@ function drawMoving(ctx: CanvasRenderingContext2D, doc: EditorDocument, layer: L
   ctx.restore()
 }
 
+// Which things of a scene glided in from the scene before it, worked out once.
+const glided = new WeakMap<Layer[], { before: Layer[]; pairs: Map<Layer, Layer> }>()
+
+function glidedThings(before: DesignPage, now: DesignPage): Map<Layer, Layer> {
+  const kept = glided.get(now.layers)
+  if (kept && kept.before === before.layers) return kept.pairs
+  const pairs = sameThings(before.layers, now.layers)
+  glided.set(now.layers, { before: before.layers, pairs })
+  return pairs
+}
+
+// A thing that glided in was there already, so it doesn't come in again.
+function without(layer: Layer): Layer {
+  return layer.motion?.enter ? { ...layer, motion: { ...layer.motion, enter: null } } : layer
+}
+
+// Draws the moment `p` of the way from one scene gliding into the next, at the page's own size.
+function drawGlide(ctx: CanvasRenderingContext2D, doc: EditorDocument, before: TimedScene, scene: TimedScene, local: number, p: number, screen: string) {
+  const e = ease.inOut(p)
+  const { page } = scene
+  const old = pageDoc(doc, before.page)
+  const now = pageDoc(doc, page)
+  const pairs = glidedThings(before.page, page)
+  const stayed = new Set(pairs.values())
+  const { width, height } = page
+  paintPage(ctx, before.page, width, height, undefined, '#ffffff')
+  ctx.save()
+  ctx.globalAlpha = e
+  paintPage(ctx, page, width, height, undefined, '#ffffff')
+  ctx.restore()
+  const end = before.scene.seconds
+  const lookBefore = (layer: Layer) => lookAt(layer, end, end, layerBounds(layer), before.page, textCounts(layer))
+  for (const layer of before.page.layers) {
+    if (!layer.visible || layer.opacity <= 0 || stayed.has(layer)) continue
+    const look = lookBefore(layer)
+    if (look) drawMoving(ctx, old, layer, { ...look, alpha: look.alpha * (1 - e) }, before.start + end, end, screen)
+  }
+  for (const layer of page.layers) {
+    if (!layer.visible || layer.opacity <= 0) continue
+    const from = pairs.get(layer)
+    const thing = from ? without(layer) : layer
+    const look = lookAt(thing, local, scene.scene.seconds, layerBounds(thing), page, textCounts(thing))
+    if (!look) continue
+    const a = from && arrangeBox(from)
+    const b = arrangeBox(layer)
+    const was = from && lookBefore(from)
+    if (!from || !a || !b || !was) {
+      // New here: melts in, or comes in with its own move.
+      drawMoving(ctx, now, layer, layer.motion?.enter ? look : { ...look, alpha: look.alpha * e }, scene.start + local, local, screen)
+      continue
+    }
+    const box = mixBox(a, b, e)
+    const together = mixLook(was, look, e)
+    const same = looksSame(from, layer)
+    const at = (layer: Layer, own: TransformBox, alpha: number, d: EditorDocument, time: number, into: number) => {
+      ctx.save()
+      moveTo(ctx, own, box)
+      drawMoving(ctx, d, { ...layer, opacity: 1 }, { ...together, alpha: together.alpha * alpha }, time, into, screen)
+      ctx.restore()
+    }
+    const solid = from.opacity + (layer.opacity - from.opacity) * e
+    if (same) at(thing, b, solid, now, scene.start + local, local)
+    else {
+      // It changed as well as moved: a shape takes on its new look on top of the old one, and
+      // anything else melts from one to the other.
+      at(from, a, solid * (layer.kind === 'shape' ? Math.min(1, (1 - e) * 4) : 1 - e), old, before.start + end, end)
+      at(thing, b, solid * e, now, scene.start + local, local)
+    }
+  }
+}
+
+// Whether a scene comes in by gliding: only between pages of the same size.
+function glides(before: TimedScene | undefined, scene: TimedScene): before is TimedScene {
+  return !!before && changeInto(scene)?.kind === 'glide' && before.page.width === scene.page.width && before.page.height === scene.page.height
+}
+
 // Draws one scene `local` seconds in, at the page's own size (the caller sets the scale).
-export function drawScene(ctx: CanvasRenderingContext2D, doc: EditorDocument, scene: TimedScene, local: number) {
+export function drawScene(ctx: CanvasRenderingContext2D, doc: EditorDocument, scene: TimedScene, local: number, screen = 'page', before?: TimedScene) {
   const page = scene.page
   const d = pageDoc(doc, page)
   paintPage(ctx, page, page.width, page.height, undefined, '#ffffff')
-  for (const layer of page.layers) {
-    if (!layer.visible || layer.opacity <= 0) continue
+  const pairs = glides(before, scene) ? glidedThings(before.page, page) : null
+  for (const own of page.layers) {
+    if (!own.visible || own.opacity <= 0) continue
+    const layer = pairs?.has(own) ? without(own) : own
     const look = lookAt(layer, local, scene.scene.seconds, layerBounds(layer), page, textCounts(layer))
     if (!look) continue
-    drawMoving(ctx, d, layer, look, scene.start + local)
+    drawMoving(ctx, d, layer, look, scene.start + local, local, screen)
   }
 }
 
 // Draws a scene to fit a frame of `width` x `height`, in the middle, on black where its shape
 // differs from the video's.
-function drawSceneFitted(ctx: CanvasRenderingContext2D, doc: EditorDocument, scene: TimedScene, local: number, width: number, height: number) {
+function drawSceneFitted(ctx: CanvasRenderingContext2D, doc: EditorDocument, scene: TimedScene, local: number, width: number, height: number, screen: string, before?: TimedScene, glide?: number) {
   const page = scene.page
   const scale = Math.min(width / page.width, height / page.height)
   const x = (width - page.width * scale) / 2
@@ -186,7 +271,8 @@ function drawSceneFitted(ctx: CanvasRenderingContext2D, doc: EditorDocument, sce
   ctx.beginPath()
   ctx.rect(0, 0, page.width, page.height)
   ctx.clip()
-  drawScene(ctx, doc, scene, local)
+  if (before && glide !== undefined) drawGlide(ctx, doc, before, scene, local, glide, screen)
+  else drawScene(ctx, doc, scene, local, screen, before)
   ctx.restore()
 }
 
@@ -221,8 +307,9 @@ export function captionLinesOf(doc: EditorDocument): CaptionLine[] {
   return lines
 }
 
-// Draws the video at `time` seconds onto the whole of `ctx`'s canvas.
-export function drawVideoFrame(ctx: CanvasRenderingContext2D, doc: EditorDocument, time: number, scenes = timeline(doc)) {
+// Draws the video at `time` seconds onto the whole of `ctx`'s canvas. `screen` names where it plays,
+// as each screen follows the video clips on its own.
+export function drawVideoFrame(ctx: CanvasRenderingContext2D, doc: EditorDocument, time: number, scenes = timeline(doc), screen = 'page') {
   const width = ctx.canvas.width
   const height = ctx.canvas.height
   ctx.save()
@@ -234,15 +321,17 @@ export function drawVideoFrame(ctx: CanvasRenderingContext2D, doc: EditorDocumen
     return
   }
   const change = changeInto(at.scene)
-  if (change && at.local < change.seconds) {
-    const before = scenes[at.scene.index - 1]
+  const before = scenes[at.scene.index - 1] as TimedScene | undefined
+  if (change && before && at.local < change.seconds && glides(before, at.scene)) {
+    drawSceneFitted(ctx, doc, at.scene, at.local, width, height, screen, before, clamp(at.local / change.seconds, 0, 1))
+  } else if (change && before && at.local < change.seconds) {
     const from = spareCanvas('a', width, height)
-    drawSceneFitted(getContext2d(from), doc, before, before.scene.seconds, width, height)
+    drawSceneFitted(getContext2d(from), doc, before, before.scene.seconds, width, height, screen, scenes[before.index - 1])
     const to = spareCanvas('b', width, height)
-    drawSceneFitted(getContext2d(to), doc, at.scene, at.local, width, height)
+    drawSceneFitted(getContext2d(to), doc, at.scene, at.local, width, height, screen)
     drawChange(ctx, change, clamp(at.local / change.seconds, 0, 1), from, to)
   } else {
-    drawSceneFitted(ctx, doc, at.scene, at.local, width, height)
+    drawSceneFitted(ctx, doc, at.scene, at.local, width, height, screen, before)
   }
   const captions = doc.video?.captions
   if (captions) drawCaptions(ctx, captions, captionLinesOf(doc), time, width, height)

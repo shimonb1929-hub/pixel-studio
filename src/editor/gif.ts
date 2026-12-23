@@ -252,26 +252,64 @@ export function encodeGif(frames: GifFrame[], options: GifOptions): Uint8Array {
   const size = 1 << bits
   const nearest = nearestFinder(palette)
   const out = new Bytes()
+  startGif(out, width, height, palette, bits, size, frames.length > 1 && options.loop)
+  for (const frame of frames) {
+    const indices = toIndices(frame, palette, nearest, clear, options.dither)
+    // Delay in hundredths of a second; with see-through parts, each frame is cleared first.
+    addFrame(out, width, height, indices, bits, Math.max(2, Math.round(options.delay / 10)), seeThrough ? 2 : 1, seeThrough ? clear : null)
+  }
+  out.push(0x3b)
+  return out.result()
+}
+
+function startGif(out: Bytes, width: number, height: number, palette: number[][], bits: number, size: number, loop: boolean) {
   for (const c of 'GIF89a') out.push(c.charCodeAt(0))
   out.u16(width)
   out.u16(height)
   out.push(0x80 | 0x70 | (bits - 1), 0, 0)
   for (let i = 0; i < size; i++) out.push(...(palette[i] ?? [0, 0, 0]))
-  if (frames.length > 1 && options.loop) out.push(0x21, 0xff, 11, ...Array.from('NETSCAPE2.0', (c) => c.charCodeAt(0)), 3, 1, 0, 0, 0)
-  for (const frame of frames) {
-    const indices = toIndices(frame, palette, nearest, clear, options.dither)
-    // Delay in hundredths of a second; with see-through parts, each frame is cleared first.
-    out.push(0x21, 0xf9, 4, (seeThrough ? 2 << 2 : 1 << 2) | (seeThrough ? 1 : 0))
-    out.u16(Math.max(2, Math.round(options.delay / 10)))
-    out.push(seeThrough ? clear : 0, 0)
-    out.push(0x2c)
-    out.u16(0)
-    out.u16(0)
-    out.u16(width)
-    out.u16(height)
-    out.push(0)
-    lzw(indices, Math.max(2, bits), out)
+  if (loop) out.push(0x21, 0xff, 11, ...Array.from('NETSCAPE2.0', (c) => c.charCodeAt(0)), 3, 1, 0, 0, 0)
+}
+
+// `delay` is in hundredths of a second; `after` is what happens to the frame when its time is over
+// (1 stays, 2 cleared).
+function addFrame(out: Bytes, width: number, height: number, indices: Uint8Array, bits: number, delay: number, after: number, clear: number | null) {
+  out.push(0x21, 0xf9, 4, (after << 2) | (clear !== null ? 1 : 0))
+  out.u16(delay)
+  out.push(clear ?? 0, 0)
+  out.push(0x2c)
+  out.u16(0)
+  out.u16(0)
+  out.u16(width)
+  out.u16(height)
+  out.push(0)
+  lzw(indices, Math.max(2, bits), out)
+}
+
+// Makes a long moving GIF one frame at a time, so a whole video never has to be held at once. The
+// colors come from a few frames looked at first. Spots that didn't change since the frame before
+// are left see-through, which makes the file much smaller.
+export function gifMaker(samples: GifFrame[], loop: boolean): { add: (frame: GifFrame, delay: number) => void; finish: () => Uint8Array } {
+  const { width, height } = samples[0]
+  const palette = pickPalette(samples, 255)
+  const clear = palette.length
+  let bits = 1
+  while (1 << bits < palette.length + 1) bits++
+  const nearest = nearestFinder(palette)
+  const out = new Bytes()
+  startGif(out, width, height, palette, bits, 1 << bits, loop)
+  let before: Uint32Array | null = null
+  return {
+    add: (frame, delay) => {
+      const spots = new Uint32Array(frame.data.buffer.slice(frame.data.byteOffset, frame.data.byteOffset + frame.data.byteLength))
+      const indices = toIndices(frame, palette, nearest, clear, true)
+      if (before) for (let i = 0; i < spots.length; i++) if (spots[i] === before[i]) indices[i] = clear
+      before = spots
+      addFrame(out, width, height, indices, bits, delay, 1, clear)
+    },
+    finish: () => {
+      out.push(0x3b)
+      return out.result()
+    },
   }
-  out.push(0x3b)
-  return out.result()
 }

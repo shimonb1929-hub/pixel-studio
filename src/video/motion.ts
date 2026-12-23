@@ -8,7 +8,7 @@ import type { ChangeKind, LayerMotion, Loop, Move, MoveKind, Scene, SceneChange,
 
 export const DEFAULT_SCENE_SECONDS = 4
 export const MIN_SCENE_SECONDS = 0.5
-export const MAX_SCENE_SECONDS = 600
+export const MAX_SCENE_SECONDS = 3 * 3600
 export const DEFAULT_MOVE_SECONDS = 0.6
 export const DEFAULT_CHANGE_SECONDS = 0.8
 export const DEFAULT_FRAME_RATE = 30
@@ -16,7 +16,7 @@ export const DEFAULT_FRAME_RATE = 30
 export const MOVE_KINDS: MoveKind[] = ['fade', 'rise', 'slide', 'grow', 'pop', 'shrink', 'drop', 'spin', 'wipe', 'blur', 'type', 'words']
 // Only words can be typed on.
 export const TEXT_MOVES: MoveKind[] = ['type', 'words']
-export const CHANGE_KINDS: ChangeKind[] = ['cut', 'fade', 'dark', 'light', 'slide', 'push', 'uncover', 'wipe', 'circle', 'zoom', 'blur', 'split', 'blinds', 'clock', 'flip', 'squares']
+export const CHANGE_KINDS: ChangeKind[] = ['cut', 'fade', 'glide', 'dark', 'light', 'slide', 'push', 'uncover', 'wipe', 'circle', 'zoom', 'blur', 'split', 'blinds', 'clock', 'flip', 'squares']
 // Scene changes and moves that come from a side.
 export const SIDED_MOVES: MoveKind[] = ['slide', 'wipe']
 export const TRAVEL_KINDS: TravelKind[] = ['across', 'wave', 'arc', 'zigzag', 'loop', 'in', 'out']
@@ -204,7 +204,6 @@ export function moveLook(move: Move, p: number, bounds: Rect, page: { width: num
   return look
 }
 
-// A move that keeps going, at `seconds` after the thing came in.
 // Where a traveling thing is, `p` (0 to 1) of the way along its path, as a shift from its place.
 // Paths across the page start and end just outside it.
 export function travelOffset(travel: Travel, p: number, bounds: Rect, page: { width: number; height: number }): { x: number; y: number } {
@@ -271,6 +270,7 @@ export function travelLook(travel: Travel, p: number, bounds: Rect, page: { widt
   return look
 }
 
+// A move that keeps going, at `seconds` after the thing came in.
 export function loopLook(loop: Loop, seconds: number, bounds: Rect): Look {
   const look: Look = { ...STILL }
   const phase = (seconds / Math.max(0.1, loop.seconds)) * Math.PI * 2
@@ -297,6 +297,17 @@ export function loopLook(loop: Loop, seconds: number, bounds: Rect): Look {
       // A slow push in, for photos (pro: Ken Burns).
       look.scale = 1 + 0.12 * clamp(seconds / Math.max(0.1, loop.seconds), 0, 1)
       break
+    case 'zoomout':
+      look.scale = 1.12 - 0.12 * clamp(seconds / Math.max(0.1, loop.seconds), 0, 1)
+      break
+    case 'panleft':
+    case 'panright': {
+      // A little bigger than its place, so its edges stay out of the picture as it slides.
+      look.scale = 1.12
+      const p = clamp(seconds / Math.max(0.1, loop.seconds), 0, 1) - 0.5
+      look.dx = bounds.width * 0.11 * (loop.kind === 'panleft' ? -p : p)
+      break
+    }
   }
   return look
 }
@@ -321,7 +332,7 @@ export function lookAt(layer: Layer, local: number, sceneSeconds: number, bounds
   if (!layer.motion) return STILL
   const motion = layer.motion
   const { start, end } = shownSpan(motion, sceneSeconds)
-  // Something shown to the very end of the scene stays on its last frame.
+  // Something shown to the very end of the scene stays on its last frame, unless it goes out then.
   const last = end >= sceneSeconds
   if (local < start || (local >= end && !last) || end <= start) return null
   let look = STILL
@@ -330,12 +341,14 @@ export function lookAt(layer: Layer, local: number, sceneSeconds: number, bounds
     const seconds = Math.min(motion.enter.seconds, room)
     if (seconds > 0 && local < start + seconds) look = combine(look, moveLook(motion.enter, (local - start) / seconds, bounds, page, count))
   }
-  if (motion.exit && !last) {
+  if (motion.exit) {
     const seconds = Math.min(motion.exit.seconds, room)
     if (seconds > 0 && local > end - seconds) look = combine(look, moveLook(motion.exit, (end - local) / seconds, bounds, page, count))
   }
-  if (motion.loop) look = combine(look, loopLook(motion.loop, local - start, bounds))
-  if (motion.travel) look = combine(look, travelLook(motion.travel, room > 0 ? (local - start) / room : 1, bounds, page))
+  const before = motion.cut?.before ?? 0
+  const whole = before + room + (motion.cut?.after ?? 0)
+  if (motion.loop) look = combine(look, loopLook(motion.loop, before + local - start, bounds))
+  if (motion.travel) look = combine(look, travelLook(motion.travel, whole > 0 ? (before + local - start) / whole : 1, bounds, page))
   return look
 }
 

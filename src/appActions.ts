@@ -1,3 +1,4 @@
+import { hasOwnPixels } from './video/clips.ts'
 import { canFill } from './editor/objects.ts'
 import { canLink } from './editor/linked.ts'
 import { stepPair } from './editor/blend.ts'
@@ -47,6 +48,8 @@ export interface AppCommands {
   readyShapes: () => void
   addObject: () => void
   addCharacter: () => void
+  // Picks photos and videos, each to become a scene.
+  addScenes: () => void
   downloadProject: () => void
   downloadPdf: () => void
   downloadSvg: () => void
@@ -502,6 +505,15 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['character', 'characters', 'avatar', 'cartoon', 'talking', 'lip sync', 'lipsync', 'chassid', 'hasid', 'speaker', 'animaker', 'puppet'],
       needsDocument: true,
       run: () => c.addCharacter(),
+    },
+    {
+      id: 'add-scenes',
+      group: 'Design',
+      title: t('Make scenes from photos and clips…'),
+      description: t('Pick photos and videos from your computer. Each one becomes a scene of a video, filling the page, in order. Good for a slideshow, or for joining clips.'),
+      keywords: ['slideshow', 'slide show', 'video clip', 'clips', 'join videos', 'merge videos', 'combine', 'import video', 'footage', 'montage', 'film', 'mp4', 'mov'],
+      needsDocument: true,
+      run: () => c.addScenes(),
     },
     {
       id: 'download-video',
@@ -1468,7 +1480,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('Softly rounds the corners of the picked photos. Choose how round with Round corners in the bar at the top.'),
       keywords: ['round corners', 'rounded', 'corner radius', 'soft corners', 'curved edges'],
       needsDocument: true,
-      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo first: click it on your design.') : undefined,
+      disabledReason: doc && !hasOwnPixels(active) ? t('Pick a photo first: click it on your design.') : undefined,
       run: () => c.roundPhotos(0.2),
     },
     {
@@ -1478,7 +1490,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('Cuts the picked photos to circles around their main thing. Crop one again to show another part.'),
       keywords: ['circle', 'round photo', 'circular', 'profile', 'ellipse', 'badge', 'crop to circle', 'mask'],
       needsDocument: true,
-      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo first: click it on your design.') : undefined,
+      disabledReason: doc && !hasOwnPixels(active) ? t('Pick a photo first: click it on your design.') : undefined,
       run: () => c.roundPhotos('circle'),
     },
     {
@@ -1488,7 +1500,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('Put another photo in the place of the picked one, with the same size, spot and effects.'),
       keywords: ['replace photo', 'change photo', 'switch', 'exchange', 'replace image', 'replace contents', 'relink'],
       needsDocument: true,
-      disabledReason: doc && !(active && (active.kind === 'raster' ? !active.character : layerPhoto(active))) ? t('Pick a photo first: click it on your design.') : undefined,
+      disabledReason: doc && !(active && (active.kind === 'raster' ? hasOwnPixels(active) : layerPhoto(active))) ? t('Pick a photo first: click it on your design.') : undefined,
       run: c.swapPhoto,
     },
     {
@@ -1508,7 +1520,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('AI finds the main thing in the picked photo and makes everything around it see-through. You can undo it.'),
       keywords: ['remove background', 'background eraser', 'cut out', 'cutout', 'transparent', 'see-through', 'isolate', 'remove bg', 'ai'],
       needsDocument: true,
-      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
+      disabledReason: doc && !hasOwnPixels(active) ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
       run: c.removeBackground,
     },
     {
@@ -1547,7 +1559,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('AI finds the main thing in the picked photo and softly blurs everything behind it, like a portrait from an expensive camera (pro: Lens Blur, depth of field). You see it first; press Apply to keep it.'),
       keywords: ['blur background', 'background blur', 'lens blur', 'depth of field', 'dof', 'portrait mode', 'portrait', 'bokeh', 'soft background', 'focus', 'tilt shift', 'ai'],
       needsDocument: true,
-      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
+      disabledReason: doc && !hasOwnPixels(active) ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
       run: c.blurBackground,
     },
     {
@@ -1567,7 +1579,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('Makes sharp shapes out of the picked picture that stay crisp at any size and can be recolored. Best for logos, drawings, signatures and sketches. (pro: Image Trace)'),
       keywords: ['image trace', 'live trace', 'trace', 'vectorize', 'vectorise', 'vector', 'svg', 'turn into shapes', 'convert to vector', 'outline', 'logo', 'signature', 'sketch', 'bitmap to vector', 'potrace', 'sharp', 'crisp'],
       needsDocument: true,
-      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
+      disabledReason: doc && !hasOwnPixels(active) ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
       run: c.turnIntoShapes,
     },
     {
@@ -1577,7 +1589,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('Finds the horizon, walls or other long straight lines in the picked photo and turns it so they are level (pro: Auto Straighten). You see it first, can turn it a little more or less, and press Apply to keep it.'),
       keywords: ['straighten', 'auto straighten', 'level', 'horizon', 'crooked', 'tilted', 'wonky', 'upright', 'align photo', 'fix angle', 'skew'],
       needsDocument: true,
-      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo first: click it on your design.') : undefined,
+      disabledReason: doc && !hasOwnPixels(active) ? t('Pick a photo first: click it on your design.') : undefined,
       run: c.straighten,
     },
     {
@@ -1587,7 +1599,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('Makes the picked photo of a page, a letter or a drawing look scanned: the paper turns white, shadows and uneven light go away, and the writing becomes dark and crisp (pro: document enhance, scan cleanup). You see it first; press Apply to keep it.'),
       keywords: ['scan', 'scanner', 'document', 'enhance', 'clean up', 'cleanup', 'paper', 'page', 'letter', 'receipt', 'whiteboard', 'notes', 'homework', 'shadow', 'white background', 'black and white', 'photocopy', 'camscanner', 'whiten'],
       needsDocument: true,
-      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo first: click it on your design.') : undefined,
+      disabledReason: doc && !hasOwnPixels(active) ? t('Pick a photo first: click it on your design.') : undefined,
       run: c.cleanScan,
     },
     {
@@ -1597,7 +1609,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('Drag the four corners of the picked photo to put it onto a sign, a screen or a box, or to make a page or sign photographed at a slant face front, flat and square. You see it first and press Apply to keep it.'),
       keywords: ['distort', 'perspective', 'perspective crop', 'free distort', 'corner pin', 'mockup', 'mock-up', 'skew', 'slant', 'slanted', 'angle', 'keystone', 'scan', 'document', 'flatten', 'face front', 'fit', 'screen', 'sign', 'billboard', 'corners', 'upright'],
       needsDocument: true,
-      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo first: click it on your design.') : undefined,
+      disabledReason: doc && !hasOwnPixels(active) ? t('Pick a photo first: click it on your design.') : undefined,
       run: c.moveCorners,
     },
     {
@@ -1618,7 +1630,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('Give the picked photo two or four times as many pixels, so a small photo looks and prints sharp. It stays the same size on your design. Choose AI for the most detail, or plain math that adds nothing. You see it first. (pro: Super Resolution, Preserve Details upscale)'),
       keywords: ['upscale', 'super resolution', 'preserve details', 'enlarge', 'enhance', 'bigger', 'sharper', 'sharpen', 'resolution', 'more pixels', 'blurry', 'pixelated', 'print', 'dpi', 'ppi', 'hd', 'high resolution', 'quality'],
       needsDocument: true,
-      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
+      disabledReason: doc && !hasOwnPixels(active) ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
       run: c.upscale,
     },
     {
@@ -1637,7 +1649,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       description: t('Find the words in the picked photo (a scanned flyer, a photo of a sign) and turn them into real text you can change, in English, Hebrew or Yiddish. (pro: OCR, text recognition)'),
       keywords: ['ocr', 'text recognition', 'recognize text', 'scan', 'scanned', 'read text', 'copy text', 'extract text', 'image to text', 'picture to text', 'words', 'letters', 'flyer', 'sign', 'document', 'hebrew', 'yiddish', 'editable text'],
       needsDocument: true,
-      disabledReason: doc && active?.kind !== 'raster' ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
+      disabledReason: doc && !hasOwnPixels(active) ? t('Pick a photo or a drawing first: click it on your design.') : undefined,
       run: c.findWords,
     },
     {

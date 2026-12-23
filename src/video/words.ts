@@ -46,6 +46,9 @@ export function loopName(kind: LoopKind): string {
     case 'swing': return t('Swing')
     case 'blink': return t('Glow on and off')
     case 'zoom': return t('Slow zoom')
+    case 'zoomout': return t('Slow zoom out')
+    case 'panleft': return t('Slow slide left')
+    case 'panright': return t('Slow slide right')
   }
 }
 
@@ -58,6 +61,9 @@ export function loopHelp(kind: LoopKind): string {
     case 'swing': return t('Swings back and forth.')
     case 'blink': return t('Gets lighter and stronger again.')
     case 'zoom': return t('Slowly moves closer, great for photos.')
+    case 'zoomout': return t('Starts close and slowly moves away, great for photos.')
+    case 'panleft':
+    case 'panright': return t('Looks slowly along the photo from side to side.')
   }
 }
 
@@ -65,6 +71,7 @@ export function changeName(kind: ChangeKind): string {
   switch (kind) {
     case 'cut': return t('None')
     case 'fade': return t('Fade')
+    case 'glide': return t('Glide')
     case 'dark': return t('Through black')
     case 'light': return t('Through white')
     case 'slide': return t('Slide over')
@@ -86,6 +93,7 @@ export function changeHelp(kind: ChangeKind): string {
   switch (kind) {
     case 'cut': return t('The new scene is just there, with no change.')
     case 'fade': return t('The scenes melt into each other.')
+    case 'glide': return t('Copy a scene and move its things about: each one glides, grows and turns to its new place.')
     case 'dark': return t('Fades to black, then into the new scene.')
     case 'light': return t('Fades to white, then into the new scene.')
     case 'slide': return t('The new scene slides in over the old one.')

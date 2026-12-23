@@ -35,6 +35,11 @@ function withPages(doc: EditorDocument, pages: DesignPage[], index: number): Edi
   if (pages.length === 1) {
     delete next.pages
     delete next.pageIndex
+    // The one page goes by the design's own id from now on, and its scene with it.
+    if (doc.video) {
+      const { [page.id]: scene } = doc.video.scenes
+      next.video = { ...doc.video, scenes: scene ? { [`${doc.id}-page`]: scene } : {} }
+    }
     return next
   }
   return { ...next, pages, pageIndex: index }

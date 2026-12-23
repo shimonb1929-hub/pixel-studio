@@ -44,8 +44,13 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   with fades, slides, circles, doors, clocks and more. A small screen plays every choice while it is
   pointed at, a timeline shows when each thing shows (drag its bar), Play shows it big, and Download
   video makes an MP4 right in the browser (no watermark, no limit, nothing sent anywhere).
+  Your own videos go in too (Photos and clips): choose the part that plays, how fast and how loud,
+  cut a scene in two, or pick many photos and clips at once for a slideshow in one step. Copy a
+  scene, move its things and pick Glide, and they move to their new places by themselves. The
+  video can also be downloaded as a moving GIF, only its sound, or a picture of one moment.
   Music and voices go under the video (pick a file or record one, with soft starts and ends, and
-  music that gets quieter by itself while a voice speaks). Find the words listens to a voice right
+  music that gets quieter by itself while a voice speaks or plays again and again, and any sound
+  can be cut in two). Find the words listens to a voice right
   on the computer (Hebrew, Yiddish and English) and shows its words on the video in time with it,
   in five looks, and Download the words makes a subtitles file (.srt).
   Add an object brings hundreds of plain drawings of things (no people) to color and move, things

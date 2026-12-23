@@ -1,7 +1,10 @@
 import type { EditorDocument } from '../editor/types.ts'
 import { videoLength } from './motion.ts'
 import { faceTrack, lipTrack } from './lips.ts'
-import type { Sound } from './types.ts'
+import { clipSoundBuffer } from './clipFrames.ts'
+import { clipData, clipPart, clipSounds, type ClipSound } from './clips.ts'
+import { stretchSound, wavOf } from './voiceChange.ts'
+import type { Sound, VideoClip } from './types.ts'
 
 // The sound of a video: music and voices, put together into one track for playing and for the
 // video file. All of it is worked out in the browser.
@@ -27,6 +30,13 @@ export function playedLength(sound: Sound): number {
   return sound.length === null ? rest : Math.min(rest, sound.length)
 }
 
+// How long it sounds in a video of `total` seconds: music that plays again and again goes on to the
+// end of the video, or to the moment set for it.
+export function soundLength(sound: Sound, total: number): number {
+  if (!sound.again) return playedLength(sound)
+  return playedLength(sound) > 0 ? Math.max(0, (sound.until ?? total) - sound.start) : 0
+}
+
 export function soundEnd(sound: Sound): number {
   return sound.start + playedLength(sound)
 }
@@ -40,24 +50,61 @@ export function voiceSpans(sounds: Sound[]): { start: number; end: number }[] {
 const QUIETER = 0.3
 const QUIETER_RAMP = 0.3
 
-// All the sounds mixed together for `length` seconds, or null when there are none.
-export async function mixSound(sounds: Sound[], length: number, sampleRate = SAMPLE_RATE): Promise<AudioBuffer | null> {
-  const playing = sounds.filter((s) => s.volume > 0 && s.start < length && playedLength(s) > 0)
-  if (!playing.length || length <= 0) return null
+// A clip's own sound, sped up or slowed down with its picture. Voices keep their pitch.
+async function clipBuffer(clip: VideoClip): Promise<AudioBuffer | null> {
+  const sound = await clipSoundBuffer(clipData(clip), clip.from, clipPart(clip)).catch((error: unknown) => {
+    // One damaged sound shouldn't stop the whole video.
+    console.warn('Clip sound not read', error)
+    return null
+  })
+  if (!sound || clip.speed === 1) return sound
+  // Both sides are changed as one, so they can't drift apart.
+  const both = new Float32Array(sound.length)
+  for (let c = 0; c < sound.numberOfChannels; c++) {
+    const side = sound.getChannelData(c)
+    for (let i = 0; i < both.length; i++) both[i] += side[i] / sound.numberOfChannels
+  }
+  const samples = stretchSound(both, sound.sampleRate, 1 / clip.speed)
+  const changed = new AudioBuffer({ length: Math.max(1, samples.length), numberOfChannels: 1, sampleRate: sound.sampleRate })
+  changed.copyToChannel(samples as Float32Array<ArrayBuffer>, 0)
+  return changed
+}
+
+// The sound of a clip as a file of its own, just the part that plays. Null when it has none.
+export async function soundOfClip(clip: VideoClip): Promise<Blob | null> {
+  const buffer = await clipBuffer(clip)
+  return buffer && wavOf(buffer)
+}
+
+// Clips, and sounds that were cut, start and stop this softly, so a cut never clicks.
+const SOFT = 0.012
+
+// All the sounds mixed together for `length` seconds, those of video clips too, or null when there
+// are none.
+export async function mixSound(sounds: Sound[], length: number, sampleRate = SAMPLE_RATE, clips: ClipSound[] = []): Promise<AudioBuffer | null> {
+  const playing = sounds.filter((s) => s.volume > 0 && s.start < length && soundLength(s, length) > 0)
+  if (length <= 0 || (!playing.length && !clips.length)) return null
   const buffers = await Promise.all(playing.map((s) => decodeSound(s.data)))
+  const clipBuffers = await Promise.all(clips.map((c) => clipBuffer(c.clip)))
+  if (!playing.length && !clipBuffers.some(Boolean)) return null
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(length * sampleRate)), sampleRate)
   const voices = voiceSpans(sounds)
   playing.forEach((sound, i) => {
     const source = ctx.createBufferSource()
     source.buffer = buffers[i]
     const gain = ctx.createGain()
-    const played = playedLength(sound)
     const start = sound.start
-    const end = start + played
+    // Longer music goes down softly at the end of the video, not after it.
+    const end = Math.min(start + soundLength(sound, length), length)
+    const played = end - start
     const v = sound.volume
+    const cutStart = sound.from > 0 || !!sound.skip
+    const cutEnd = sound.length !== null || !!sound.again
+    const up = Math.min(Math.max(sound.fadeIn, cutStart ? SOFT / 2 : 0), played / 2)
+    const down = Math.min(Math.max(sound.fadeOut, cutEnd ? SOFT / 2 : 0), played / 2)
     // Comes up and goes down softly.
-    gain.gain.setValueAtTime(sound.fadeIn > 0 ? 0 : v, start)
-    if (sound.fadeIn > 0) gain.gain.linearRampToValueAtTime(v, start + Math.min(sound.fadeIn, played / 2))
+    gain.gain.setValueAtTime(up > 0 ? 0 : v, start)
+    if (up > 0) gain.gain.linearRampToValueAtTime(v, start + up)
     if (sound.kind === 'music' && sound.quieter) {
       for (const voice of voices) {
         const from = Math.max(start, voice.start - QUIETER_RAMP)
@@ -69,25 +116,49 @@ export async function mixSound(sounds: Sound[], length: number, sampleRate = SAM
         gain.gain.linearRampToValueAtTime(v, to)
       }
     }
-    if (sound.fadeOut > 0) {
-      gain.gain.setValueAtTime(v, Math.max(start, end - Math.min(sound.fadeOut, played / 2)))
+    if (down > 0) {
+      gain.gain.setValueAtTime(v, Math.max(start, end - down))
       gain.gain.linearRampToValueAtTime(0, end)
     }
     source.connect(gain).connect(ctx.destination)
-    source.start(start, sound.from, played)
+    if (sound.again) {
+      source.loop = true
+      source.loopStart = sound.from
+      source.loopEnd = sound.from + playedLength(sound)
+      source.start(start, sound.from + (sound.skip ?? 0))
+      source.stop(end)
+    } else source.start(start, sound.from, played)
+  })
+  clips.forEach(({ clip, start, seconds, skip }, i) => {
+    const buffer = clipBuffers[i]
+    if (!buffer) return
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.loop = !!clip.again
+    const gain = ctx.createGain()
+    const soft = Math.min(SOFT, seconds / 4)
+    gain.gain.setValueAtTime(0, start)
+    gain.gain.linearRampToValueAtTime(clip.volume, start + soft)
+    gain.gain.setValueAtTime(clip.volume, start + seconds - soft)
+    gain.gain.linearRampToValueAtTime(0, start + seconds)
+    source.connect(gain).connect(ctx.destination)
+    source.start(start, skip / clip.speed)
+    source.stop(start + seconds)
   })
   return ctx.startRendering()
 }
 
 // The whole video's sound, kept until the sounds or the video's length change.
-let kept: { sounds: Sound[] | undefined; length: number; mix: Promise<AudioBuffer | null> } | null = null
+let kept: { sounds: Sound[] | undefined; clips: string; length: number; mix: Promise<AudioBuffer | null> } | null = null
 
 export function videoSound(doc: EditorDocument): Promise<AudioBuffer | null> {
   const length = videoLength(doc)
   const sounds = doc.video?.sounds
-  if (kept && kept.sounds === sounds && kept.length === length) return kept.mix
-  const mix = sounds?.length ? mixSound(sounds, length) : Promise.resolve(null)
-  kept = { sounds, length, mix }
+  const clips = clipSounds(doc)
+  const clipKey = JSON.stringify(clips)
+  if (kept && kept.sounds === sounds && kept.clips === clipKey && kept.length === length) return kept.mix
+  const mix = sounds?.length || clips.length ? mixSound(sounds ?? [], length, SAMPLE_RATE, clips) : Promise.resolve(null)
+  kept = { sounds, clips: clipKey, length, mix }
   return mix
 }
 

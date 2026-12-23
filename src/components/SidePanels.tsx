@@ -26,6 +26,7 @@ export type OpenPanel = 'settings' | 'layers'
 interface SidePanelsProps {
   // The panels for what is picked: its settings, its color, its effects. Each may be empty.
   panels: Record<Exclude<PanelId, 'layers'>, ReactNode>
+  // Null when the place for it is needed (the video studio's moves).
   layers: ReactNode
   // What the settings are for, in one word ("Shape", "Text", "Color"), with its picture.
   settingsName: string
@@ -109,7 +110,7 @@ function PanelColumn({ panels, layers }: { panels: SidePanelsProps['panels']; la
     change(null)
   }
 
-  const layersShown = !layout.hidden.includes('layers')
+  const layersShown = !!layers && !layout.hidden.includes('layers')
   const layersOnTop = layout.order[0] === 'layers'
   const stack = layout.order.filter((id): id is Exclude<PanelId, 'layers'> => id !== 'layers' && !layout.hidden.includes(id))
   const anyShown = layersShown || stack.length > 0

@@ -86,7 +86,7 @@ test('moves and scene lengths are kept when the design is opened again', async (
   await expect(page.locator('header').getByText(/^(Saving…|Saved|Not saved)$/)).toHaveText('Saved')
   await page.reload()
   await page.getByRole('button', { name: 'Open My design 1' }).click()
-  await page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: Kept/ }).click()
+  await timelineBar(page).getByRole('button', { name: /^Kept/ }).click()
   await expect(comesIn(page).getByRole('button', { name: 'Rise', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
 
@@ -150,7 +150,7 @@ test('objects: add a drawing from the library, make it travel, and add a ready s
   await library.getByRole('searchbox', { name: 'Find an object' }).fill('car')
   await library.getByRole('button', { name: 'Car', exact: true }).click()
   await expect(library).toHaveCount(0)
-  await expect(page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: Car/ })).toBeVisible()
+  await expect(timelineBar(page).getByRole('button', { name: /^Car/ })).toBeVisible()
 
   // Nothing of people is in the library.
   await timelineBar(page).getByRole('button', { name: 'Add an object' }).click()
@@ -180,7 +180,7 @@ test('objects: add a drawing from the library, make it travel, and add a ready s
   await page.reload()
   await page.getByRole('button', { name: 'Open My design 1' }).click()
   await timelineBar(page).getByRole('button', { name: 'Scene 1' }).click()
-  await page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: Car/ }).click()
+  await timelineBar(page).getByRole('button', { name: /^Car/ }).click()
   await expect(panel(page).getByRole('group', { name: 'Travels' }).getByRole('button', { name: 'Across', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
 
@@ -198,7 +198,7 @@ test('a talking character: pick him, he takes the voice, change his look, and he
   await expect(picker.getByRole('button')).toHaveCount(8)
   await picker.getByRole('button', { name: 'Chassid with a shtreimel' }).click()
   await expect(picker).toHaveCount(0)
-  await expect(page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: Chassid with a shtreimel/ })).toBeVisible()
+  await expect(timelineBar(page).getByRole('button', { name: /^Chassid with a shtreimel/ })).toBeVisible()
 
   // He speaks with the voice already added.
   const character = page.getByRole('region', { name: 'Character' })
@@ -213,7 +213,7 @@ test('a talking character: pick him, he takes the voice, change his look, and he
   await expect(page.locator('header').getByText(/^(Saving…|Saved|Not saved)$/)).toHaveText('Saved')
   await page.reload()
   await page.getByRole('button', { name: 'Open My design 1' }).click()
-  await page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: Chassid with a shtreimel/ }).click()
+  await timelineBar(page).getByRole('button', { name: /^Chassid with a shtreimel/ }).click()
   await expect(character.getByRole('combobox', { name: 'Beard' })).toHaveValue('long')
   await expect(character.getByRole('combobox', { name: 'On his head' })).toHaveValue('black-hat')
   await expect(character.getByRole('combobox', { name: 'His voice' }).locator('option:checked')).toHaveText('hello-voice')

@@ -212,7 +212,9 @@ export function characterMomentAt(settings: CharacterSettings, sounds: Sound[] |
   const blink = blinkAt(time, seed)
   const mood = MOOD_FACE[settings.look.mood ?? 'calm']
   const still: CharacterMoment = { mouth: 'rest', blink, nod: 0, gesture: 0, brows: mood.brows, smile: mood.smile }
-  const voice = settings.voice ? sounds?.find((s) => s.id === settings.voice && s.kind === 'voice') : undefined
+  // A voice cut in pieces goes on with whichever piece is playing.
+  const pieces = settings.voice ? (sounds ?? []).filter((s) => s.kind === 'voice' && (s.id === settings.voice || s.piece === settings.voice)) : []
+  const voice = pieces.find((s) => time >= s.start && time <= s.start + (s.length ?? s.duration - s.from)) ?? pieces[0]
   if (!voice?.lips) return still
   const into = time - voice.start
   const rest = Math.max(0, voice.duration - voice.from)

@@ -1,6 +1,7 @@
-import { CircleHelp, Download, Play } from 'lucide-react'
+import { CircleHelp, CopyCheck, Download, Play } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { useElementSize } from '../../hooks/useElementSize.ts'
+import { allPages } from '../../editor/pages.ts'
 import type { EditorDocument, Layer } from '../../editor/types.ts'
 import { t } from '../../i18n/i18n.ts'
 import {
@@ -25,15 +26,18 @@ import { Tooltip } from '../Tooltip.tsx'
 import { Button, Slider } from '../ui.tsx'
 import { ScenePreview } from './ScenePreview.tsx'
 
-const LOOP_KINDS: LoopKind[] = ['float', 'pulse', 'wiggle', 'swing', 'turn', 'blink', 'zoom']
+const LOOP_KINDS: LoopKind[] = ['float', 'pulse', 'wiggle', 'swing', 'turn', 'blink', 'zoom', 'zoomout', 'panleft', 'panright']
+// Photo moves are slow: one round takes the whole scene.
+const PHOTO_MOVES: LoopKind[] = ['zoom', 'zoomout', 'panleft', 'panright']
 const SIDES: Side[] = ['left', 'right', 'top', 'bottom']
 
 // Move lengths: 0.2 to 3 seconds.
 const moveSeconds = (p: number) => Math.round((0.2 + p * 2.8) * 10) / 10
 const movePosition = (s: number) => clamp((s - 0.2) / 2.8, 0, 1)
 // Scene lengths: half a second to a minute, finer at the short end.
-const sceneSeconds = (p: number) => Math.round((0.5 + 59.5 * p * p) * 10) / 10
-const scenePosition = (s: number) => clamp(Math.sqrt((s - 0.5) / 59.5), 0, 1)
+// A scene that is already longer (a long clip or voice) gets a slider as long as it needs.
+const sceneSeconds = (p: number, most: number) => Math.round((0.5 + (most - 0.5) * p * p) * 10) / 10
+const scenePosition = (s: number, most: number) => clamp(Math.sqrt((s - 0.5) / (most - 0.5)), 0, 1)
 
 interface VideoPanelProps {
   doc: EditorDocument
@@ -41,6 +45,12 @@ interface VideoPanelProps {
   scene: TimedScene
   onMotion: (change: Partial<LayerMotion>, label: string, mergeKey?: string) => void
   onScene: (change: Partial<Scene>, label: string, mergeKey?: string) => void
+  // Cuts the scene in two, `at` seconds into it.
+  onCut: (at: number) => void
+  // Gives every scene this one's scene change.
+  onEverywhere: () => void
+  // Lets go of the picked thing, so the scene itself can be set.
+  onScenePanel: () => void
   onPlay: () => void
   onDownload: () => void
 }
@@ -100,7 +110,7 @@ function SidePicker({ side, out, onSide }: { side: Side; out?: boolean; onSide: 
 // The Video panel: how the picked thing comes in, goes out and moves while it shows, or, with
 // nothing picked, how long the scene is and how it changes from the scene before. A small screen
 // at the top keeps playing the scene, and plays any choice that's pointed at before it's picked.
-export function VideoPanel({ doc, layer, scene, onMotion, onScene, onPlay, onDownload }: VideoPanelProps) {
+export function VideoPanel({ doc, layer, scene, onMotion, onScene, onCut, onEverywhere, onScenePanel, onPlay, onDownload }: VideoPanelProps) {
   const [pointed, setPointed] = useState<EditorDocument | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const box = useElementSize(boxRef)
@@ -108,6 +118,8 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onPlay, onDow
   const motion = layer ? motionOf(layer) : null
   const length = scene.scene.seconds
   const isText = layer?.kind === 'text'
+  const [longest, setLongest] = useState(Math.max(60, length))
+  if (length > longest) setLongest(length)
 
   const layerVariant = (change: Partial<LayerMotion>) =>
     layer ? { ...doc, layers: doc.layers.map((l) => (l.id === layer.id ? withMotion(l, change) : l)) } : doc
@@ -149,7 +161,7 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onPlay, onDow
 
   const loopChoices = () => {
     const current = motion?.loop ?? null
-    const make = (kind: LoopKind): Loop => ({ kind, seconds: current?.seconds ?? (kind === 'zoom' ? Math.max(1, length) : 2) })
+    const make = (kind: LoopKind): Loop => ({ kind, seconds: current && PHOTO_MOVES.includes(current.kind) === PHOTO_MOVES.includes(kind) ? current.seconds : PHOTO_MOVES.includes(kind) ? clamp(length, 1, 10) : 2 })
     return (
       <>
         <div role="group" aria-label={t('Keeps moving')} className="flex flex-wrap gap-1.5">
@@ -247,6 +259,12 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onPlay, onDow
             {SIDED_CHANGES.includes(current.kind) && <SidePicker side={current.side ?? 'right'} onSide={(side) => onScene({ change: { ...current, side } }, label)} />}
           </>
         )}
+        {allPages(doc).length > 2 && (
+          <Button className="mt-3 h-8 px-2 text-[12px]" onClick={onEverywhere} tip={{ title: t('Use it before every scene'), description: t('Every scene of the video changes in this same way, for a calm, even look.') }}>
+            <CopyCheck size={14} />
+            {t('Use it before every scene')}
+          </Button>
+        )}
       </>
     )
   }
@@ -256,15 +274,20 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onPlay, onDow
   return (
     <section aria-label={t('Video')} className="shrink-0 rounded-card border border-line bg-surface p-4 shadow-card">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <Tooltip title={t('Video')} description={t('Each page is a scene of the video. Pick something on the page to choose how it comes in and goes out, or click an empty spot to set the scene.')}>
+        <Tooltip title={t('Video')} description={t('Each page is a scene of the video. Pick something on the page to choose how it comes in and goes out, or click a scene in the row below to set how long it is and how it changes.')}>
           <h2 className="flex min-w-0 cursor-help items-center gap-1.5 text-[14px] font-semibold text-ink">
             {layer ? t('Moves for “{name}”', { name: layer.name }) : t('Scene {number}', { number: scene.index + 1 })}
             <CircleHelp size={14} className="shrink-0 text-ink-3" aria-hidden />
           </h2>
         </Tooltip>
+        {layer && (
+          <Button variant="ghost" className="h-7 shrink-0 px-2 text-[12px]" onClick={onScenePanel} tip={{ title: t('Set the scene'), description: t('How long this scene is, and how it changes from the scene before.') }}>
+            {t('Scene {number}', { number: scene.index + 1 })}
+          </Button>
+        )}
       </div>
 
-      <div ref={boxRef}>{box.width > 0 && <ScenePreview doc={pointed ?? doc} from={from} to={scene.end} width={box.width} />}</div>
+      <div ref={boxRef}>{box.width > 0 && <ScenePreview key={scene.page.id} doc={pointed ?? doc} from={from} start={scene.start} to={scene.end} width={box.width} trying={!!pointed} onCut={onCut} />}</div>
 
       <div className="mt-3 flex gap-2">
         <Button variant="primary" className="h-9 flex-1" onClick={onPlay} tip={{ title: t('Play the video'), description: t('Watch the whole video, big, with its sound.') }}>
@@ -322,9 +345,9 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onPlay, onDow
                 label={t('Scene length')}
                 help={t('How many seconds this scene plays, its scene change included.')}
                 pro={false}
-                value={scenePosition(length)}
+                value={scenePosition(length, longest)}
                 display={seconds(length)}
-                onChange={(p) => onScene({ seconds: sceneSeconds(p) }, t('Scene length'), 'scene-seconds')}
+                onChange={(p) => onScene({ seconds: sceneSeconds(p, longest) }, t('Scene length'), 'scene-seconds')}
               />
             </Group>
             {scene.index > 0 ? (

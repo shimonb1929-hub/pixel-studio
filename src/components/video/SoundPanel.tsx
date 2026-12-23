@@ -1,20 +1,21 @@
-import { AudioLines, Captions, Sparkles, CircleHelp, FileDown, Mic, Music, Square, Trash2, Upload, Wand2 } from 'lucide-react'
+import { AudioLines, Captions, Sparkles, CircleHelp, FileDown, Mic, Music, Scissors, Square, Trash2, Upload, Wand2 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { createId } from '../../editor/document.ts'
+import { createDesignId } from '../../editor/document.ts'
 import { downloadBlob } from '../../editor/io.ts'
 import type { EditorDocument } from '../../editor/types.ts'
 import { language, t } from '../../i18n/i18n.ts'
 import { blockedBySomething, listenForWords } from '../../ai/speech.ts'
 import type { SpeechLanguage } from '../../ai/speechTypes.ts'
-import { playedLength, soundEnd, soundFromFile, voiceSamples } from '../../video/audio.ts'
+import { playedLength, soundEnd, soundLength, soundFromFile, voiceSamples } from '../../video/audio.ts'
 import { CAPTION_LOOKS, DEFAULT_CAPTIONS, srtOf } from '../../video/captions.ts'
 import { captionLinesOf } from '../../video/frame.ts'
 import { clamp, formatTime, MAX_SCENE_SECONDS, timeline, withScene } from '../../video/motion.ts'
-import { addSound, MAX_SOUND_FILE, removeSound, withCaptions, withSound, withWord } from '../../video/sounds.ts'
+import { addSound, cutSound, MAX_SOUND_FILE, MIN_SOUND_PART, removeSound, trimSound, withCaptions, withSound, withWord } from '../../video/sounds.ts'
 import type { CaptionLook, CaptionPlace, Sound } from '../../video/types.ts'
 import { seconds } from '../../video/words.ts'
 import { cleanVoice, exactWords, musicFrom, soundEffect, voiceProblemText } from '../../video/voices.ts'
 import { Tooltip } from '../Tooltip.tsx'
+import { SoundCutter } from './SoundCutter.tsx'
 import { VoiceChanger } from './VoiceChanger.tsx'
 import { Button, inputClass, Slider } from '../ui.tsx'
 
@@ -134,6 +135,7 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
   const sounds = doc.video?.sounds ?? []
   const captions = doc.video?.captions ?? null
   const [openId, setOpenId] = useState<string | null>(null)
+  const [cutting, setCutting] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [listening, setListening] = useState<Listening | null>(null)
   const [speech, setSpeech] = useState<SpeechLanguage>(startingSpeech)
@@ -177,7 +179,7 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
       return
     }
     try {
-      const sound = await soundFromFile(data, name, kind, createId('sound'), kind === 'voice' ? at : 0)
+      const sound = await soundFromFile(data, name, kind, createDesignId(), kind === 'voice' ? at : 0)
       onChange(kind === 'music' ? t('Add music') : t('Add a voice'), (d) => addSound(d, sound))
       setOpenId(sound.id)
     } catch {
@@ -283,7 +285,7 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
     try {
       const text = maker.text.trim()
       const data = maker.kind === 'effect' ? await soundEffect(text, maker.seconds) : await musicFrom(text, maker.seconds)
-      const sound = await soundFromFile(data, text.length > 24 ? `${text.slice(0, 24)}…` : text, 'music', createId('sound'), maker.kind === 'effect' ? at : 0)
+      const sound = await soundFromFile(data, text.length > 24 ? `${text.slice(0, 24)}…` : text, 'music', createDesignId(), maker.kind === 'effect' ? at : 0)
       const made: Sound = maker.kind === 'effect' ? { ...sound, volume: 1, fadeIn: 0, fadeOut: 0, quieter: false } : sound
       onChange(maker.kind === 'effect' ? t('Add a sound effect') : t('Add music'), (d) => addSound(d, made))
       setOpenId(made.id)
@@ -309,7 +311,7 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
         >
           <Icon size={14} className="shrink-0" aria-hidden />
           <span className="min-w-0 flex-1 truncate">{sound.name}</span>
-          <span dir="ltr" className="shrink-0 tabular-nums text-ink-3">{formatTime(playedLength(sound))}</span>
+          <span dir="ltr" className="shrink-0 tabular-nums text-ink-3">{formatTime(soundLength(sound, length))}</span>
         </button>
       </li>
     )
@@ -320,6 +322,7 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
     const key = (what: string) => `sound-${sound.id}-${what}`
     const set = (change: Partial<Sound>, what: string) => onChange(label, (d) => withSound(d, sound.id, change), key(what))
     const busy = listening?.id === sound.id
+    const skippedEnd = sound.length === null ? 0 : Math.max(0, sound.duration - sound.from - sound.length)
     return (
       <div className="mt-2 rounded-lg border border-line p-3">
         <Slider label={t('How loud')} help={t('How loud it plays. The middle is as it was made.')} pro="Volume" value={sound.volume / 2} display={`${Math.round(sound.volume * 100)}%`} onChange={(p) => set({ volume: Math.round(p * 200) / 100 }, 'volume')} />
@@ -339,10 +342,27 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
           pro="Trim"
           value={sound.duration ? sound.from / sound.duration : 0}
           display={seconds(sound.from)}
-          onChange={(p) => set({ from: Math.min(Math.round(p * sound.duration * 10) / 10, Math.max(0, sound.duration - 0.5)), words: undefined }, 'from')}
+          onChange={(p) => set(trimSound(sound, { from: Math.round(p * sound.duration * 10) / 10 }), 'from')}
+        />
+        <Slider
+          className="mt-3"
+          label={t('Skip the end')}
+          help={t('Seconds of the file left out at its end. You can also drag the ends of its bar on the timeline.')}
+          pro="Trim"
+          value={sound.duration ? skippedEnd / sound.duration : 0}
+          display={seconds(skippedEnd)}
+          onChange={(p) => set(trimSound(sound, { stop: sound.duration - Math.round(p * sound.duration * 10) / 10 }), 'stop')}
         />
         <Slider className="mt-3" label={t('Comes up softly')} help={t('Seconds it takes to come up from silent at its start.')} pro="Fade in" value={sound.fadeIn / 5} display={seconds(sound.fadeIn)} onChange={(p) => set({ fadeIn: Math.round(p * 50) / 10 }, 'fade-in')} />
         <Slider className="mt-3" label={t('Goes down softly')} help={t('Seconds it takes to go down to silent at its end.')} pro="Fade out" value={sound.fadeOut / 5} display={seconds(sound.fadeOut)} onChange={(p) => set({ fadeOut: Math.round(p * 50) / 10 }, 'fade-out')} />
+        {sound.kind === 'music' && (
+          <Tooltip title={t('Play it again and again')} description={t('Starts over each time it ends, until the video ends. Good for short music under a long video.')} pro="Loop" className="mt-3 flex">
+            <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2">
+              <input type="checkbox" checked={!!sound.again} onChange={(e) => set({ again: e.target.checked || undefined, until: undefined, skip: undefined }, 'again')} className="h-4 w-4 accent-[var(--color-accent)]" />
+              {t('Play it again and again')}
+            </label>
+          </Tooltip>
+        )}
         {sound.kind === 'music' && (
           <Tooltip title={t('Quieter while a voice speaks')} description={t('The music goes down by itself while a voice speaks, so the words are easy to hear.')} pro="Ducking" className="mt-3 flex">
             <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2">
@@ -416,13 +436,31 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
             )}
           </div>
         )}
-        <Button variant="ghost" className="mt-3 h-8 px-2 text-[12px]" onClick={() => {
+        {cutting === sound.id && (
+          <SoundCutter
+            sound={sound}
+            length={soundLength(sound, length)}
+            onCut={(at) => {
+              const id = createDesignId()
+              onChange(t('Cut the sound in two'), (d) => cutSound(d, sound.id, at, id))
+              setCutting(null)
+              setOpenId(id)
+            }}
+          />
+        )}
+        <div className="mt-3 flex flex-wrap gap-1">
+        <Button variant="ghost" className="h-8 px-2 text-[12px]" aria-expanded={cutting === sound.id} disabled={soundLength(sound, length) < MIN_SOUND_PART * 2} onClick={() => setCutting((c) => (c === sound.id ? null : sound.id))} tip={{ title: t('Cut it in two'), description: t('Makes two sounds out of this one, so you can move a piece, change it or take it out.'), pro: 'Split clip, Razor' }}>
+          <Scissors size={14} />
+          {t('Cut it in two')}
+        </Button>
+        <Button variant="ghost" className="h-8 px-2 text-[12px]" onClick={() => {
           setOpenId(null)
           onChange(t('Take out the sound'), (d) => removeSound(d, sound.id))
         }}>
           <Trash2 size={14} />
           {t('Take it out')}
         </Button>
+        </div>
       </div>
     )
   }
