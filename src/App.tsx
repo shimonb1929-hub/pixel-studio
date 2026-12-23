@@ -2879,6 +2879,11 @@ export default function App() {
     const layer = usableLayer(t('move it'))
     const d = current()
     if (!layer || !d) return
+    // A selected part can be moved out of a locked picture, but the picture itself stays put.
+    if (!d.selection && layer.locked) {
+      problem(t('“{name}” is locked. Click its lock in the Layers panel to unlock it first.', { name: layer.name }))
+      return
+    }
     if (d.selection && layer.kind !== 'raster') {
       problem(t('Only pictures and paint can be moved part by part. To move the whole thing, clear the selection first.'))
       return

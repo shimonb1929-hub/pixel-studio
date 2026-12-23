@@ -197,6 +197,11 @@ test('any layer can be locked so it stays put', async ({ page }) => {
   ])
   expectColor(await designPixel(page, size, 150, 150), BLUE)
   expectColor(await designPixel(page, size, 300, 150), WHITE)
+  // The arrow keys leave it alone too, and say why.
+  await page.keyboard.press('Shift+ArrowRight')
+  await expect(page.getByText('“Rectangle 1” is locked. Click its lock in the Layers panel to unlock it first.')).toBeVisible()
+  expectColor(await designPixel(page, size, 105, 150), BLUE)
+  expectColor(await designPixel(page, size, 205, 150), WHITE)
   // Unlocking from the settings bar lets it move again.
   await page.getByRole('toolbar').getByRole('button', { name: 'Unlock' }).click()
   await drag(page, size, [
