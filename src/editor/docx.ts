@@ -14,10 +14,13 @@ export interface WordLook {
   italic: boolean
   underline: boolean
   strike: boolean
+  highlight: string | null
   raise: TextRaise | null
   color: string
   smallCaps: boolean
   align: TextAlign
+  stepIn: number
+  firstLine: number
 }
 
 export interface WordRun {
@@ -61,6 +64,7 @@ interface Letters {
   rtlItalic?: boolean
   underline?: boolean
   strike?: boolean
+  highlight?: string | null
   raise?: TextRaise | null
   color?: string
   smallCaps?: boolean
@@ -69,8 +73,14 @@ interface Letters {
   rtl?: boolean
 }
 
+// How a paragraph lines up and is moved in, in points.
+type Place = Pick<WordLook, 'align' | 'stepIn' | 'firstLine'>
+const PLAIN: Place = { align: 'auto', stepIn: 0, firstLine: 0 }
+
 interface Lines {
   align?: string
+  stepIn?: number
+  firstLine?: number
   bidi?: boolean
   list?: string
   level?: number
@@ -104,6 +114,26 @@ function hexColor(value: string | undefined): string | undefined {
   return value && /^[0-9a-f]{6}$/i.test(value) ? `#${value.toLowerCase()}` : undefined
 }
 
+// Word's highlighter pens, by name.
+const PENS: Record<string, string> = {
+  yellow: '#ffff00',
+  green: '#00ff00',
+  cyan: '#00ffff',
+  magenta: '#ff00ff',
+  blue: '#0000ff',
+  red: '#ff0000',
+  darkblue: '#000080',
+  darkcyan: '#008080',
+  darkgreen: '#008000',
+  darkmagenta: '#800080',
+  darkred: '#800000',
+  darkyellow: '#808000',
+  darkgray: '#808080',
+  lightgray: '#c0c0c0',
+  black: '#000000',
+  white: '#ffffff',
+}
+
 // Only what is told, so putting one over another keeps the rest.
 function known<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T
@@ -114,6 +144,10 @@ function readLines(node: XmlNode | undefined): Lines {
   const spacing = nodeIn(node, 'spacing')
   const line = number(spacing?.attrs.line)
   const list = nodeIn(node, 'numPr')
+  const twips = (name: string) => {
+    const value = number(nodeIn(node, 'ind')?.attrs[name])
+    return value === undefined ? undefined : value / TWIPS
+  }
   return known<Lines>({
     align: nodeIn(node, 'jc')?.attrs.val,
     bidi: told(nodeIn(node, 'bidi')),
@@ -121,6 +155,9 @@ function readLines(node: XmlNode | undefined): Lines {
     level: number(nodeIn(list, 'ilvl')?.attrs.val),
     breakBefore: told(nodeIn(node, 'pageBreakBefore')),
     after: spacing?.attrs.after === undefined ? undefined : (number(spacing.attrs.after) ?? 0) / TWIPS,
+    // How far the lines are moved in from the side they start from, and the first line more than that.
+    stepIn: twips('start') ?? twips('left'),
+    firstLine: twips('hanging') === undefined ? twips('firstLine') : -twips('hanging')!,
     // "auto" lines are counted in 240ths of a line; others are in twips and handled as plain lines.
     line: line && (spacing?.attrs.lineRule ?? 'auto') === 'auto' ? line / 240 : undefined,
   })
@@ -176,6 +213,8 @@ class Reader {
     if (!node) return {}
     const fonts = nodeIn(node, 'rFonts')?.attrs ?? {}
     const under = nodeIn(node, 'u')
+    const pen = nodeIn(node, 'highlight')?.attrs.val
+    const shade = nodeIn(node, 'shd')?.attrs.fill
     const place = nodeIn(node, 'vertAlign')?.attrs.val
     const color = nodeIn(node, 'color')?.attrs.val
     const half = (name: string) => {
@@ -194,6 +233,7 @@ class Reader {
       rtlItalic: told(nodeIn(node, 'iCs')),
       underline: under ? under.attrs.val !== 'none' : undefined,
       strike,
+      highlight: pen ? (PENS[pen.toLowerCase()] ?? null) : shade === 'auto' || shade?.toLowerCase() === 'ffffff' ? null : hexColor(shade),
       raise: place === undefined ? undefined : place === 'superscript' ? 'up' : place === 'subscript' ? 'down' : null,
       color: color === 'auto' ? '#000000' : hexColor(color),
       smallCaps: told(nodeIn(node, 'smallCaps')),
@@ -272,7 +312,7 @@ class Reader {
     return said ? `${step}${said} ` : ''
   }
 
-  private put(text: string, letters: Letters, align: TextAlign) {
+  private put(text: string, letters: Letters, place: Place) {
     const before = this.runs[this.runs.length - 1]
     // The end of a line looks like the words before it.
     if (text === '\n' && before && !before.text.endsWith('\n')) {
@@ -290,10 +330,11 @@ class Reader {
       italic: !!(rtl ? (letters.rtlItalic ?? false) : letters.italic),
       underline: !!letters.underline,
       strike: !!letters.strike,
+      highlight: letters.highlight ?? null,
       raise: letters.raise ?? null,
       color: letters.color ?? '#000000',
       smallCaps: !!letters.smallCaps,
-      align,
+      ...place,
     }
     const last = this.runs[this.runs.length - 1]
     if (last && JSON.stringify(last.look) === JSON.stringify(look)) last.text += said
@@ -337,36 +378,36 @@ class Reader {
   private fields: ('code' | 'result')[] = []
 
   // The words of a run, or of anything with runs inside it.
-  private readRuns(node: XmlNode, paragraph: Letters, align: TextAlign, letters: Letters = paragraph) {
+  private readRuns(node: XmlNode, paragraph: Letters, place: Place, letters: Letters = paragraph) {
     for (const child of nodesIn(node)) {
       switch (child.name) {
         case 'r': {
           const own = nodeIn(child, 'rPr')
           const style = nodeIn(own, 'rStyle')?.attrs.val
-          this.readRuns(child, paragraph, align, { ...paragraph, ...(style ? this.styled(style).letters : {}), ...this.readLetters(own) })
+          this.readRuns(child, paragraph, place, { ...paragraph, ...(style ? this.styled(style).letters : {}), ...this.readLetters(own) })
           break
         }
         case 't':
-          if (this.fields.at(-1) !== 'code') this.put(textIn(child), letters, align)
+          if (this.fields.at(-1) !== 'code') this.put(textIn(child), letters, place)
           break
         case 'tab':
         case 'ptab':
-          this.put('\t', letters, align)
+          this.put('\t', letters, place)
           break
         case 'cr':
-          this.put('\n', letters, align)
+          this.put('\n', letters, place)
           break
         case 'noBreakHyphen':
-          this.put('\u2011', letters, align)
+          this.put('\u2011', letters, place)
           break
         case 'softHyphen':
-          this.put('\u00ad', letters, align)
+          this.put('\u00ad', letters, place)
           break
         case 'br':
           if (!this.inCell && (child.attrs.type === 'page' || child.attrs.type === 'column')) {
             this.finish(true)
             this.blocks.push({ kind: 'page' })
-          } else this.put('\n', letters, align)
+          } else this.put('\n', letters, place)
           break
         case 'fldChar':
           if (child.attrs.fldCharType === 'begin') this.fields.push('code')
@@ -378,17 +419,17 @@ class Reader {
           const key = `${child.name.slice(0, -9)}:${child.attrs.id}`
           if (!this.notes.has(key)) break
           this.noteNumbers.push(key)
-          this.put(String(this.noteNumbers.length), { ...letters, raise: 'up' }, align)
+          this.put(String(this.noteNumbers.length), { ...letters, raise: 'up' }, place)
           break
         }
         case 'drawing':
         case 'pict':
         case 'object':
-          this.picture(child, align)
+          this.picture(child, place.align)
           break
         case 'AlternateContent':
           // The same thing told in a new way and an old way: only one of them is needed.
-          this.readRuns(nodeIn(child, 'Choice') ?? nodeIn(child, 'Fallback') ?? child, paragraph, align, letters)
+          this.readRuns(nodeIn(child, 'Choice') ?? nodeIn(child, 'Fallback') ?? child, paragraph, place, letters)
           break
         // Changes that were taken out, settings, and instructions aren't words to read.
         case 'del':
@@ -399,13 +440,13 @@ class Reader {
         case 'delText':
           break
         default:
-          this.readRuns(child, paragraph, align, letters)
+          this.readRuns(child, paragraph, place, letters)
       }
     }
   }
 
   // How a paragraph looks, with everything its styles say.
-  private paragraphStyle(node: XmlNode, inTable = false): { letters: Letters; lines: Lines; align: TextAlign } {
+  private paragraphStyle(node: XmlNode, inTable = false): { letters: Letters; lines: Lines; place: Place } {
     const own = nodeIn(node, 'pPr')
     const style = this.styled(nodeIn(own, 'pStyle')?.attrs.val ?? this.normal)
     const direct = readLines(own)
@@ -420,22 +461,26 @@ class Reader {
       this.lineVotes.set(line, (this.lineVotes.get(line) ?? 0) + length)
       this.spaceVotes.set(lines.after ?? 0, (this.spaceVotes.get(lines.after ?? 0) ?? 0) + length)
     }
-    return { letters, lines, align }
+    // Points of lists already have room for their numbers, and cells are too narrow to move words in.
+    const hanging = Math.max(0, -(lines.firstLine ?? 0))
+    const listed = !!lines.list && lines.list !== '0'
+    const place: Place = inTable || listed ? { align, stepIn: 0, firstLine: 0 } : { align, stepIn: Math.max(0, (lines.stepIn ?? 0) - hanging), firstLine: lines.firstLine ?? 0 }
+    return { letters, lines, place }
   }
 
   private readParagraph(node: XmlNode) {
-    const { letters, lines, align } = this.paragraphStyle(node)
+    const { letters, lines, place } = this.paragraphStyle(node)
     if (lines.breakBefore && (this.blocks.length || this.runs.length)) {
       this.finish()
       this.blocks.push({ kind: 'page' })
     }
     const before = this.blocks.length
     const length = this.runs.reduce((sum, run) => sum + run.text.length, 0)
-    this.put(this.marker(lines), letters, align)
-    this.readRuns(node, letters, align)
+    this.put(this.marker(lines), letters, place)
+    this.readRuns(node, letters, place)
     const nothing = before === this.blocks.length && length === this.runs.reduce((sum, run) => sum + run.text.length, 0)
     // A paragraph holding only a picture leaves no empty line behind.
-    if (!(nothing && (this.waiting.length || this.waitingBoxes.length))) this.put('\n', letters, align)
+    if (!(nothing && (this.waiting.length || this.waitingBoxes.length))) this.put('\n', letters, place)
     if (this.waiting.length) {
       this.finish()
       this.blocks.push(...this.waiting)
@@ -457,10 +502,10 @@ class Reader {
     this.waiting = []
     this.inCell = true
     for (const node of nodesUnder(cell, 'p')) {
-      const { letters, lines, align } = this.paragraphStyle(node, true)
-      this.put(this.marker(lines), letters, align)
-      this.readRuns(node, letters, align)
-      this.put('\n', letters, align)
+      const { letters, lines, place } = this.paragraphStyle(node, true)
+      this.put(this.marker(lines), letters, place)
+      this.readRuns(node, letters, place)
+      this.put('\n', letters, place)
     }
     this.inCell = false
     const runs = this.runs
@@ -526,7 +571,7 @@ class Reader {
   private plainLook(): WordLook {
     const { letters } = this.styled(this.normal)
     const all = { ...this.base.letters, ...letters }
-    return { font: all.font ?? 'Times New Roman', size: all.size ?? 10, bold: false, italic: false, underline: false, strike: false, raise: null, color: all.color ?? '#000000', smallCaps: false, align: 'auto' }
+    return { font: all.font ?? 'Times New Roman', size: all.size ?? 10, bold: false, italic: false, underline: false, strike: false, highlight: null, raise: null, color: all.color ?? '#000000', smallCaps: false, ...PLAIN }
   }
 
   readBody(body: XmlNode) {
@@ -542,17 +587,17 @@ class Reader {
   readNotesAtEnd() {
     if (!this.noteNumbers.length) return
     const plain = this.plainLook()
-    this.put('\n', plain, 'auto')
+    this.put('\n', plain, PLAIN)
     for (let i = 0; i < this.noteNumbers.length; i++) {
       const paragraphs = nodesUnder(this.notes.get(this.noteNumbers[i])!, 'p')
-      this.put(`${i + 1} `, { ...plain, raise: 'up' }, 'auto')
+      this.put(`${i + 1} `, { ...plain, raise: 'up' }, PLAIN)
       for (const node of paragraphs) {
-        const { letters, align } = this.paragraphStyle(node, true)
+        const { letters, place } = this.paragraphStyle(node, true)
         const from = this.runs.length
-        this.readRuns(node, letters, align)
+        this.readRuns(node, letters, place)
         // Word puts a space after the note's own number, which is already there.
         if (this.runs[from]) this.runs[from].text = this.runs[from].text.trimStart()
-        this.put('\n', letters, align)
+        this.put('\n', letters, place)
       }
     }
   }

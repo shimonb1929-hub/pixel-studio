@@ -66,7 +66,7 @@ function swapFill(fill: ShapeFill, from: string, to: string): ShapeFill {
 }
 
 function swapTextStyle(style: TextStyle, from: string, to: string): TextStyle {
-  return { ...style, color: swap(style.color, from, to), ...(style.gradient ? { gradient: swapGradient(style.gradient, from, to) } : {}) }
+  return { ...style, color: swap(style.color, from, to), ...(style.highlight ? { highlight: swap(style.highlight, from, to) } : {}), ...(style.gradient ? { gradient: swapGradient(style.gradient, from, to) } : {}) }
 }
 
 function recolorLayer(layer: Layer, from: string, to: string): Layer {
@@ -75,7 +75,11 @@ function recolorLayer(layer: Layer, from: string, to: string): Layer {
     return { ...layer, ...effects, fill: swapFill(layer.fill, from, to), outline: layer.outline && { ...layer.outline, color: swap(layer.outline.color, from, to) } }
   }
   if (layer.kind === 'text') {
-    const spans = layer.spans?.map((span) => (span.style.color ? { ...span, style: { ...span.style, color: swap(span.style.color, from, to) } } : span))
+    const spans = layer.spans?.map((span) => {
+      const { color, highlight } = span.style
+      if (!color && !highlight) return span
+      return { ...span, style: { ...span.style, ...(color ? { color: swap(color, from, to) } : {}), ...(highlight ? { highlight: swap(highlight, from, to) } : {}) } }
+    })
     return { ...layer, ...effects, style: swapTextStyle(layer.style, from, to), ...(spans ? { spans } : {}) }
   }
   if (layer.kind === 'table') {
@@ -143,7 +147,11 @@ export function colorUses(doc: EditorDocument, hex: string): number {
       } else if (layer.kind === 'text') {
         if (layer.style.gradient) checkGradient(layer.style.gradient)
         else check(layer.style.color)
-        layer.spans?.forEach((span) => check(span.style.color))
+        check(layer.style.highlight)
+        layer.spans?.forEach((span) => {
+          check(span.style.color)
+          check(span.style.highlight)
+        })
       } else if (layer.kind === 'table') {
         check(layer.style.color)
         check(layer.background)
@@ -177,7 +185,7 @@ function lookOf(style: TextStyle): TextStyle {
 // What applying a style changes on a text.
 export function lookPatch(look: TextStyle): Partial<TextStyle> {
   const { direction: _, bend: __, ...rest } = look
-  return { ...rest, gradient: look.gradient ?? null, smallCaps: !!look.smallCaps, tabLeader: look.tabLeader ?? null, hyphenate: !!look.hyphenate }
+  return { ...rest, gradient: look.gradient ?? null, smallCaps: !!look.smallCaps, tabLeader: look.tabLeader ?? null, hyphenate: !!look.hyphenate, highlight: look.highlight ?? null, firstLine: look.firstLine ?? 0, stepIn: look.stepIn ?? 0 }
 }
 
 function sameGradientLook(a: Gradient | null | undefined, b: Gradient | null | undefined): boolean {
@@ -196,7 +204,10 @@ export function matchesStyle(style: TextStyle, look: TextStyle): boolean {
     Math.abs(style.letterSpacing - look.letterSpacing) < 1e-6 &&
     Math.abs(style.lineHeight - look.lineHeight) < 1e-6 &&
     Math.abs((style.paragraphSpace ?? 0) - (look.paragraphSpace ?? 0)) < 1e-6 &&
+    Math.abs((style.firstLine ?? 0) - (look.firstLine ?? 0)) < 1e-6 &&
+    Math.abs((style.stepIn ?? 0) - (look.stepIn ?? 0)) < 1e-6 &&
     (style.dropCap ?? 0) === (look.dropCap ?? 0) &&
+    (style.highlight ?? null) === (look.highlight ?? null) &&
     !!style.smallCaps === !!look.smallCaps &&
     (style.tabLeader ?? null) === (look.tabLeader ?? null) &&
     !!style.hyphenate === !!look.hyphenate &&

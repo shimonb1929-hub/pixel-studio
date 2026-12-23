@@ -43,6 +43,10 @@ export interface LayoutSettings {
   list?: ListKind | null
   // Extra room after each paragraph, as a multiple of the size. Missing: none.
   paragraphSpace?: number
+  // How far each paragraph's first line starts further in (below 0: how far the others do), and how
+  // far whole paragraphs are moved in, as multiples of the size. Only for text wrapped in a box.
+  firstLine?: number
+  stepIn?: number
   // A big first letter (pro: Drop Cap) as tall as this many lines, with the first lines wrapping
   // beside it. Missing or below 2: none. Only for text wrapped in a box.
   dropCap?: number
@@ -57,6 +61,8 @@ export interface LayoutSettings {
   // and whether its last paragraph goes on after it.
   lead?: Direction
   goesOn?: boolean
+  // Whether its first paragraph began before this part, so its first line isn't the paragraph's.
+  continued?: boolean
 }
 
 // What words with a look of their own do to the lines and paragraphs they're in.
@@ -66,6 +72,8 @@ export interface LineLooks {
   tall: (start: number, end: number) => { above: number; below: number } | null
   // How the paragraph starting here lines up.
   align: (start: number) => TextAlign
+  // How far the paragraph starting here is moved in.
+  steps?: (start: number) => { firstLine?: number; stepIn?: number }
 }
 
 // The big first letter of a text and where it sits, from the top-left of the text.
@@ -169,6 +177,15 @@ export interface TextLayout {
   paragraphGap?: number
   // The big first letter, when there is one.
   dropCap?: DropCap
+  // How far each paragraph is moved in, in design pixels, when any is: all its lines, and its first
+  // line on top of that (below 0 when the first line sticks out).
+  steps?: ParagraphSteps[]
+}
+
+export interface ParagraphSteps {
+  direction: Direction
+  all: number
+  first: number
 }
 
 // Letters of scripts written right to left.
@@ -493,7 +510,7 @@ function layoutList(text: string, settings: LayoutSettings, wrapWidth: number | 
           return slot && slot.width > indent ? { x: slot.x, width: slot.width - indent, narrowed: slot.narrowed } : null
         }
       : undefined
-  const inner = layoutText(text, { ...settings, list: null, dropCap: 0 }, innerWidth, measure, rangeWidth, undefined, innerRows, looks)
+  const inner = layoutText(text, { ...settings, list: null, dropCap: 0, firstLine: 0, stepIn: 0 }, innerWidth, measure, rangeWidth, undefined, innerRows, looks && { ...looks, steps: undefined })
   const markers: ListMarker[] = []
   let number = start.number
   const lines = inner.lines.map((line, i) => {
@@ -547,7 +564,7 @@ export function layoutText(
   // Room for a hyphen of the biggest words, so one always fits.
   const biggest = settings.rowHeight ? settings.rowHeight / (settings.size * settings.lineHeight) : 1
   const hyphenWidth = settings.hyphenate && wrapWidth !== null ? measure.width('-', 'ltr') : 0
-  const raw: { start: number; full: string; direction: Direction; last: boolean; runs: TextRun[]; row: number; slot: LineSlot | null; paragraph: number; hyphen: boolean; align: TextAlign; top: number; height: number; baseline: number }[] = []
+  const raw: { start: number; full: string; direction: Direction; last: boolean; runs: TextRun[]; row: number; slot: LineSlot | null; paragraph: number; hyphen: boolean; align: TextAlign; inset: number; top: number; height: number; baseline: number }[] = []
   const fullWidth = wrapWidth === null ? null : { x: 0, width: wrapWidth, narrowed: false }
   const slots: RowSlots | null = wrapWidth === null ? null : (rows ?? (() => fullWidth))
   const ascentOffset = measure.baseline?.(lineHeight) ?? (lineHeight - (measure.ascent + measure.descent)) / 2 + measure.ascent
@@ -561,6 +578,14 @@ export function layoutText(
     const baseline = Math.max(ascentOffset, tall.above)
     return { height: baseline + Math.max(lineHeight - ascentOffset, tall.below), baseline }
   }
+  // How far a paragraph is moved in. A box too narrow for it keeps room for some words.
+  const stepsOf = (start: number, plain: boolean): { all: number; first: number } => {
+    const { firstLine = 0, stepIn = 0 } = (wrapWidth !== null && looks?.steps?.(start)) || (wrapWidth === null ? {} : settings)
+    const most = (wrapWidth ?? 0) * 0.7
+    const all = Math.min(most, (stepIn + Math.max(0, -firstLine)) * settings.size)
+    return { all, first: plain ? 0 : Math.max(-all, Math.min(most - all, firstLine * settings.size)) }
+  }
+  const steps: ParagraphSteps[] = []
   let offset = 0
   let row = 0
   let count = 0
@@ -583,9 +608,27 @@ export function layoutText(
         : slots
     // Only English words break, in paragraphs that read left to right.
     const breaks: WordBreaks | undefined = hyphenWidth && paragraphDirection === 'ltr' ? { points: hyphenPoints, hyphenWidth: hyphenWidth * biggest } : undefined
+    // Moved in from the side the paragraph starts from, and its first line more (or less) than that.
+    const step = stepsOf(at - skip, (paragraphIndex === 0 && !!settings.continued) || skip > 0)
+    steps.push({ direction: paragraphDirection, ...step })
+    let first = true
+    const stepped: RowSlots | null =
+      capSlots && (step.all || step.first)
+        ? (r) => {
+            const slot = capSlots(r)
+            if (!slot) return null
+            const more = first ? step.first : 0
+            // Beside something the text flows around, the lines are already in as far as it is wide.
+            const from = paragraphDirection === 'ltr' ? slot.x : wrapWidth! - slot.x - slot.width
+            const by = Math.max(0, step.all - from) + more
+            const width = Math.max(1, slot.width - by)
+            return { ...slot, x: paragraphDirection === 'ltr' ? slot.x + by : slot.x, width }
+          }
+        : capSlots
     const before = pushed
     const lines: { text: string; row: number; slot: LineSlot | null; hyphen?: boolean }[] =
-      capSlots === null ? [{ text: paragraph, row, slot: null }] : wrapInRows(paragraph, row, capSlots, (t, from) => widthOf(at + from, at + from + t.length, paragraphDirection), breaks, (from, to) => {
+      stepped === null ? [{ text: paragraph, row, slot: null }] : wrapInRows(paragraph, row, stepped, (t, from) => widthOf(at + from, at + from + t.length, paragraphDirection), breaks, (from, to) => {
+            first = false
             pushed += lineReach(at + from, at + to).height - lineHeight
           })
     pushed = before
@@ -607,7 +650,7 @@ export function layoutText(
       const reach = lineReach(offset + start, offset + start + full.length + (last ? 1 : 0))
       const top = line.row * lineHeight + paragraphIndex * gap + pushed
       pushed += reach.height - lineHeight
-      raw.push({ start: offset + start, full, direction: paragraphDirection, last: last && paragraphIndex !== lastParagraph, runs, row: line.row, slot: line.slot, paragraph: paragraphIndex, hyphen: !!line.hyphen, align, top, ...reach })
+      raw.push({ start: offset + start, full, direction: paragraphDirection, last: last && paragraphIndex !== lastParagraph, runs, row: line.row, slot: line.slot, paragraph: paragraphIndex, hyphen: !!line.hyphen, align, inset: step.all, top, ...reach })
       start += full.length
       row = line.row + 1
     })
@@ -646,11 +689,11 @@ export function layoutText(
       wordSpacing: spaces > 0 ? (room.width - line.width) / spaces : 0,
       runs: line.runs,
       ...(line.hyphen ? { hyphen: true } : {}),
-      ...(tabs.length ? { tabStops: tabStops(line.runs, x, line.width, line.direction, room, wrapWidth ?? width) } : {}),
+      ...(tabs.length ? { tabStops: tabStops(line.runs, x, line.width, line.direction, room, wrapWidth ?? width, line.inset) } : {}),
     }
   })
   const bottom = Math.max(lines.length ? lines[lines.length - 1].top + lines[lines.length - 1].height : lineHeight, cap?.height ?? 0)
-  return { width, height: Math.max(lineHeight, bottom), lineHeight, baseline: ascentOffset, lines, direction, ...(gap ? { paragraphGap: gap } : {}), ...(cap ? { dropCap: cap } : {}) }
+  return { width, height: Math.max(lineHeight, bottom), lineHeight, baseline: ascentOffset, lines, direction, ...(gap ? { paragraphGap: gap } : {}), ...(cap ? { dropCap: cap } : {}), ...(steps.some((s) => s.all || s.first) ? { steps } : {}) }
 }
 
 // The smallest gap a Tab makes, as a share of the size, and how far inside the edge the words
@@ -722,8 +765,9 @@ function placeLeaders(runs: TextRun[], x: number, measure: TextMeasure): void {
 }
 
 // Where each Tab of a line ends, counted the way a browser counts tab stops: from the line's start
-// edge, moved over by however the line is lined up but not by things the text flows around.
-function tabStops(runs: TextRun[], x: number, width: number, direction: Direction, room: { x: number; width: number }, boxWidth: number): number[] {
+// edge, moved over by however the line is lined up but not by things the text flows around. A paragraph
+// moved in counts from where it is moved to (`inset`).
+function tabStops(runs: TextRun[], x: number, width: number, direction: Direction, room: { x: number; width: number }, boxWidth: number, inset: number): number[] {
   const stops: { start: number; stop: number }[] = []
   let left = x
   for (const run of runs) {
@@ -731,7 +775,7 @@ function tabStops(runs: TextRun[], x: number, width: number, direction: Directio
       // Left to right: from the left edge to the Tab's right end. Right to left: from the right
       // edge to its left end.
       const stop = direction === 'ltr' ? room.x + (left + run.width - x) : boxWidth - (room.x + room.width) + (width - (left - x))
-      stops.push({ start: run.start, stop })
+      stops.push({ start: run.start, stop: stop - inset })
     }
     left += run.width
   }

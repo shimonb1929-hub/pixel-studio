@@ -698,6 +698,22 @@ export const GOALS: Goal[] = [
     keywords: ['underline', 'strikethrough', 'strike', 'cross out', 'superscript', 'subscript', 'squared', 'power', 'footnote', 'ordinal', '1st'],
   },
   {
+    id: 'move-lines-in',
+    goal: msg('Start each paragraph a little further in, like in a book'),
+    how: msg('Click text in a box, press More in the Text panel, and slide First line to the right. Move in brings whole paragraphs in, for words someone said.'),
+    tool: 'text',
+    pro: 'First Line Indent, Hanging Indent, Indent',
+    keywords: ['indent', 'first line', 'hanging', 'paragraph', 'quote', 'block quote', 'tab', 'margin', 'bibliography'],
+  },
+  {
+    id: 'color-behind-words',
+    goal: msg('Highlight words, like with a marker pen'),
+    how: msg('Double-click the text and select the words. Press Color behind words in the Text panel, then pick a color.'),
+    tool: 'text',
+    pro: 'Highlight',
+    keywords: ['highlight', 'highlighter', 'marker', 'pen', 'background', 'behind text', 'shading', 'text background'],
+  },
+  {
     id: 'copy-look',
     goal: msg('Give something the same look as another thing'),
     how: msg('Pick the thing whose look you like and press Copy the look in the Menu. Then pick the other things and press Paste the look. Colors, outline, shadow and how solid it is all come along.'),

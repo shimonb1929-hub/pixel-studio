@@ -4060,5 +4060,20 @@
  "This Word document is empty.": "Ce document Word est vide.",
  "This is an older kind of Word file, or it is locked with a password. Open it in Word, save it as a Word Document (.docx) without a password, and open that here.": "C’est un ancien type de fichier Word, ou il est protégé par un mot de passe. Ouvrez-le dans Word, enregistrez-le comme document Word (.docx) sans mot de passe, et ouvrez celui-ci ici.",
  "This text fits on its page.": "Ce texte tient sur sa page.",
- "This text runs off the bottom of its page. This ends it there and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.": "Ce texte dépasse le bas de sa page. Ceci l’arrête là et ajoute autant de pages qu’il en faut pour le reste. Les mots passent d’une page à l’autre quand vous les changez."
+ "This text runs off the bottom of its page. This ends it there and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.": "Ce texte dépasse le bas de sa page. Ceci l’arrête là et ajoute autant de pages qu’il en faut pour le reste. Les mots passent d’une page à l’autre quand vous les changez.",
+ "Any color": "N’importe quelle couleur",
+ "Choose any color to put behind the words.": "Choisissez n’importe quelle couleur à mettre derrière les mots.",
+ "Color behind words": "Couleur derrière les mots",
+ "Colors the space behind the words, like a highlighter pen. Pick some words while typing to color only those.": "Colore l’espace derrière les mots, comme un surligneur. Sélectionnez quelques mots en écrivant pour ne colorer que ceux-là.",
+ "Curved words can’t have a color behind them.": "Les mots courbés ne peuvent pas avoir de couleur derrière eux.",
+ "Double-click the text and select the words. Press Color behind words in the Text panel, then pick a color.": "Double-cliquez sur le texte et sélectionnez les mots. Appuyez sur Couleur derrière les mots dans le panneau Texte, puis choisissez une couleur.",
+ "Highlight words, like with a marker pen": "Surligner des mots, comme au feutre",
+ "Light blue": "Bleu clair",
+ "No color behind words": "Pas de couleur derrière les mots",
+ "Click text in a box, press More in the Text panel, and slide First line to the right. Move in brings whole paragraphs in, for words someone said.": "Cliquez sur un texte dans une boîte, appuyez sur Plus dans le panneau Texte et faites glisser Première ligne vers la droite. Rentrer décale des paragraphes entiers, par exemple pour des paroles de quelqu’un.",
+ "First line": "Première ligne",
+ "Move in": "Rentrer",
+ "Moves whole paragraphs in from the side they start from, like words someone said. Pick words while typing to move only their paragraphs.": "Décale des paragraphes entiers depuis le côté où ils commencent, comme les paroles de quelqu’un. Sélectionnez des mots en écrivant pour ne décaler que leurs paragraphes.",
+ "Slide right and the first line of each paragraph starts further in, like in a book. Slide left and it sticks out, with the other lines further in.": "Faites glisser vers la droite et la première ligne de chaque paragraphe commence plus loin, comme dans un livre. Vers la gauche, elle dépasse et les autres lignes sont en retrait.",
+ "Start each paragraph a little further in, like in a book": "Commencer chaque paragraphe un peu plus loin, comme dans un livre"
 }

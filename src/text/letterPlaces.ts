@@ -2,7 +2,7 @@ import bidiFactory from 'bidi-js'
 import type { TextLayer, TextStyle } from '../editor/types.ts'
 import { cssFont } from './fonts.ts'
 import { raiseShift, styleAt, styledPieces } from './spans.ts'
-import { decorationLines, dropCapStyle, lineShift, textCurve, textLayout } from './textLayer.ts'
+import { decorationLines, dropCapStyle, highlightBars, lineShift, textCurve, textLayout, type TextBar } from './textLayer.ts'
 
 // Where every letter of a text is drawn, one by one, exactly as drawText draws it: for the
 // print-shop PDF, which draws each letter from its font's own outline. Keep this in step with
@@ -19,20 +19,13 @@ export interface PlacedLetter {
   width: number
 }
 
-// A line under or through letters, a filled box in the text's own space.
-export interface PlacedBar {
-  x: number
-  y: number
-  width: number
-  height: number
-  color: string
-}
-
 export interface PlacedText {
   // From the text's own space to the design.
   matrix: DOMMatrix
   letters: PlacedLetter[]
-  bars: PlacedBar[]
+  // Lines under or through letters, and the colors behind them (drawn before the letters).
+  bars: TextBar[]
+  behind: TextBar[]
 }
 
 const bidi = bidiFactory()
@@ -104,7 +97,8 @@ export function placeLetters(layer: TextLayer): PlacedText {
   const w = Math.abs(box.width)
   const h = Math.abs(box.height)
   const letters: PlacedLetter[] = []
-  const bars: PlacedBar[] = []
+  const bars: TextBar[] = []
+  const behind = highlightBars(layer, layout)
   const frame = new DOMMatrix()
     .translate(box.cx, box.cy)
     .rotate((box.rotation * 180) / Math.PI)
@@ -117,7 +111,7 @@ export function placeLetters(layer: TextLayer): PlacedText {
       const [shown] = visualLetters(glyph.text, glyph.rtl)
       letters.push({ text: shown ?? glyph.text, style: glyph.style, matrix: new DOMMatrix().translate(glyph.x, glyph.y).rotate((glyph.angle * 180) / Math.PI), width: glyph.width })
     }
-    return { matrix: frame.translate(-curved.center.x, -curved.center.y), letters, bars }
+    return { matrix: frame.translate(-curved.center.x, -curved.center.y), letters, bars, behind: [] }
   }
 
   const ctx = measuring()
@@ -182,5 +176,5 @@ export function placeLetters(layer: TextLayer): PlacedText {
     }
   }
   ctx.direction = 'ltr'
-  return { matrix: frame.translate(-w / 2 + lineShift(layer, layout), -h / 2), letters, bars }
+  return { matrix: frame.translate(-w / 2 + lineShift(layer, layout), -h / 2), letters, bars, behind }
 }

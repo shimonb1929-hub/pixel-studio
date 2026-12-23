@@ -4060,5 +4060,20 @@
  "This Word document is empty.": "מסמך ה-Word הזה ריק.",
  "This is an older kind of Word file, or it is locked with a password. Open it in Word, save it as a Word Document (.docx) without a password, and open that here.": "זה קובץ Word מסוג ישן, או שהוא נעול בסיסמה. פתח אותו ב-Word, שמור אותו כמסמך Word (docx) בלי סיסמה, ופתח אותו כאן.",
  "This text fits on its page.": "הטקסט הזה נכנס בעמוד שלו.",
- "This text runs off the bottom of its page. This ends it there and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.": "הטקסט הזה יורד מתחת לתחתית העמוד. הכפתור מסיים אותו שם ומוסיף כמה עמודים שהשאר צריך. המילים ממשיכות לעבור מעמוד לעמוד גם כשמשנים אותן."
+ "This text runs off the bottom of its page. This ends it there and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.": "הטקסט הזה יורד מתחת לתחתית העמוד. הכפתור מסיים אותו שם ומוסיף כמה עמודים שהשאר צריך. המילים ממשיכות לעבור מעמוד לעמוד גם כשמשנים אותן.",
+ "Any color": "כל צבע",
+ "Choose any color to put behind the words.": "בחר כל צבע שתרצה מאחורי המילים.",
+ "Color behind words": "צבע מאחורי המילים",
+ "Colors the space behind the words, like a highlighter pen. Pick some words while typing to color only those.": "צובע את הרקע מאחורי המילים, כמו טוש הדגשה. סמן כמה מילים בזמן ההקלדה כדי לצבוע רק אותן.",
+ "Curved words can’t have a color behind them.": "למילים מעוקלות אי אפשר לתת צבע מאחור.",
+ "Double-click the text and select the words. Press Color behind words in the Text panel, then pick a color.": "לחץ לחיצה כפולה על הטקסט וסמן את המילים. לחץ על צבע מאחורי המילים בלוח הטקסט, ואז בחר צבע.",
+ "Highlight words, like with a marker pen": "הדגשת מילים, כמו עם טוש",
+ "Light blue": "תכלת",
+ "No color behind words": "בלי צבע מאחורי המילים",
+ "Click text in a box, press More in the Text panel, and slide First line to the right. Move in brings whole paragraphs in, for words someone said.": "לחץ על טקסט בתיבה, לחץ על עוד בלוח הטקסט, והגדל את שורה ראשונה. הזזה פנימה מכניסה פסקאות שלמות, למשל לדברים שמישהו אמר.",
+ "First line": "שורה ראשונה",
+ "Move in": "הזזה פנימה",
+ "Moves whole paragraphs in from the side they start from, like words someone said. Pick words while typing to move only their paragraphs.": "מזיז פסקאות שלמות פנימה מהצד שבו הן מתחילות, כמו דברים שמישהו אמר. סמן מילים בזמן ההקלדה כדי להזיז רק את הפסקאות שלהן.",
+ "Slide right and the first line of each paragraph starts further in, like in a book. Slide left and it sticks out, with the other lines further in.": "הגדל, והשורה הראשונה של כל פסקה תתחיל יותר פנימה, כמו בספר. הקטן, והיא תבלוט החוצה ושאר השורות יהיו יותר פנימה.",
+ "Start each paragraph a little further in, like in a book": "פתיחת כל פסקה קצת יותר פנימה, כמו בספר"
 }

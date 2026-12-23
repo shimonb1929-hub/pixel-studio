@@ -72,6 +72,7 @@ test('a design downloads as SVG with sharp shapes, gradients and Hebrew text tha
   const textPanel = page.getByRole('region', { name: 'Text' })
   await textPanel.getByLabel('Text size in pixels').fill('40')
   await textPanel.getByLabel('Text size in pixels').press('Enter')
+  await textPanel.getByRole('button', { name: 'Color behind words' }).click()
 
   await page.getByRole('button', { name: /What do you want to do/ }).click()
   await page.getByRole('combobox', { name: 'What do you want to do?' }).fill('svg')
@@ -92,6 +93,9 @@ test('a design downloads as SVG with sharp shapes, gradients and Hebrew text tha
   expect(svg).toContain('שלום')
   expect(svg).toContain('@font-face')
   expect(svg).not.toContain('<image')
+  // The color behind the words comes before them.
+  expect(svg.indexOf('fill="#fff176"')).toBeGreaterThan(0)
+  expect(svg.indexOf('fill="#fff176"')).toBeLessThan(svg.indexOf('<text'))
 
   // Shown by the browser as a picture, it looks like the design.
   const points: [number, number][] = [

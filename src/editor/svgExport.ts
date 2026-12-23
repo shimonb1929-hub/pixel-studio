@@ -9,7 +9,7 @@ import { tableParts, tableTexts } from './table.ts'
 import type { EditorDocument, Layer, PixelLayer, ShapeLayer, TextLayer } from './types.ts'
 import { cssFont, familyName, fontFormat, fontInfo, fontStack, fontStackIds } from '../text/fonts.ts'
 import { raiseShift, styleAt, styledPieces } from '../text/spans.ts'
-import { decorationLines, dropCapStyle, lineShift, textCurve, textLayout } from '../text/textLayer.ts'
+import { decorationLines, dropCapStyle, highlightBars, lineShift, textCurve, textLayout } from '../text/textLayer.ts'
 import type { CurvedText } from '../text/textCurve.ts'
 
 // The design as an SVG file: shapes and text stay sharp at any size and can be changed in other
@@ -220,7 +220,7 @@ function textSvg(layer: TextLayer, ids: Ids, defs: string[]): string {
     defs.push(gradientDef(id, style.gradient, w, h, w / 2 - shift, h / 2))
     fill = `url(#${id})`
   }
-  const pieces: string[] = []
+  const pieces = highlightBars(layer, layout).map((bar) => `<rect x="${n(bar.x)}" y="${n(bar.y)}" width="${n(bar.width)}" height="${n(bar.height)}" fill="${bar.color}"/>`)
   // The big first letter, in its own look.
   if (layout.dropCap) {
     const cap = layout.dropCap

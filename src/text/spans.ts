@@ -6,7 +6,10 @@ import type { SpanStyle, TextSpan, TextStyle } from '../editor/types.ts'
 
 // Letter spacing on a few letters is the space after each of them: on one letter, it's the room
 // between it and the next (pro: Kerning).
-export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'raise', 'letterSpacing', 'smallCaps', 'scale', 'align'] as const
+export const KEYS = ['font', 'weight', 'italic', 'color', 'underline', 'strike', 'highlight', 'raise', 'letterSpacing', 'smallCaps', 'scale', 'align', 'firstLine', 'stepIn'] as const
+
+// The ones that belong to a whole paragraph.
+export const PARAGRAPH_KEYS = ['align', 'firstLine', 'stepIn'] as const
 
 // Raised and lowered letters are this much of the text's size.
 export const RAISE_SIZE = 0.62
@@ -131,11 +134,11 @@ export function raiseShift(style: TextStyle): number {
   return style.raise === 'up' ? -size * 0.36 : style.raise === 'down' ? size * 0.14 : 0
 }
 
-// How the paragraph starting at `start` lines up: its first letter decides (an empty last paragraph
-// goes on like the one before it).
-export function paragraphAlign(spans: TextSpan[] | undefined, base: TextStyle, text: string, start: number): TextStyle['align'] {
-  if (!spans?.length) return base.align
-  return styleAt(spans, base, Math.min(start, text.length - 1)).align
+// How the paragraph starting at `start` lines up and is moved in: its first letter decides (an empty
+// last paragraph goes on like the one before it).
+export function paragraphLook(spans: TextSpan[] | undefined, base: TextStyle, text: string, start: number): Pick<TextStyle, (typeof PARAGRAPH_KEYS)[number]> {
+  if (!spans?.length) return base
+  return styleAt(spans, base, Math.min(start, text.length - 1))
 }
 
 // The whole paragraphs that the letters from `start` to `end` are in, with their line breaks.

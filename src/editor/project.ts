@@ -599,7 +599,7 @@ function readFlow(value: unknown): TextFlow {
 
 function readTextStyle(value: unknown): TextStyle {
   if (!isRecord(value)) damaged()
-  const { font, size, weight, italic, color, align, direction, letterSpacing, lineHeight, paragraphSpace, dropCap, gradient, list, bend, underline, strike, smallCaps, tabLeader, hyphenate } = value
+  const { font, size, weight, italic, color, align, direction, letterSpacing, lineHeight, paragraphSpace, firstLine, stepIn, dropCap, gradient, list, bend, underline, strike, highlight, smallCaps, tabLeader, hyphenate } = value
   if (typeof font !== 'string' || font.length === 0 || font.length > 100) damaged()
   if (!isBetween(size, 0.1, 100000) || !isBetween(weight, 1, 1000) || typeof italic !== 'boolean') damaged()
   if (!TEXT_ALIGNS.includes(align as TextAlign) || !TEXT_DIRECTIONS.includes(direction as TextDirection)) damaged()
@@ -607,6 +607,7 @@ function readTextStyle(value: unknown): TextStyle {
   if (list !== undefined && list !== null && !LIST_KINDS.includes(list as ListKind)) damaged()
   if (bend !== undefined && !isBetween(bend, -1, 1)) damaged()
   if (paragraphSpace !== undefined && !isBetween(paragraphSpace, 0, 10)) damaged()
+  if ((firstLine !== undefined && !isBetween(firstLine, -20, 20)) || (stepIn !== undefined && !isBetween(stepIn, 0, 50))) damaged()
   if (dropCap !== undefined && !isBetween(dropCap, 0, 10)) damaged()
   if ((underline !== undefined && typeof underline !== 'boolean') || (strike !== undefined && typeof strike !== 'boolean')) damaged()
   if ((smallCaps !== undefined && typeof smallCaps !== 'boolean') || (hyphenate !== undefined && typeof hyphenate !== 'boolean')) damaged()
@@ -622,12 +623,15 @@ function readTextStyle(value: unknown): TextStyle {
     letterSpacing,
     lineHeight,
     ...(paragraphSpace ? { paragraphSpace: paragraphSpace as number } : {}),
+    ...(firstLine ? { firstLine: firstLine as number } : {}),
+    ...(stepIn ? { stepIn: stepIn as number } : {}),
     ...(dropCap ? { dropCap: dropCap as number } : {}),
     ...(gradient === undefined || gradient === null ? {} : { gradient: readGradient(gradient) }),
     ...(list ? { list: list as ListKind } : {}),
     ...(bend ? { bend: bend as number } : {}),
     ...(underline ? { underline: true } : {}),
     ...(strike ? { strike: true } : {}),
+    ...(highlight === undefined || highlight === null ? {} : { highlight: readColor(highlight) }),
     ...(smallCaps ? { smallCaps: true } : {}),
     ...(tabLeader ? { tabLeader: tabLeader as TabLeader } : {}),
     ...(hyphenate ? { hyphenate: true } : {}),
@@ -710,7 +714,7 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
   if (!Array.isArray(value) || value.length > MAX_TEXT_LENGTH) damaged()
   const spans = value.map((span): TextSpan => {
     if (!isRecord(span) || !Number.isInteger(span.start) || !Number.isInteger(span.end) || !isRecord(span.style)) damaged()
-    const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps, scale, align } = span.style
+    const { font, weight, italic, color, underline, strike, highlight, raise, letterSpacing, smallCaps, scale, align, firstLine, stepIn } = span.style
     const style: SpanStyle = {}
     for (const [key, flag] of [['underline', underline], ['strike', strike], ['smallCaps', smallCaps]] as const) {
       if (flag === undefined) continue
@@ -734,6 +738,7 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
       style.italic = italic
     }
     if (color !== undefined) style.color = readColor(color)
+    if (highlight !== undefined) style.highlight = highlight === null ? null : readColor(highlight)
     if (letterSpacing !== undefined) {
       if (!isBetween(letterSpacing, -1, 5)) damaged()
       style.letterSpacing = letterSpacing
@@ -745,6 +750,14 @@ function readSpans(value: unknown, base: TextStyle, length: number): TextSpan[] 
     if (align !== undefined) {
       if (!TEXT_ALIGNS.includes(align as TextStyle['align'])) damaged()
       style.align = align as TextStyle['align']
+    }
+    if (firstLine !== undefined) {
+      if (!isBetween(firstLine, -20, 20)) damaged()
+      style.firstLine = firstLine
+    }
+    if (stepIn !== undefined) {
+      if (!isBetween(stepIn, 0, 50)) damaged()
+      style.stepIn = stepIn
     }
     return { start: span.start as number, end: span.end as number, style }
   })

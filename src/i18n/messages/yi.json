@@ -4060,5 +4060,20 @@
  "This Word document is empty.": "דער Word דאקומענט איז ליידיג.",
  "This is an older kind of Word file, or it is locked with a password. Open it in Word, save it as a Word Document (.docx) without a password, and open that here.": "דאס איז אן עלטערער סארט Word פייל, אדער איז ער פארשפארט מיט א פאסווארד. עפענט אים אין Word, סעיווט אים אלס א Word דאקומענט (docx) אן א פאסווארד, און עפענט יענעם דא.",
  "This text fits on its page.": "דער טעקסט גייט אריין אויף זיין בלאט.",
- "This text runs off the bottom of its page. This ends it there and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.": "דער טעקסט גייט אראפ פון אונטערשטן ראנד פון בלאט. דאס ענדיגט אים דארט און לייגט צו וויפיל בלעטער דער רעשט דארף. די ווערטער גייען ווייטער פון בלאט צו בלאט ווען מען טוישט זיי."
+ "This text runs off the bottom of its page. This ends it there and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.": "דער טעקסט גייט אראפ פון אונטערשטן ראנד פון בלאט. דאס ענדיגט אים דארט און לייגט צו וויפיל בלעטער דער רעשט דארף. די ווערטער גייען ווייטער פון בלאט צו בלאט ווען מען טוישט זיי.",
+ "Any color": "יעדער קאליר",
+ "Choose any color to put behind the words.": "קלייבט סיי וועלכן קאליר צו לייגן אונטער די ווערטער.",
+ "Color behind words": "קאליר אונטער די ווערטער",
+ "Colors the space behind the words, like a highlighter pen. Pick some words while typing to color only those.": "פארבט דעם פלאץ אונטער די ווערטער, ווי א היילייטער. קלייבט אויס עטליכע ווערטער ביים טייפן צו פארבן נאר די.",
+ "Curved words can’t have a color behind them.": "געבויגענע ווערטער קענען נישט האבן קיין קאליר אונטער זיך.",
+ "Double-click the text and select the words. Press Color behind words in the Text panel, then pick a color.": "קליקט צוויי מאל אויפן טעקסט און קלייבט אויס די ווערטער. דרוקט קאליר אונטער די ווערטער אינעם טעקסט פאנעל, און קלייבט א קאליר.",
+ "Highlight words, like with a marker pen": "היילייטן ווערטער, ווי מיט א מארקער",
+ "Light blue": "העל בלוי",
+ "No color behind words": "קיין קאליר אונטער די ווערטער",
+ "Click text in a box, press More in the Text panel, and slide First line to the right. Move in brings whole paragraphs in, for words someone said.": "קליקט אויף טעקסט אין א קעסטל, דרוקט מער אינעם טעקסט פאנעל, און רוקט ערשטע שורה. אריינרוקן ברענגט אריין גאנצע פאראגראפן, למשל פאר ווערטער וואס איינער האט געזאגט.",
+ "First line": "ערשטע שורה",
+ "Move in": "אריינרוקן",
+ "Moves whole paragraphs in from the side they start from, like words someone said. Pick words while typing to move only their paragraphs.": "רוקט גאנצע פאראגראפן אריין פון דער זייט וואו זיי הייבן זיך אן, ווי ווערטער וואס איינער האט געזאגט. קלייבט אויס ווערטער ביים טייפן צו רוקן נאר זייערע פאראגראפן.",
+ "Slide right and the first line of each paragraph starts further in, like in a book. Slide left and it sticks out, with the other lines further in.": "מאכט גרעסער, און די ערשטע שורה פון יעדן פאראגראף הייבט זיך אן מער אינעווייניג, ווי אין א ספר. מאכט קלענער, און זי שטעקט ארויס און די אנדערע שורות זענען מער אינעווייניג.",
+ "Start each paragraph a little further in, like in a book": "אנהייבן יעדן פאראגראף אביסל מער אינעווייניג, ווי אין א ספר"
 }

@@ -12,6 +12,7 @@ import { letterOutline } from './pdfLetters.ts'
 import { tableParts } from './table.ts'
 import type { EditorDocument, Layer, ShapeLayer, TextLayer } from './types.ts'
 import { placeLetters } from '../text/letterPlaces.ts'
+import type { TextBar } from '../text/textLayer.ts'
 
 // A page for print shops, drawn the way professional programs save it: shapes and letters as real
 // lines that print sharp at any size, every color in print inks (cyan, magenta, yellow, black), and
@@ -145,7 +146,8 @@ export function textIsLetters(layer: TextLayer): boolean {
 export async function textOps(layer: TextLayer): Promise<string | null> {
   if (!layer.text.trim()) return ''
   const placed = placeLetters(layer)
-  let ops = 'q\n' + matrixOps(placed.matrix)
+  const bars = (all: TextBar[]) => all.map((bar) => `${inks(bar.color)} k ${n(bar.x)} ${n(bar.y)} ${n(bar.width)} ${n(bar.height)} re f\n`).join('')
+  let ops = 'q\n' + matrixOps(placed.matrix) + bars(placed.behind)
   for (const letter of placed.letters) {
     const outline = await letterOutline(letter.text, letter.style)
     if (!outline) return null
@@ -155,8 +157,7 @@ export async function textOps(layer: TextLayer): Promise<string | null> {
     ops += outline.bolder ? `${color} k ${color} K ${n(outline.bolder)} w 1 j [] 0 d ${outline.path}B\n` : `${color} k ${outline.path}f\n`
     ops += 'Q\n'
   }
-  for (const bar of placed.bars) ops += `${inks(bar.color)} k ${n(bar.x)} ${n(bar.y)} ${n(bar.width)} ${n(bar.height)} re f\n`
-  return ops + 'Q\n'
+  return ops + bars(placed.bars) + 'Q\n'
 }
 
 async function deflate(bytes: Uint8Array): Promise<Uint8Array> {

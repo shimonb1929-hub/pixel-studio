@@ -283,6 +283,14 @@ describe('project files', () => {
     expect(images).toHaveLength(1)
   })
 
+  it('keeps colors behind words and paragraphs moved in', async () => {
+    const style = { ...(words() as Extract<ProjectLayer, { kind: 'text' }>).style, highlight: '#fff176', firstLine: -1.5, stepIn: 2 }
+    const spans = [{ start: 0, end: 2, style: { highlight: null, firstLine: 1, stepIn: 0 } }]
+    const original = manifest({ layers: [words({ text: 'One two', style, spans })], activeLayer: 0 })
+    const { manifest: read } = await unpackProject(packProject(original, []))
+    expect(read).toEqual(original)
+  })
+
   it('keeps text that runs on from box to box, and turns away a damaged one', async () => {
     const flow = { story: 'story-1', index: 0, full: 'One two three four', start: 0, end: 8, height: 30 }
     const original = manifest({ layers: [words({ wrap: true, text: 'One two', flow }), words({ wrap: true, text: 'three four', flow: { ...flow, index: 1, start: 8, end: 18 } })], activeLayer: 0 })
@@ -327,6 +335,8 @@ describe('project files', () => {
       words({ style: { ...style, direction: 'up' as 'rtl' } }),
       words({ style: { ...style, color: 'blue' } }),
       words({ style: { ...style, font: '' } }),
+      words({ style: { ...style, highlight: 'yellow' } }),
+      words({ style: { ...style, stepIn: -1 } }),
       words({ wrap: 'yes' as unknown as boolean }),
     ]
     for (const layer of bad) expect(() => validateManifest(manifest({ layers: [layer], activeLayer: 0 })), JSON.stringify(layer)).toThrow(ProjectError)

@@ -213,7 +213,7 @@ import { fillPages, runsOffPage } from './text/fillPages.ts'
 import { changeTexts, continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
 import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textName } from './text/textLayer.ts'
 import { straighten, textAlongShape } from './text/textAlong.ts'
-import { KEYS as SPAN_KEYS, sharedStyle, styleAt, styleRange, wholeParagraphs } from './text/spans.ts'
+import { KEYS as SPAN_KEYS, PARAGRAPH_KEYS, sharedStyle, styleAt, styleRange, wholeParagraphs } from './text/spans.ts'
 import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
@@ -1841,13 +1841,16 @@ export default function App() {
       // paragraphs line up; everything else (line spacing, lists) is for the whole text.
       const own = Object.keys(patch).every((key) => key === 'size' || (SPAN_KEYS as readonly string[]).includes(key))
       if (pick && pick.end > pick.start && own) {
-        const { size, align, ...look } = patch
+        const { size, ...rest } = patch
+        const isWhole = ([key]: [string, unknown]) => (PARAGRAPH_KEYS as readonly string[]).includes(key)
+        const look = Object.fromEntries(Object.entries(rest).filter((e) => !isWhole(e)))
+        const whole = Object.fromEntries(Object.entries(rest).filter(isWhole))
         updateTextEdit((layer) => {
           const { style, text } = layer
           let spans = styleRange(layer.spans, style, text.length, pick.start, pick.end, { ...look, ...(size === undefined ? {} : { scale: size / style.size }) })
-          if (align) {
+          if (Object.keys(whole).length) {
             const lines = wholeParagraphs(text, pick.start, pick.end)
-            spans = styleRange(spans, style, text.length, lines.start, lines.end, { align })
+            spans = styleRange(spans, style, text.length, lines.start, lines.end, whole)
           }
           return changeText(layer, { spans })
         })

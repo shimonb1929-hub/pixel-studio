@@ -39,6 +39,19 @@ describe('reading a Word document', () => {
     expect(file.paragraphSpace).toBe(8)
   })
 
+  it('keeps the color behind words and how far paragraphs are moved in', async () => {
+    const file = await word(
+      p('One', '<w:ind w:firstLine="480"/>', '<w:highlight w:val="yellow"/>') + p('Two', '<w:ind w:left="960" w:hanging="480"/>', '<w:shd w:val="clear" w:fill="CCE5FF"/>') + p('Three', '<w:ind w:left="480"/>', '<w:shd w:val="clear" w:fill="auto"/>'),
+    )
+    const [block] = file.blocks
+    const looks = block.kind === 'text' ? block.runs.map((r) => r.look) : []
+    expect(looks.map((l) => [l.highlight, l.stepIn, l.firstLine])).toEqual([
+      ['#ffff00', 0, 24],
+      ['#cce5ff', 24, -24],
+      [null, 24, 0],
+    ])
+  })
+
   it('gives Hebrew letters their own font, size and boldness, and knows which side is which', async () => {
     const file = await word(
       p('שלום', '<w:bidi/><w:jc w:val="left"/>', '<w:b/><w:rtl/>') + p('עולם', '<w:bidi/><w:jc w:val="right"/>', '<w:bCs/><w:rtl/>') + p('Hello', '<w:jc w:val="right"/>'),

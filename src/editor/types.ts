@@ -230,6 +230,12 @@ export interface TextStyle {
   lineHeight: number
   // Extra room after each paragraph, as a multiple of the size. Missing or 0 means none.
   paragraphSpace?: number
+  // For text wrapped in a box, both as multiples of the size. How far the first line of each
+  // paragraph starts further in (pro: First Line Indent); below 0 it sticks out and the other lines
+  // start further in instead (pro: Hanging Indent). Missing: none.
+  firstLine?: number
+  // How far whole paragraphs are moved in from the side they start from (pro: Indent). Missing: none.
+  stepIn?: number
   // A big first letter as tall as this many lines (pro: Drop Cap), for text in a box. Missing or 0
   // means none.
   dropCap?: number
@@ -244,6 +250,8 @@ export interface TextStyle {
   // A line under the letters, or through them. Missing means none.
   underline?: boolean
   strike?: boolean
+  // A color behind the words, like a highlighter pen (pro: Highlight). Missing means none.
+  highlight?: string | null
   // Small letters raised above the line (m², 1st) or lowered below it (H₂O). Only words picked
   // inside a text get it. Missing means on the line.
   raise?: TextRaise | null
@@ -262,11 +270,14 @@ export type TabLeader = 'dots' | 'line'
 export type TextRaise = 'up' | 'down'
 
 // How some letters look different from the rest of their text: only what differs is kept.
-export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | 'color' | 'underline' | 'strike' | 'raise' | 'letterSpacing' | 'smallCaps'>> & {
+export type SpanStyle = Partial<Pick<TextStyle, 'font' | 'weight' | 'italic' | 'color' | 'underline' | 'strike' | 'highlight' | 'raise' | 'letterSpacing' | 'smallCaps'>> & {
   // Bigger or smaller than the rest of the text: 2 is twice its size.
   scale?: number
   // How the paragraph these letters are in lines up. Its first letter decides.
   align?: TextAlign
+  // How that paragraph's lines are moved in, decided the same way.
+  firstLine?: number
+  stepIn?: number
 }
 
 // Letters from `start` up to `end` that look different. Spans never overlap and are in order.

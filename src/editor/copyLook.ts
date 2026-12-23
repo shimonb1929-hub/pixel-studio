@@ -21,7 +21,7 @@ export interface Look {
 }
 
 // The parts of a text's style that are its look.
-const TEXT_LOOK = ['font', 'weight', 'italic', 'color', 'gradient', 'letterSpacing', 'lineHeight', 'paragraphSpace', 'dropCap', 'underline', 'strike', 'smallCaps', 'tabLeader', 'hyphenate'] as const
+const TEXT_LOOK = ['font', 'weight', 'italic', 'color', 'gradient', 'letterSpacing', 'lineHeight', 'paragraphSpace', 'firstLine', 'stepIn', 'dropCap', 'underline', 'strike', 'highlight', 'smallCaps', 'tabLeader', 'hyphenate'] as const
 
 function copy<T>(value: T): T {
   return value === undefined || value === null ? value : structuredClone(value)

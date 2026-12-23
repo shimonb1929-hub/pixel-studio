@@ -5,7 +5,7 @@ import { boxPoint, type TransformBox } from '../editor/transform.ts'
 import type { EditorDocument, Point, TextLayer, TextStyle } from '../editor/types.ts'
 import { cssFont, fontReady, fontStack, fontsVersion, loadFont } from './fonts.ts'
 import { firstStrongDirection, indexAt, layoutText, type LayoutSettings, type DropCap, type LineLooks, type TabGap, listStartAt, mainDirection, plainWidth, resolveAlign, type RangeWidth, type TextLayout, type TextMeasure } from './layout.ts'
-import { paragraphAlign, raiseShift, styleAt, styledPieces, tidySpans } from './spans.ts'
+import { paragraphLook, raiseShift, styleAt, styledPieces, tidySpans } from './spans.ts'
 import { avoidSlots } from './avoid.ts'
 import { curvedIndexAt, curvedText, isCurved, type CurvedText } from './textCurve.ts'
 import { t } from '../i18n/i18n.ts'
@@ -144,7 +144,7 @@ export function textRowHeight(layer: TextLayer): number {
 // how paragraphs lined up their own way do.
 function lineLooks(layer: TextLayer): LineLooks | undefined {
   const { spans, style, text } = layer
-  if (!spans?.some((span) => span.style.scale !== undefined || span.style.align)) return undefined
+  if (!spans?.some((span) => span.style.scale !== undefined || span.style.align || span.style.firstLine !== undefined || span.style.stepIn !== undefined)) return undefined
   return {
     tall: (start, end) => {
       let above = 0
@@ -159,17 +159,19 @@ function lineLooks(layer: TextLayer): LineLooks | undefined {
       }
       return above ? { above, below } : null
     },
-    align: (start) => paragraphAlign(spans, style, text, start),
+    align: (start) => paragraphLook(spans, style, text, start).align,
+    steps: (start) => paragraphLook(spans, style, text, start),
   }
 }
 
 // Where a box a story runs through starts or ends inside a paragraph: the paragraph still reads the
 // way it began, and its last line here isn't the paragraph's last.
-export function flowEdges({ flow, text }: TextLayer): Pick<LayoutSettings, 'lead' | 'goesOn'> {
+export function flowEdges({ flow, text }: TextLayer): Pick<LayoutSettings, 'lead' | 'goesOn' | 'continued'> {
   if (!flow) return {}
   const { full, start, end } = flow
-  const edges: Pick<LayoutSettings, 'lead' | 'goesOn'> = {}
+  const edges: Pick<LayoutSettings, 'lead' | 'goesOn' | 'continued'> = {}
   if (start > 0 && full[start - 1] !== '\n') {
+    edges.continued = true
     const lead = firstStrongDirection(full.slice(full.lastIndexOf('\n', start - 1) + 1, start))
     if (lead) edges.lead = lead
   }
@@ -317,6 +319,10 @@ export function drawText(ctx: CanvasRenderingContext2D, layer: TextLayer): void 
     : style.gradient
       ? canvasGradient(ctx, style.gradient, w, h, w / 2 - shift, h / 2)
       : style.color
+  for (const bar of highlightBars(layer, layout)) {
+    ctx.fillStyle = bar.color
+    ctx.fillRect(bar.x, bar.y, bar.width, bar.height)
+  }
   ctx.fillStyle = fill
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
@@ -405,6 +411,61 @@ export function drawTabLeader(ctx: CanvasRenderingContext2D, tab: TabGap, x: num
     ctx.fillText(tab.dots, x + tab.from, baseline)
     ctx.restore()
   }
+}
+
+// A filled box in the text's own space: a line under letters, or the color behind them.
+export interface TextBar {
+  x: number
+  y: number
+  width: number
+  height: number
+  color: string
+}
+
+// The colors behind words, drawn before the letters. Each is as tall as the browser makes it while
+// typing (from the font's highest point to its lowest), and runs on from word to word without a gap.
+export function highlightBars(layer: TextLayer, layout: TextLayout): TextBar[] {
+  const { style, spans, text } = layer
+  if (!style.highlight && !spans?.some((span) => span.style.highlight)) return []
+  const ctx = measuringContext()
+  const bars: TextBar[] = []
+  const add = (x: number, width: number, baseline: number, look: TextStyle) => {
+    if (!look.highlight || width <= 0) return
+    ctx.font = cssFont(look)
+    const { fontBoundingBoxAscent: above, fontBoundingBoxDescent: below } = ctx.measureText('x')
+    const y = baseline + raiseShift(look) - above
+    const last = bars[bars.length - 1]
+    if (last && last.color === look.highlight && Math.abs(last.x + last.width - x) < 0.01 && Math.abs(last.y - y) < 0.01 && Math.abs(last.height - above - below) < 0.01) last.width = x + width - last.x
+    else bars.push({ x, y, width, height: above + below, color: look.highlight })
+  }
+  if (layout.dropCap) {
+    const cap = layout.dropCap
+    const look = dropCapStyle(layer, cap)
+    ctx.font = cssFont(look)
+    // Only as tall as the letter itself: its font's own room would cover the lines around it.
+    const { actualBoundingBoxAscent: above, actualBoundingBoxDescent: below } = ctx.measureText(cap.text)
+    if (look.highlight) bars.push({ x: cap.x, y: cap.baseline - above, width: cap.width, height: above + below, color: look.highlight })
+  }
+  for (const line of layout.lines) {
+    let x = line.x
+    for (const run of line.runs) {
+      if (run.tab) {
+        add(x, run.width, line.baseline, styleAt(spans, style, run.start))
+        x += run.width
+        continue
+      }
+      ctx.direction = run.rtl ? 'rtl' : 'ltr'
+      const looks = styledPieces(spans, style, run.start, run.end)
+      for (const look of run.rtl ? looks.reverse() : looks) {
+        ctx.font = cssFont(look.style)
+        ctx.letterSpacing = `${look.style.letterSpacing * look.style.size}px`
+        const width = justifiedWords(text.slice(look.start, look.end), run.rtl, line.wordSpacing).reduce((sum, word) => sum + (word.text ? ctx.measureText(word.text).width : 0) + word.extra, 0)
+        add(x, width, line.baseline, look.style)
+        x += width
+      }
+    }
+  }
+  return bars
 }
 
 // Where the lines under and through letters go (their middles) and how thick they are.

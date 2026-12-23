@@ -132,6 +132,8 @@ class Pages {
       italic: !!usual?.italic,
       color: usual?.color ?? '#000000',
       align: usual?.align ?? 'auto',
+      ...(usual?.stepIn ? { stepIn: this.ems(usual.stepIn) } : {}),
+      ...(usual?.firstLine ? { firstLine: this.ems(usual.firstLine) } : {}),
       lineHeight: Math.round(Math.min(3, Math.max(0.9, word.lineHeight)) * 100) / 100,
       paragraphSpace: Math.round(Math.min(3, (word.paragraphSpace * this.k) / size) * 100) / 100,
     }
@@ -147,6 +149,11 @@ class Pages {
     return id
   }
 
+  // A length in points as a multiple of the size most words have.
+  private ems(points: number): number {
+    return Math.round((points / (this.usual?.size ?? 11)) * 100) / 100
+  }
+
   // How words differ from most of the text.
   private spanStyle(look: WordLook): SpanStyle {
     const base = this.usual!
@@ -158,10 +165,13 @@ class Pages {
     if (look.color !== base.color) style.color = look.color
     if (look.underline) style.underline = true
     if (look.strike) style.strike = true
+    if (look.highlight) style.highlight = look.highlight
     if (look.raise) style.raise = look.raise
     if (look.smallCaps) style.smallCaps = true
     if (look.size !== base.size) style.scale = Math.round((look.size / base.size) * 1000) / 1000
     if (look.align !== base.align) style.align = look.align
+    if (look.stepIn !== base.stepIn) style.stepIn = this.ems(look.stepIn)
+    if (look.firstLine !== base.firstLine) style.firstLine = this.ems(look.firstLine)
     return style
   }
 

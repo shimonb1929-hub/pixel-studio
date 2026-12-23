@@ -164,6 +164,7 @@ test('text with a bigger word flows around a circle in even rows, exactly as sho
   await box.focus()
   await page.keyboard.press('Control+Home')
   await page.keyboard.press('Control+Shift+ArrowRight')
+  await expect(page.getByRole('note').filter({ hasText: 'only the words you picked' })).toBeVisible()
   await sizeBox.fill('30')
   await expect(box.locator('[data-look]')).toHaveCount(1)
   await box.focus()

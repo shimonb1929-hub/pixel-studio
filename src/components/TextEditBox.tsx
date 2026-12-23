@@ -3,9 +3,9 @@ import { cssGradient } from '../editor/gradient.ts'
 import { photoPlacement } from '../editor/photoFill.ts'
 import type { Point, TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
 import { fontStack } from '../text/fonts.ts'
-import { hasRtlLetters, resolveAlign, type DropCap, type TabGap, type TextLayout } from '../text/layout.ts'
-import { editSpans, paragraphAlign, raiseShift, scaleOf, styledPieces, tidySpans } from '../text/spans.ts'
-import { dropCapShift, dropCapStyle, flowEdges, straightBox, textLayout, textRowHeight } from '../text/textLayer.ts'
+import { hasRtlLetters, resolveAlign, type DropCap, type ParagraphSteps, type TabGap, type TextLayout } from '../text/layout.ts'
+import { editSpans, paragraphLook, raiseShift, scaleOf, styledPieces, tidySpans } from '../text/spans.ts'
+import { dropCapShift, dropCapStyle, flowEdges, highlightBars, straightBox, textLayout, textRowHeight } from '../text/textLayer.ts'
 import { avoidMargins } from '../text/avoid.ts'
 import { isCurved } from '../text/textCurve.ts'
 import { language, t } from '../i18n/i18n.ts'
@@ -46,7 +46,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   const height = Math.abs(box.height)
   // What the box shows, so a change from outside (a word made bold) draws it again, and typing
   // (which the browser has already shown) doesn't.
-  const shown = useRef<{ text: string; spans: string; gap: number; cap: string; marks: string } | null>(null)
+  const shown = useRef<{ text: string; spans: string; gap: number; cap: string; marks: string; look: string } | null>(null)
   const { lead, goesOn } = flowEdges(layer)
   const alone = !layer.text.includes('\n')
   const latest = useRef(editing)
@@ -61,8 +61,10 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     const gap = layout.paragraphGap ?? 0
     const cap = capKey(layout.dropCap)
     const marks = lineMarks(layout)
-    const marksKey = JSON.stringify([...marks.tabs, ...marks.hyphens])
-    if (shown.current && shown.current.text === layer.text && shown.current.spans === spans && shown.current.gap === gap && shown.current.cap === cap && shown.current.marks === marksKey) return
+    const marksKey = JSON.stringify([...marks.tabs, ...marks.hyphens, ...marks.steps.flatMap((s) => [s.direction, s.all, s.first])])
+    // The looks of single words are worked out from the whole text's own.
+    const look = JSON.stringify(style)
+    if (shown.current && shown.current.look === look && shown.current.text === layer.text && shown.current.spans === spans && shown.current.gap === gap && shown.current.cap === cap && shown.current.marks === marksKey) return
     const focused = document.activeElement === el
     const keep = focused ? selectedRange(el) : null
     paint(el, layer.text, layer.spans, style, !!layer.photo, gap, layout.dropCap && capLook(layer, layout.dropCap), marks, layer.wrap && !!layer.avoid?.length, layer.wrap && !isCurved(layer))
@@ -74,7 +76,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     }
     const last = paragraphs[paragraphs.length - 1]
     if (goesOn && last?.style.textAlign === 'justify') last.style.textAlignLast = 'justify'
-    shown.current = { text: layer.text, spans, gap, cap, marks: marksKey }
+    shown.current = { text: layer.text, spans, gap, cap, marks: marksKey, look }
     if (keep) selectRange(el, keep.start, keep.end)
   })
 
@@ -128,7 +130,7 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
     const keepsCap = cap ? shownCap?.textContent === cap.text && isFirstLetter(el, shownCap) : !shownCap
     // Tabs and words broken at line ends are set from the layout, so they're drawn again too.
     const keepsMarks = !text.includes('\t') && !layer.text.includes('\t') && !(layer.style.hyphenate && layer.wrap)
-    shown.current = keepsParagraphs && keepsCap && keepsMarks ? { text, spans: JSON.stringify(readSpans(el, layer.style) ?? []), gap: textLayout(layer).paragraphGap ?? 0, cap: shown.current?.cap ?? '', marks: shown.current?.marks ?? '' } : null
+    shown.current = keepsParagraphs && keepsCap && keepsMarks ? { text, spans: JSON.stringify(readSpans(el, layer.style) ?? []), gap: textLayout(layer).paragraphGap ?? 0, cap: shown.current?.cap ?? '', marks: shown.current?.marks ?? '', look: JSON.stringify(layer.style) } : null
     latest.current.onChange(text, spans)
   }
 
@@ -179,6 +181,14 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
 
   return (
     <>
+    {curved ? null : (
+      // Colors behind words, just where they'll be drawn.
+      <div aria-hidden data-behind-words className="pointer-events-none absolute left-0 top-0" style={{ transformOrigin: '0 0', transform: matrix, width, height }}>
+        {highlightBars(layer, layout).map((bar, i) => (
+          <div key={i} className="absolute" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height, background: bar.color }} />
+        ))}
+      </div>
+    )}
     <TabLeaders layout={layout} style={style} matrix={matrix} width={width} height={height} />
     {layout.markers?.length ? (
       // A list's dots, numbers or letters, beside the words being typed, just where they'll be drawn.
@@ -375,6 +385,7 @@ const SHY = 'data-shy'
 interface LineMarks {
   tabs: [number, number][]
   hyphens: number[]
+  steps: ParagraphSteps[]
 }
 
 function lineMarks(layout: TextLayout): LineMarks {
@@ -386,7 +397,7 @@ function lineMarks(layout: TextLayout): LineMarks {
     let i = 0
     for (let at = line.start; at < line.end; at++) if (line.text[at - line.start] === '\t') tabs.push([at, line.tabStops[i++] ?? 0])
   }
-  return { tabs, hyphens }
+  return { tabs, hyphens, steps: layout.steps ?? [] }
 }
 
 // Takes the hyphens out where words break, keeping the cursor where it was, so deleting deletes
@@ -447,21 +458,30 @@ function TabLeaders({ layout, style, matrix, width, height }: { layout: TextLayo
 // Fills the box with the text, each different look in its own piece. With room between
 // paragraphs (`gap`), each paragraph gets its own block. A big first letter goes first, in a box
 // of its own.
-function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, base: TextStyle, photoInside = false, gap = 0, cap?: CapLook, marks: LineMarks = { tabs: [], hyphens: [] }, evenRows = false, wraps = true) {
+function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, base: TextStyle, photoInside = false, gap = 0, cap?: CapLook, marks: LineMarks = { tabs: [], hyphens: [], steps: [] }, evenRows = false, wraps = true) {
   const tabs = new Map(marks.tabs)
   const hyphens = new Set(marks.hyphens)
   el.replaceChildren()
   let into: HTMLElement = el
-  // Paragraphs lined up their own way get blocks of their own too.
-  const blocks = gap > 0 || !!spans?.some((span) => span.style.align)
+  // Paragraphs lined up their own way, or moved in, get blocks of their own too.
+  let count = 0
+  const blocks = gap > 0 || marks.steps.length > 0 || !!spans?.some((span) => span.style.align)
   const paragraph = (start: number) => {
     const block = document.createElement('span')
     block.setAttribute(PARAGRAPH, '')
     block.style.display = 'block'
     // Each paragraph still reads the way its first letter does.
     block.style.unicodeBidi = 'inherit'
-    const align = paragraphAlign(spans, base, text, start)
+    const { align } = paragraphLook(spans, base, text, start)
     block.style.textAlign = align === 'auto' ? 'start' : align
+    const step = marks.steps[count++]
+    if (step) {
+      // Moved in from the side its first letter starts from.
+      block.style.unicodeBidi = 'normal'
+      block.style.direction = step.direction
+      block.style.paddingInlineStart = `${step.all}px`
+      block.style.textIndent = `${step.first}px`
+    }
     if (!wraps) {
       block.style.width = 'var(--text-width)'
       block.style.marginLeft = 'var(--text-start)'
@@ -532,9 +552,9 @@ function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside:
   const letters = lettersNode(text, at, tabs, hyphens)
   if (style === base) return letters
   const look = document.createElement('span')
-  const { font, weight, italic, color, underline, strike, raise, letterSpacing, smallCaps, align } = style
+  const { font, weight, italic, color, underline, strike, highlight, raise, letterSpacing, smallCaps, align, firstLine, stepIn } = style
   const scale = Math.round(scaleOf(style, base) * 1000) / 1000
-  look.dataset.look = JSON.stringify({ font, weight, italic, color, underline: !!underline, strike: !!strike, raise: raise ?? null, letterSpacing, smallCaps: !!smallCaps, scale, align })
+  look.dataset.look = JSON.stringify({ font, weight, italic, color, underline: !!underline, strike: !!strike, highlight: highlight ?? null, raise: raise ?? null, letterSpacing, smallCaps: !!smallCaps, scale, align, firstLine: firstLine ?? 0, stepIn: stepIn ?? 0 })
   look.style.fontFamily = fontStack(style.font)
   look.style.fontWeight = String(style.weight)
   look.style.fontStyle = style.italic ? 'italic' : 'normal'

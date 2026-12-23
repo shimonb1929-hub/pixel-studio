@@ -148,6 +148,12 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   whole text or on picked words; Raise and Lower (pro: Superscript, Subscript) make picked letters
   small and lift them above the line or drop them below it, for m², 1st or H₂O. They look the same
   while typing, on the design, and in downloads.
+- **Lines moved in.** Under More, First line starts every paragraph's first line further in, like a
+  book, or lets it stick out (pro: First Line Indent, Hanging Indent); Move in brings whole paragraphs
+  in (pro: Indent). Both work from the side each paragraph starts from, so Hebrew moves in from the
+  right, and picked paragraphs can have their own.
+- **Color behind words.** Like a highlighter pen (pro: Highlight): pick words and choose a pen color,
+  or any color. Highlighted words in Word documents keep their color.
 - **Copy the look.** Copy the look (Ctrl+Alt+C) remembers how the picked thing looks: its colors,
   outline, shadow and other effects, how solid it is and how it mixes; a photo's adjustments too.
   Paste the look (Ctrl+Alt+V) gives it to the picked things, which keep their place, size, words

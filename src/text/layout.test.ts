@@ -103,6 +103,36 @@ describe('laying out', () => {
     expect(inside.lines.map((l) => l.direction)).toEqual(['rtl', 'ltr'])
   })
 
+  it('moves first lines and whole paragraphs in from the side they start from', () => {
+    // Letters are 10 wide, the size is 10.
+    const text = 'aa bb cc dd\nאב גד הו זח'
+    const book = layoutText(text, settings({ firstLine: 2 }), 80, measure)
+    expect(book.lines.map((l) => [l.text, l.x])).toEqual([
+      ['aa bb', 20],
+      ['cc dd', 0],
+      ['אב גד', 10],
+      ['הו זח', 30],
+    ])
+    expect(book.steps).toEqual([
+      { direction: 'ltr', all: 0, first: 20 },
+      { direction: 'rtl', all: 0, first: 20 },
+    ])
+    // Sticking out: the first line starts at the edge and the others further in.
+    expect(layoutText(text, settings({ firstLine: -2 }), 80, measure).lines.map((l) => [l.text, l.x])).toEqual([
+      ['aa bb cc', 0],
+      ['dd', 20],
+      ['אב גד הו', 0],
+      ['זח', 40],
+    ])
+    expect(layoutText('aa bb', settings({ stepIn: 3 }), 80, measure).lines.map((l) => [l.text, l.x])).toEqual([['aa bb', 30]])
+    // A paragraph that began in the box before has no first line here, and lists have their own room.
+    expect(layoutText('aa bb cc', settings({ firstLine: 2, continued: true }), 80, measure).lines[0].x).toBe(0)
+    expect(layoutText('aa', settings({ firstLine: 2, list: 'bullet' }), 80, measure).lines[0].x).toBe(layoutText('aa', settings({ list: 'bullet' }), 80, measure).lines[0].x)
+    // Never so far that no words fit.
+    expect(layoutText('aa', settings({ stepIn: 50 }), 80, measure).lines[0].x).toBeCloseTo(56)
+    expect(layoutText('aa', settings(), 80, measure).steps).toBeUndefined()
+  })
+
   it('keeps empty lines', () => {
     const layout = layoutText('a\n\nb', settings(), null, measure)
     expect(layout.lines.map((l) => [l.start, l.end, l.text])).toEqual([
