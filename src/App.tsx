@@ -580,6 +580,8 @@ export default function App() {
   const [edgeEdit, setEdgeEdit] = useState<{ base: Selection; soften: number; grow: number } | null>(null)
   // Adjustments being tried on one layer (and selection); they start over when either changes.
   const [adjustEdit, setAdjustEdit] = useState<{ layer: Layer; selection: Selection | null; settings: Adjustments } | null>(null)
+  // The last ones that were kept.
+  const adjustKeptRef = useRef<typeof adjustEdit>(null)
   // A part of the Adjust panel asked for from the menu or search ("Match colors", "Clean grain").
   const [adjustFocus, setAdjustFocus] = useState<{ part: 'match' | 'denoise' | 'dehaze'; at: number } | null>(null)
   const [shapeDefaults, setShapeDefaults] = useState<ShapeDefaults>(DEFAULT_SHAPES)
@@ -776,7 +778,9 @@ export default function App() {
     const settings = tidyAdjustments(adjustments)
     setAdjustEdit(null)
     setComparing(false)
-    if (!adjustChanged || !d || !layer) return
+    // Not twice, when the same click asks again (by then something else may be picked).
+    if (!adjustChanged || !d || !layer || adjustKeptRef.current === adjustEdit) return
+    adjustKeptRef.current = adjustEdit
     if (!d.selection) {
       editor.change(isNeutral(settings) ? t('Remove adjustments') : adjustmentLabel(settings), (doc) =>
         updateLayer(doc, layer.id, { adjust: isNeutral(settings) ? null : settings }),
@@ -1891,7 +1895,8 @@ export default function App() {
 
   function applyCrop() {
     const d = current()
-    if (!crop || !d || isIdentity(crop.box, fullFrame(d))) return
+    // A frame is only for the design it was drawn on: never crop again what it just cropped.
+    if (!crop || !d || crop.layers !== d.layers || isIdentity(crop.box, fullFrame(d))) return
     const rect = cropRect(crop.box)
     editor.change(t('Crop'), (doc) => changeEveryPage(doc, (page) => cropDocument(page, rect)))
     // Keep the part you kept exactly where it was on screen, if it all shows; else fit it in view.

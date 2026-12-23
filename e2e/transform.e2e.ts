@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, expectDesignSize, expectPickedAngle, expectPickedSize, INK, newDesign, WHITE, type Size } from './helpers.ts'
+import { addPlainPhoto, clickAt, designPixel, drag, expectColor, expectDesignSize, expectPickedAngle, expectPickedSize, INK, newDesign, WHITE, type Size } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -183,6 +183,25 @@ test('cropping from the left moves the design so the kept part stays put', async
   await page.keyboard.press('Control+0')
   await page.keyboard.press('Control+Alt+0')
   expectColor(await designPixel(page, cropped, 150, 150), RED)
+})
+
+test('adding a photo with a crop frame still open crops once, and the photo stays whole', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('c')
+  await drag(page, size, [
+    [0, 0],
+    [150, 100],
+  ])
+  await addPlainPhoto(page, 'plain', 100, 50, 'rgb(239, 68, 68)')
+  await expectDesignSize(page, 250, 200)
+  const cropped = { width: 250, height: 200 }
+  expect(await undoLabel(page)).toContain('Undo add photo')
+  // The photo is in the middle of what is left.
+  await page.keyboard.press('Control+0')
+  await page.keyboard.press('Control+Alt+0')
+  expectColor(await designPixel(page, cropped, 100, 95), RED)
+  expectColor(await designPixel(page, cropped, 150, 105), RED)
+  expectColor(await designPixel(page, cropped, 210, 160), WHITE)
 })
 
 test('crop shapes and crop to selection', async ({ page }) => {

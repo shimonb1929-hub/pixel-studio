@@ -43,7 +43,8 @@ export function useSteps(editor: Editor, onProblem: (message: string) => void) {
   // Keeps the steps. True when they were made.
   function apply(): boolean {
     setSession(null)
-    if (!live) return false
+    // Not twice, when the same click asks again.
+    if (!live || live.base !== editor.getDoc()) return false
     editor.change(t('Steps between'), (d) => make(d, live))
     return true
   }

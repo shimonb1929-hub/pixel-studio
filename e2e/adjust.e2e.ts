@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, INK, newDesign, screenPoint, WHITE, type Size } from './helpers.ts'
+import { addPlainPhoto, clickAt, designPixel, drag, expectColor, INK, newDesign, screenPoint, WHITE, type Size } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const BLUE: [number, number, number] = [59, 91, 253]
@@ -197,6 +197,16 @@ test('Adjust starts on something you can see, and explains when there is nothing
   await expect(toolbar(page)).toContainText('There is nothing on “Drawing 2” to adjust yet.')
   await clickAt(page, size, 200, 100)
   expectColor(await designPixel(page, size, 200, 100), WHITE)
+})
+
+test('adding a photo while a look is only shown leaves the new photo as it is', async ({ page }) => {
+  const size = await blueDesign(page)
+  await page.getByRole('button', { name: 'Adjust tool' }).click()
+  await page.getByRole('radio', { name: 'Black & white' }).click()
+  await addPlainPhoto(page, 'plain', 100, 50, 'rgb(59, 91, 253)')
+  await expectPixel(page, size, 200, 150, isColor(BLUE), 'the new photo keeps its colors')
+  await expectPixel(page, size, 20, 20, isGray, 'the look was kept on the drawing')
+  await expect(await undoTip(page)).toContainText('Undo add photo')
 })
 
 test('search finds looks from everyday words', async ({ page }) => {
