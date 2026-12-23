@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { actionBlocker, groupName, NEEDS_DOCUMENT_HINT, type Action, type ActionGroup } from '../actions.ts'
 import { inSentence, msg, t } from '../i18n/i18n.ts'
 import type { SaveStatus } from '../hooks/useAutosave.ts'
+import { useEscape } from '../hooks/useEscape.ts'
 import { useRememberedChoice } from '../hooks/useRememberedChoice.ts'
 import { shortcut } from '../keys.ts'
 import { LanguagePicker } from './LanguagePicker.tsx'
@@ -34,6 +35,7 @@ function MainMenu({ actions, hasDocument }: { actions: Action[]; hasDocument: bo
     window.addEventListener('pointerdown', onPointerDown)
     return () => window.removeEventListener('pointerdown', onPointerDown)
   }, [open])
+  useEscape(open, () => close(true))
 
   function close(returnFocus: boolean) {
     setOpen(false)
@@ -50,9 +52,6 @@ function MainMenu({ actions, hasDocument }: { actions: Action[]; hasDocument: bo
     } else if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
       items[event.key === 'Home' ? 0 : items.length - 1]?.focus()
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      close(true)
     } else if (event.key === 'Tab') {
       close(false)
     }
@@ -228,9 +227,9 @@ export function TopBar({
     // aside, and every button keeps its picture.
     <header className="grid h-14 shrink-0 grid-cols-[auto_minmax(2.25rem,1fr)_auto] items-center gap-1.5 px-2 sm:gap-3 sm:px-3 xl:grid-cols-[minmax(max-content,1fr)_minmax(2.25rem,28rem)_minmax(max-content,1fr)]">
       <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-        <span className="hidden whitespace-nowrap px-2 text-[15px] font-semibold tracking-tight text-ink sm:inline">Pixel Studio</span>
+        <span className="hidden whitespace-nowrap px-2 text-[15px] font-semibold tracking-tight text-ink md:inline">Pixel Studio</span>
         <MainMenu actions={actions} hasDocument={hasDocument} />
-        <div className="flex items-center sm:ms-1">
+        <div data-keeps-typing="" className="flex items-center sm:ms-1">
           <Button
             variant="ghost"
             aria-label={t("Undo")}

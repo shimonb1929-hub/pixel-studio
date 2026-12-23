@@ -15,11 +15,12 @@ const TONES = {
 export function Toast({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
   const tone = TONES[notice.tone]
   const Icon = notice.tone === 'problem' ? CircleAlert : CircleCheck
+  // On a phone the tools are along the bottom, and a message must not lie on them.
   return (
     <div
       role={notice.tone === 'problem' ? 'alert' : 'status'}
       aria-live="polite"
-      className={`fixed bottom-6 left-1/2 z-50 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-start gap-3 rounded-xl border py-3 ps-4 pe-3 text-sm shadow-float ${tone.box}`}
+      className={`fixed bottom-[76px] left-1/2 z-50 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-start gap-3 rounded-xl border py-3 ps-4 pe-3 text-sm shadow-float side:bottom-6 ${tone.box}`}
     >
       <Icon size={18} className={`mt-px shrink-0 ${tone.icon}`} />
       <span className="max-w-md">{notice.message}</span>

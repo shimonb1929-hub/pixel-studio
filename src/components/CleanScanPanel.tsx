@@ -16,7 +16,7 @@ export function CleanScanPanel({ state }: { state: CleanScanPanelState }) {
     <section
       aria-label={t('Clean up a scan')}
       onKeyDown={(event) => event.key !== 'Enter' && event.key !== 'Escape' && event.stopPropagation()}
-      className="absolute inset-x-3 top-3 z-10 mx-auto flex w-[340px] max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-card border border-line bg-surface/95 p-4 shadow-card backdrop-blur"
+      className="absolute inset-x-3 top-3 z-20 mx-auto flex max-h-[calc(100%-1.5rem)] w-[340px] max-w-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-card border border-line bg-surface/95 p-4 shadow-card backdrop-blur"
     >
       <Tooltip
         title={t('Clean up a scan')}

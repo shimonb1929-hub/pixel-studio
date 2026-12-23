@@ -23,6 +23,15 @@ describe('which way text reads', () => {
   })
 })
 
+describe('emoji among Hebrew words', () => {
+  it('is a sign, not an English letter, so a price after it stays where it reads', () => {
+    // Right to left: the emoji first (on the right), then the price on its left.
+    const text = 'מבצע 😀 50%'
+    const order = visualRuns(readingLevels(text, 'rtl'), 0, text.length).map((run) => text.slice(run.start, run.end))
+    expect(order).toEqual(['50%', 'מבצע 😀 '])
+  })
+})
+
 describe('wrapping', () => {
   it('wraps after spaces, hyphens and the maqaf, and keeps the spaces with the line', () => {
     expect(wrapPieces('one two  three')).toEqual(['one ', 'two  ', 'three'])
@@ -50,6 +59,18 @@ describe('wrapping', () => {
     expect(wrapParagraph('abcdefgh', 30, width)).toEqual(['abc', 'def', 'gh'])
     // A letter with its vowel point stays together.
     expect(wrapParagraph('אַבּגד', 20, width)).toEqual(['אַבּ', 'גד'])
+  })
+
+  it('wraps inside words where the browser says it does', () => {
+    const breaks = (word: string) => (word === 'and/or' ? [4] : word === 'בן-גוריון' ? [3] : [])
+    expect(wrapPieces('this and/or  that', breaks)).toEqual(['this ', 'and/', 'or  ', 'that'])
+    expect(wrapPieces('דוד בן-גוריון', breaks)).toEqual(['דוד ', 'בן-', 'גוריון'])
+    const layout = layoutText('this and/or', settings(), 100, { ...measure, wordBreaks: breaks })
+    expect(layout.lines.map((line) => line.text)).toEqual(['this and/', 'or'])
+  })
+
+  it('a space after a letter too wide for the line makes no empty line', () => {
+    expect(wrapParagraph('ab cd', 5, width)).toEqual(['a', 'b ', 'c', 'd'])
   })
 
   it('gives back the paragraph exactly when the lines are put together', () => {
@@ -248,6 +269,8 @@ describe('a big first letter', () => {
     expect(layout.lines[3].x + layout.lines[3].width).toBeCloseTo(200)
     // A letter with its vowel points stays one letter.
     expect(capped('אַ גוטן טאָג').dropCap!.text).toBe('אַ')
+    // A first line without letters reads like the rest of the text.
+    expect(capped('100\nשלום לכולם').dropCap!.direction).toBe('rtl')
   })
 
   it('keeps the text tall enough for itself, even with one short line', () => {

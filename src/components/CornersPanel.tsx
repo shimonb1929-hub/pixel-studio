@@ -37,7 +37,7 @@ export function CornersPanel({ state }: { state: CornersPanelState }) {
     <section
       aria-label={t('Move the corners')}
       onKeyDown={(event) => event.key !== 'Enter' && event.key !== 'Escape' && event.stopPropagation()}
-      className="absolute inset-x-3 top-3 z-10 mx-auto flex w-[360px] max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-card border border-line bg-surface/95 p-4 shadow-card backdrop-blur"
+      className="absolute inset-x-3 top-3 z-20 mx-auto flex max-h-[calc(100%-1.5rem)] w-[360px] max-w-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-card border border-line bg-surface/95 p-4 shadow-card backdrop-blur"
     >
       <Tooltip
         title={t('Move the corners')}
@@ -122,7 +122,7 @@ export function CornerHandles({ state, viewport }: { state: CornerDots; viewport
     return names[top ? (left ? 0 : 1) : left ? 3 : 2]
   }
   return (
-    <div ref={areaRef} className="pointer-events-none absolute inset-0 z-[11]">
+    <div ref={areaRef} className="pointer-events-none absolute inset-0 z-[21]">
       <svg className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
         <polygon points={outline} fill="none" stroke="white" strokeWidth={3} strokeLinejoin="round" opacity={0.9} />
         <polygon points={outline} fill="none" stroke="rgba(27,29,35,0.65)" strokeWidth={1} strokeDasharray="5 4" />
@@ -135,7 +135,7 @@ export function CornerHandles({ state, viewport }: { state: CornerDots; viewport
               tabIndex={0}
               aria-label={name(i)}
               data-corner={i}
-              className="h-5 w-5 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none rounded-full border-2 border-white bg-accent shadow-[0_0_0_1px_rgba(27,29,35,0.55),0_1px_4px_rgba(0,0,0,0.3)] active:cursor-grabbing"
+              className="finger-reach h-5 w-5 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none rounded-full border-2 border-white bg-accent shadow-[0_0_0_1px_rgba(27,29,35,0.55),0_1px_4px_rgba(0,0,0,0.3)] active:cursor-grabbing"
               onPointerDown={(event) => {
                 event.stopPropagation()
                 event.preventDefault()

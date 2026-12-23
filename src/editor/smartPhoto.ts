@@ -1,7 +1,7 @@
 import { drawLayer } from './compose.ts'
 import { createCanvas, getContext2d } from './document.ts'
 import { paintPage } from './gradient.ts'
-import { photoPlacement } from './objects.ts'
+import { photoPlacement, withPixels } from './objects.ts'
 import { cachedContentBounds } from './pixels.ts'
 import { bestWindow, SALIENCY_SIDE, saliencyMap, slideFor, type SaliencyMap } from './saliency.ts'
 import { pixelVersion } from './pixelVersion.ts'
@@ -50,7 +50,7 @@ export function boxedLayer(layer: PixelLayer): (PixelLayer & { box: TransformBox
   if (content.x === layer.x && content.y === layer.y && content.width === layer.canvas.width && content.height === layer.canvas.height) return { ...layer, box }
   const canvas = createCanvas(content.width, content.height)
   getContext2d(canvas).drawImage(layer.canvas, layer.x - content.x, layer.y - content.y)
-  return { ...layer, canvas, x: content.x, y: content.y, box }
+  return { ...withPixels(layer, canvas, content.x, content.y), box }
 }
 
 let worker: Worker | null = null
@@ -115,11 +115,13 @@ export function straightenLayer(layer: PixelLayer, degrees: number, page: { widt
   // Drawn as the box would show it, seen from the frame: flips undone, then turned and grown.
   const flipX = Math.sign(box.width)
   const flipY = Math.sign(box.height)
+  ctx.save()
   ctx.translate(size.width / 2, size.height / 2)
   ctx.scale(size.density * flipX, size.density * flipY)
   ctx.rotate((degrees * Math.PI) / 180)
   ctx.scale(turned.width / source.width, turned.height / source.height)
   ctx.drawImage(source, -source.width / 2, -source.height / 2)
+  ctx.restore()
   return { ...boxed, canvas, box: { ...box, rotation: quarterTurn(box.rotation) } }
 }
 

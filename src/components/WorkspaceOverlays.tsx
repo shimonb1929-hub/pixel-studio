@@ -14,19 +14,20 @@ import { unitShort } from './unitWords.ts'
 const PILL = 'absolute z-10 items-center border border-line bg-surface/95 shadow-card backdrop-blur'
 
 // Always says what the current tool will do, right where you're looking. `below` sits just under
-// it (the bar that says something is selected). On a narrow screen it sits `lower`, under the
-// buttons that open the panels.
-export function ToolHint({ tool, extra, below, lower, lesson }: { tool: ToolId; extra?: string; below?: ReactNode; lower?: boolean; lesson?: boolean }) {
+// it (the bar that says something is selected). On a narrow screen it sits under the buttons that
+// open the panels, or `beside` them where there is hardly any height.
+export function ToolHint({ tool, extra, below, panelButtons, lesson }: { tool: ToolId; extra?: string; below?: ReactNode; panelButtons?: 'above' | 'beside'; lesson?: boolean }) {
   const info = TOOLS.find((t) => t.id === tool)!
   const Icon = info.icon
   // During a lesson only what is under the hint shows, lower down, clear of the lesson's own words.
-  if (lesson) return below ? <div className={`pointer-events-none absolute inset-x-3 z-10 flex flex-col items-center gap-2 ${lower ? 'top-[132px]' : 'top-[84px]'}`}>{below}</div> : null
+  if (lesson) return below ? <div className={`pointer-events-none absolute inset-x-3 z-10 flex flex-col items-center gap-2 ${panelButtons === 'above' ? 'top-[132px]' : 'top-[84px]'}`}>{below}</div> : null
   // Centered with auto margins rather than left: 50%, which would limit it to half the width.
   return (
-    <div className={`pointer-events-none absolute inset-x-3 z-10 flex flex-col items-center gap-2 ${lower ? 'top-[60px]' : 'top-3'}`}>
+    <div className={`pointer-events-none absolute inset-x-3 z-10 flex flex-col items-center gap-2 ${panelButtons === 'above' ? 'top-[60px]' : 'top-3'}`}>
       <div
         role="status"
-        className="flex w-fit max-w-full items-center gap-2 rounded-2xl border border-line bg-surface/95 px-3.5 py-1.5 text-xs leading-[18px] shadow-card backdrop-blur"
+        // As tall as the buttons beside it, so what comes below is clear of them and can be as wide as it needs.
+        className={`flex w-fit items-center gap-2 rounded-2xl border border-line bg-surface/95 px-3.5 py-1.5 text-xs leading-[18px] shadow-card backdrop-blur ${panelButtons === 'beside' ? 'min-h-12 max-w-[calc(100%-14.25rem)] self-start' : 'max-w-full'}`}
       >
         <Icon size={14} className="shrink-0 text-accent" />
         <span className="shrink-0 whitespace-nowrap font-semibold text-ink">{info.name}</span>
@@ -86,7 +87,7 @@ function NextSteps({ next }: { next: SelectionNext }) {
             className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-subtle hover:text-ink"
           >
             <step.icon size={15} />
-            <span className="hidden sm:inline">{step.label}</span>
+            <span className="hidden sm:inline [@media(max-height:500px)]:hidden">{step.label}</span>
           </button>
         </Tooltip>
       ))}
@@ -104,7 +105,7 @@ export function SelectionBar({ adding, takingAway, onAdd, onTakeAway, onLetGo, n
       <div
         role="group"
         aria-label={t('Part selected')}
-        className="pointer-events-auto flex w-fit max-w-full items-center gap-1 rounded-2xl border border-line bg-surface/95 py-1 ps-3 pe-1 shadow-card backdrop-blur"
+        className="pointer-events-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-2xl border border-line bg-surface/95 py-1 ps-3 pe-1 shadow-card backdrop-blur"
       >
       <span className="me-1 flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-ink">
         <span aria-hidden className="h-3 w-3 shrink-0 rounded-[3px] border border-accent bg-accent/15" />
@@ -113,13 +114,13 @@ export function SelectionBar({ adding, takingAway, onAdd, onTakeAway, onLetGo, n
       <Tooltip side="bottom" title={t('Add more')} description={t('Drag (or click with Magic) over more of the design to add it to what is selected. Holding Shift does this too. Click again to stop adding.')}>
         <button type="button" aria-pressed={adding} aria-label={t('Add more')} onClick={onAdd} className={toggle(adding)}>
           <SquarePlus size={15} />
-          <span className="hidden sm:inline">{t('Add more')}</span>
+          <span className="hidden sm:inline [@media(max-height:500px)]:hidden">{t('Add more')}</span>
         </button>
       </Tooltip>
       <Tooltip side="bottom" title={t('Take away')} description={t('Drag (or click with Magic) over a part to take it out of what is selected. Holding {alt} does this too. Click again to stop taking away.', { alt: ALT_LABEL })}>
         <button type="button" aria-pressed={takingAway} aria-label={t('Take away')} onClick={onTakeAway} className={toggle(takingAway)}>
           <SquareMinus size={15} />
-          <span className="hidden sm:inline">{t('Take away')}</span>
+          <span className="hidden sm:inline [@media(max-height:500px)]:hidden">{t('Take away')}</span>
         </button>
       </Tooltip>
       <Tooltip side="bottom" title={t('Let go')} description={t('Stop selecting (Deselect), so the whole design can be changed again. Nothing in your design changes.')} shortcut="Esc">
@@ -164,8 +165,8 @@ interface ZoomControlsProps {
 
 export function ZoomControls({ zoom, onZoomIn, onZoomOut, onActualSize, onFit }: ZoomControlsProps) {
   return (
-    // On a phone it sits at the start side, leaving room for the pages at the other end.
-    <div className={`${PILL} bottom-3 start-3 flex gap-0.5 rounded-xl p-1 sm:start-auto sm:left-1/2 sm:-translate-x-1/2`}>
+    // On a phone or a tablet it sits at the start side, leaving room for the pages at the other end.
+    <div className={`${PILL} bottom-3 start-3 flex gap-0.5 rounded-xl p-1 lg:start-auto lg:left-1/2 lg:-translate-x-1/2`}>
       <PillButton
         onClick={onZoomOut}
         className="w-8 text-ink-2"
@@ -210,7 +211,7 @@ export function ZoomControls({ zoom, onZoomIn, onZoomOut, onActualSize, onFit }:
         }}
       >
         <Maximize2 size={14} />
-        <span className="hidden sm:inline">{t('Fit')}</span>
+        <span className="hidden md:inline">{t('Fit')}</span>
       </PillButton>
     </div>
   )
@@ -273,8 +274,9 @@ export function StartHere({ onAddWords, onAddPhoto, onAddShape, onDraw }: StartH
     { title: t('Draw'), description: t('Draw and paint with a brush, like on paper.'), icon: Brush, onClick: onDraw },
   ]
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
-      <div role="group" aria-label={t('Start here')} className="pointer-events-auto flex max-w-full flex-col items-center gap-3 rounded-2xl border border-line bg-surface/95 p-4 shadow-card backdrop-blur">
+    // Where there is hardly any height, it is flatter, between the panel buttons and the row of pages.
+    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4 [@media(max-height:500px)]:pb-[84px] [@media(max-height:500px)]:pt-14">
+      <div role="group" aria-label={t('Start here')} className="pointer-events-auto flex max-w-full flex-col items-center gap-3 rounded-2xl border border-line bg-surface/95 p-4 shadow-card backdrop-blur [@media(max-height:500px)]:gap-1 [@media(max-height:500px)]:p-2">
         <p className="text-[15px] font-semibold text-ink">{t('What goes on your page first?')}</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {choices.map(({ title, description, icon: Icon, onClick }) => (
@@ -282,7 +284,7 @@ export function StartHere({ onAddWords, onAddPhoto, onAddShape, onDraw }: StartH
               <button
                 type="button"
                 onClick={onClick}
-                className="flex h-[88px] w-[112px] flex-col items-center justify-center gap-2 rounded-xl border border-line bg-surface text-[13px] font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent"
+                className="flex h-[88px] w-[112px] flex-col items-center justify-center gap-2 rounded-xl [@media(max-height:500px)]:h-14 [@media(max-height:500px)]:gap-0.5 border border-line bg-surface text-[13px] font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent"
               >
                 <Icon size={26} strokeWidth={1.75} className="text-accent" />
                 {title}

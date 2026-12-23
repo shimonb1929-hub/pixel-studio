@@ -26,13 +26,14 @@ import {
   type SelectionMode,
   type SelectionShape,
 } from '../editor/selection.ts'
-import { StrokeSession, type InputPoint, type StrokeResult } from '../editor/stroke.ts'
+import { StrokeSession, type InputPoint, type StrokeMask, type StrokeResult } from '../editor/stroke.ts'
 import { PushSession, type PushSettings } from '../editor/push.ts'
 import {
   boxCorners,
   boxPoint,
   describeChange,
   dragHandle,
+  HANDLE_REACH,
   frameAround,
   frameGap,
   HANDLE_SIGNS,
@@ -55,9 +56,10 @@ import { isCurved } from '../text/textCurve.ts'
 import { ColumnLines } from './ColumnLines.tsx'
 import { TextEditBox, type TextEditing } from './TextEditBox.tsx'
 import { unitShort } from './unitWords.ts'
-import type { PenControls } from '../hooks/usePen.ts'
+import { PEN_REACH, type PenControls } from '../hooks/usePen.ts'
 import type { HandSpot } from '../editor/freehand.ts'
 import { live, msg, t } from '../i18n/i18n.ts'
+import { isMac } from '../keys.ts'
 
 // A box with handles being edited on the canvas: around the selected part of a layer, or the crop frame.
 export interface BoxEditing {
@@ -109,7 +111,6 @@ export interface ShapeDrawing {
   onPick: (layerId: string) => void
 }
 
-// The page beside the open one when pages show side by side, like an open book.
 // Shows what is on the page (or on the one facing it) in full, and what is past its edge faintly.
 function onPages(doc: EditorDocument, viewport: Viewport): CSSProperties {
   const facing = facingOf(doc)
@@ -124,6 +125,7 @@ function onPages(doc: EditorDocument, viewport: Viewport): CSSProperties {
   }
 }
 
+// The page beside the open one when pages show side by side, like an open book.
 function facingOf(doc: EditorDocument): (FacingPage & { index: number }) | null {
   const facing = facingPage(doc)
   if (!facing) return null
@@ -161,7 +163,8 @@ export interface CanvasViewProps {
   onCut?: (from: Point, to: Point, click: boolean, reach: number) => void
   // The Eraser on a shape rubs out the part it went over, keeping the shape sharp.
   onEraseShape?: (layerId: string, line: Point[], radius: number) => void
-  onStrokeActiveChange: (active: boolean) => void
+  // Filled in with a check for whether something is being painted, dragged or drawn right now.
+  busyRef: { current: () => boolean }
   onPickColor: (hex: string) => void
   onMove: (session: MoveSession, dx: number, dy: number) => void
   // When on, moving the selected part of a picture fills the gap it leaves from what's around it.
@@ -269,6 +272,8 @@ interface BoxDrag {
   moved: boolean
   // The box as last dragged.
   box: TransformBox
+  // The box before the press.
+  before: TransformBox
 }
 
 // Dragging a whole object with the Arrange tool, or pressing where only a locked layer is.
@@ -296,7 +301,7 @@ interface BoxDragState {
 // Dragging what's picked with the Arrange tool, or a box on empty paper that picks what it touches.
 type ArrangeDrag =
   // `copy`: started with Alt held, so the drag pulls out a copy and the original stays.
-  | ({ kind: 'object'; layer: Layer; copy: boolean } & BoxDragState)
+  | ({ kind: 'object'; layer: Layer; copy: boolean; finger: boolean } & BoxDragState)
   // `clicked` is the thing pressed on, which a click without dragging picks on its own.
   | ({ kind: 'frame'; ids: string[]; layers: Layer[]; clicked: Layer | null; copy: boolean } & BoxDragState)
   // With Shift (`adding`), the box adds what it touches to what's already picked.
@@ -346,6 +351,16 @@ const HANDLE_CURSORS: Record<Handle, string> = {
   se: 'nwse-resize',
 }
 
+// Whether something inside the view, like a card or the row of pages, has its own scrolling here.
+function scrolls(target: Element | null, view: Element): boolean {
+  for (let el = target; el && el !== view; el = el.parentElement) {
+    if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) continue
+    const { overflowX, overflowY } = getComputedStyle(el)
+    if (overflowX === 'auto' || overflowY === 'auto') return true
+  }
+  return false
+}
+
 // Mouse wheels jump ~100px per notch while trackpad pinches send small steps;
 // capping the step keeps both feeling about the same.
 const WHEEL_ZOOM_SPEED = 0.01
@@ -365,6 +380,8 @@ const CLICK_DISTANCE = 4
 const TOUCH_WAIT_MS = 120
 const TOUCH_WAIT_DISTANCE = 8
 
+const FINGER_REACH = 22
+
 interface PendingTouch {
   event: PointerEvent<HTMLCanvasElement>
   timer: number
@@ -380,8 +397,14 @@ function clickSlop(event: { pointerType: string }): number {
   return event.pointerType === 'touch' ? 10 : event.pointerType === 'pen' ? 6 : CLICK_DISTANCE
 }
 
+// How close (in screen pixels) a press has to be to a handle or a point to grab it. A fingertip
+// covers much more than the tip of a mouse pointer.
+function grabReach(event: { pointerType: string }, usual: number): number {
+  return event.pointerType === 'touch' ? FINGER_REACH : event.pointerType === 'pen' ? Math.max(usual, 12) : usual
+}
+
 function penInput(event: PointerEvent<HTMLCanvasElement>) {
-  return { shiftKey: event.shiftKey, altKey: event.altKey, slop: clickSlop(event) }
+  return { shiftKey: event.shiftKey, altKey: event.altKey, slop: clickSlop(event), reach: grabReach(event, PEN_REACH) }
 }
 
 // How close (in screen pixels) an edge or middle has to come to another to click into line.
@@ -820,6 +843,13 @@ function drawDashedBox(ctx: CanvasRenderingContext2D, box: TransformBox, viewpor
   ctx.setLineDash([])
 }
 
+// Keeps brush strokes to the selected area, if there is one.
+function selectionMask(doc: EditorDocument): StrokeMask | null {
+  if (!doc.selection) return null
+  const { mask, bounds } = selectionInfo(doc.selection, doc.width, doc.height)
+  return { canvas: mask, x: 0, y: 0, bounds: bounds ?? { x: 0, y: 0, width: 0, height: 0 } }
+}
+
 // The design dimmed everywhere a selection leaves out, fading along a soft edge. Kept per selection,
 // since the dashed outline is drawn again many times a second.
 const dimmed = new WeakMap<Selection, HTMLCanvasElement>()
@@ -901,25 +931,58 @@ export function CanvasView(props: CanvasViewProps) {
   const [boxHover, setBoxHover] = useState<Handle | null>(null)
   const [overObject, setOverObject] = useState(false)
 
+  // The pointer that is doing something right now, or null.
+  const pressedBy = (): number | null =>
+    strokeRef.current?.pointerId ??
+    panRef.current?.pointerId ??
+    pickRef.current ??
+    moveRef.current?.pointerId ??
+    selectRef.current?.pointerId ??
+    boxRef.current?.pointerId ??
+    compareRef.current ??
+    arrangeRef.current?.pointerId ??
+    shapeRef.current?.pointerId ??
+    photoRef.current?.pointerId ??
+    fadeRef.current?.pointerId ??
+    lineRef.current?.pointerId ??
+    textRef.current?.pointerId ??
+    drawRef.current?.pointerId ??
+    penRef.current
+
   // Something is happening with the pointer, so a second press is ignored.
-  const busy = () =>
-    !!(
-      strokeRef.current ||
-      panRef.current ||
-      pickRef.current !== null ||
-      moveRef.current ||
-      selectRef.current ||
-      boxRef.current ||
-      compareRef.current !== null ||
-      arrangeRef.current ||
-      shapeRef.current ||
-      photoRef.current ||
-      fadeRef.current ||
-      lineRef.current ||
-      textRef.current ||
-      drawRef.current ||
-      penRef.current !== null
-    )
+  const busy = () => pressedBy() !== null
+
+  // Lets go of what the pointer is doing without keeping any of it: everything is back the way it
+  // was before the press.
+  function cancelPress() {
+    const stroke = strokeRef.current
+    const box = boxRef.current
+    strokeRef.current = null
+    panRef.current = null
+    pickRef.current = null
+    moveRef.current = null
+    letGoRef.current = null
+    selectRef.current = null
+    boxRef.current = null
+    arrangeRef.current = null
+    shapeRef.current = null
+    photoRef.current = null
+    fadeRef.current = null
+    lineRef.current = null
+    textRef.current = null
+    drawRef.current = null
+    setDragging(false)
+    setPicking(false)
+    if (stroke) {
+      // The paint was never put on the layer, so there's nothing to undo.
+      propsRef.current.onStrokeCancelled()
+    }
+    if (box?.moved) propsRef.current.box?.onChange(box.before)
+    if (compareRef.current !== null) stopComparing(compareRef.current)
+    if (penRef.current !== null) finishPen(true)
+    requestScene()
+    requestOverlay()
+  }
 
   // The box the Arrange handles show around the selected object, if it can be arranged.
   function activeBox(p: CanvasViewProps): TransformBox | null {
@@ -1180,6 +1243,7 @@ export function CanvasView(props: CanvasViewProps) {
   // Handlers and animation frames read the latest props through this ref.
   useLayoutEffect(() => {
     propsRef.current = props
+    props.busyRef.current = busy
   })
 
   // Text is drawn again once its font arrives.
@@ -1201,6 +1265,7 @@ export function CanvasView(props: CanvasViewProps) {
 
   useEffect(
     () => () => {
+      propsRef.current.busyRef.current = () => false
       cancelAnimationFrame(sceneFrameRef.current)
       cancelAnimationFrame(overlayFrameRef.current)
       if (pendingTouchRef.current) window.clearTimeout(pendingTouchRef.current.timer)
@@ -1208,11 +1273,15 @@ export function CanvasView(props: CanvasViewProps) {
     [],
   )
 
-  // React's onWheel is passive, so it can't stop the browser from zooming the whole page.
+  // React's onWheel is passive, so it can't stop the browser from zooming the whole page. Text being
+  // typed, guide lines and buttons lie over the design, and the wheel works the same on them; only a
+  // card with more to show scrolls by itself.
   useEffect(() => {
     const canvas = overlayRef.current
-    if (!canvas) return
+    const view = canvas?.parentElement
+    if (!canvas || !view) return
     const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey && scrolls(event.target as Element, view)) return
       event.preventDefault()
       const rect = canvas.getBoundingClientRect()
       const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? rect.height : 1
@@ -1231,8 +1300,23 @@ export function CanvasView(props: CanvasViewProps) {
         change((v) => panBy(v, -dx, -dy))
       }
     }
-    canvas.addEventListener('wheel', onWheel, { passive: false })
-    return () => canvas.removeEventListener('wheel', onWheel)
+    view.addEventListener('wheel', onWheel, { passive: false })
+    return () => view.removeEventListener('wheel', onWheel)
+  }, [])
+
+  // Esc (or undo) in the middle of a drag puts back what is being dragged, and nothing else hears it.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const undo = (event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === 'KeyZ'
+      if ((event.key !== 'Escape' && !undo) || !busy()) return
+      event.preventDefault()
+      event.stopPropagation()
+      cancelPress()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+    // Everything it uses is read through refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   function localPoint(clientX: number, clientY: number): Point {
@@ -1287,7 +1371,7 @@ export function CanvasView(props: CanvasViewProps) {
     const many = pickedLayers(props)
     const active = activeLayer(doc)
     const box = activeBox(props)
-    const found = box ? hitHandle(box, point, viewport.zoom, { rotate: true, edges: activeEdges(props) }) : null
+    const found = box ? hitHandle(box, point, viewport.zoom, { rotate: true, edges: activeEdges(props), reach: grabReach(event, HANDLE_REACH) }) : null
     // Shift+click adds or takes away; Shift on a handle still resizes or turns in neat steps.
     const handle = event.shiftKey && found === 'move' ? null : found
     const hit = layerAt(doc, point, 3 / viewport.zoom)
@@ -1371,7 +1455,7 @@ export function CanvasView(props: CanvasViewProps) {
     if (!startBox) return
     const snap = handle !== 'rotate' ? snapTargets(startBox, [layer.id], layer.kind === 'raster') : null
     const copy = handle === 'move' && event.altKey
-    arrangeRef.current = { kind: 'object', pointerId: event.pointerId, layer, copy, handle, start: point, startBox, box: startBox, startClient, moved: false, snap, lined: null }
+    arrangeRef.current = { kind: 'object', pointerId: event.pointerId, layer, copy, finger: event.pointerType === 'touch', handle, start: point, startBox, box: startBox, startClient, moved: false, snap, lined: null }
     requestOverlay()
   }
 
@@ -1385,6 +1469,12 @@ export function CanvasView(props: CanvasViewProps) {
       p.arrange?.onPlace(drag.layer.id, drag.box, describeChange(drag.box, drag.startBox))
     } else if (drag?.kind === 'frame' && drag.moved && !isIdentity(drag.box, drag.startBox)) {
       p.arrange?.onPlaceMany(drag.ids, drag.startBox, drag.box, describeChange(drag.box, drag.startBox))
+    }
+    // A finger's reach around the handles can cover a small thing next to what's picked: a tap there
+    // picks that thing.
+    if (drag?.kind === 'object' && !drag.moved && drag.finger && drag.handle !== 'move') {
+      const under = layerAt(p.doc, drag.start, 3 / p.viewport.zoom)
+      if (under && under.id !== drag.layer.id) p.arrange?.onPickMany(pickedWith(p.doc, under.id))
     }
     // A click (without dragging) on one of several picked things picks just it, or what it's
     // kept together with.
@@ -1429,10 +1519,10 @@ export function CanvasView(props: CanvasViewProps) {
     const draft = shapes.draft({ cx: 0, cy: 0, width: 1, height: 1, rotation: 0 })
     const line = draft.geometry.type === 'line'
     const p = propsRef.current
-    let box: TransformBox
-    if (drag.moved) {
-      box = shapeDragBox(drag, line, draft.outline?.width ?? 1, shapes.ratio)
-    } else {
+    let box = shapeDragBox(drag, line, draft.outline?.width ?? 1, shapes.ratio)
+    // A press that slipped a little is taken as a click: lining up would squash so small a shape to
+    // a speck nobody can see.
+    if (!drag.moved || Math.max(box.width, line ? 0 : box.height) * p.viewport.zoom < SNAP_DISTANCE) {
       const hit = layerAt(p.doc, drag.start, 3 / p.viewport.zoom)
       if (hit && hit.kind !== 'raster') {
         shapes.onPick(hit.id)
@@ -1482,7 +1572,6 @@ export function CanvasView(props: CanvasViewProps) {
     const session = new StrokeSession(target, marker, HEAL_MARK_COLOR, 'paint')
     session.begin({ ...point, pressure: 1 })
     strokeRef.current = { session, pointerId: event.pointerId, label: t('Fix spots'), heal: layer.id }
-    props.onStrokeActiveChange(true)
     session.flush()
     requestScene()
   }
@@ -1510,7 +1599,6 @@ export function CanvasView(props: CanvasViewProps) {
     session.begin({ ...point, pressure: 1 })
     const label = settings.mode === 'bigger' ? t('Make bigger') : settings.mode === 'smaller' ? t('Make smaller') : t('Push and pull')
     strokeRef.current = { session, pointerId: event.pointerId, label, grown: target === layer ? undefined : target }
-    props.onStrokeActiveChange(true)
     session.flush()
     requestScene()
   }
@@ -1537,12 +1625,11 @@ export function CanvasView(props: CanvasViewProps) {
     const offset = clone.aligned && clone.offset ? clone.offset : { x: source.point.x - Math.round(point.x), y: source.point.y - Math.round(point.y) }
     if (clone.aligned && !clone.offset) clone.onOffset(offset)
     const target = settleLayer(layer)
-    const mask = doc.selection ? { canvas: selectionInfo(doc.selection, doc.width, doc.height).mask, x: 0, y: 0 } : null
+    const mask = selectionMask(doc)
     const copy = { canvas: target.canvas, dx: Math.round(offset.x), dy: Math.round(offset.y) }
     const session = new StrokeSession(target, brush, '#000000', 'paint', mask, copy)
     session.begin({ ...point, pressure: pressureOf(event.nativeEvent) })
     strokeRef.current = { session, pointerId: event.pointerId, label: t('Copy paint'), grown: target === layer ? undefined : target, copyOffset: offset }
-    props.onStrokeActiveChange(true)
     session.flush()
     requestScene()
     requestOverlay()
@@ -1578,7 +1665,7 @@ export function CanvasView(props: CanvasViewProps) {
     // A moved, pasted or resized layer may not cover the whole design yet; paint on a settled,
     // enlarged copy.
     const target = coverRect(settleLayer(layer), { x: 0, y: 0, width: doc.width, height: doc.height })
-    const mask = doc.selection ? { canvas: selectionInfo(doc.selection, doc.width, doc.height).mask, x: 0, y: 0 } : null
+    const mask = selectionMask(doc)
     const mode = tool === 'eraser' ? 'erase' : 'paint'
     const session = new StrokeSession(target, brush, shade ?? color, mode, mask)
     const point = { ...documentPoint(event.clientX, event.clientY), pressure: pressureOf(event.nativeEvent) }
@@ -1592,7 +1679,6 @@ export function CanvasView(props: CanvasViewProps) {
       session.begin(point)
     }
     strokeRef.current = { session, pointerId: event.pointerId, label, grown: target === layer ? undefined : target }
-    props.onStrokeActiveChange(true)
     session.flush()
     requestScene()
   }
@@ -1604,7 +1690,6 @@ export function CanvasView(props: CanvasViewProps) {
     if (stroke.heal && stroke.session instanceof StrokeSession) {
       const marks = stroke.session.finishMarks()
       drawScene()
-      propsRef.current.onStrokeActiveChange(false)
       if (marks) propsRef.current.onHeal(stroke.heal, marks)
       return
     }
@@ -1614,7 +1699,6 @@ export function CanvasView(props: CanvasViewProps) {
     // The screen already shows the finished stroke, and keeping it redraws the screen right away;
     // drawing it here too would only draw the same picture twice.
     requestScene()
-    propsRef.current.onStrokeActiveChange(false)
     if (result) propsRef.current.onStroke(stroke.session.layerId, result, stroke.label, stroke.grown)
     else propsRef.current.onStrokeCancelled()
   }
@@ -1718,7 +1802,8 @@ export function CanvasView(props: CanvasViewProps) {
     selectRef.current = null
     if (!drag) return
     const p = propsRef.current
-    const current = p.doc.selection
+    // An edge being tried counts as part of the selection, just as it shows.
+    const current = p.selectionPreview ?? p.doc.selection
     if (drag.kind === 'outline') {
       if (current && (drag.dx !== 0 || drag.dy !== 0)) p.onSelect(translateSelection(current, drag.dx, drag.dy), t('Move selection outline'))
       requestOverlay()
@@ -1755,7 +1840,7 @@ export function CanvasView(props: CanvasViewProps) {
 
   function startBoxDrag(event: PointerEvent<HTMLCanvasElement>, box: BoxEditing) {
     const point = documentPoint(event.clientX, event.clientY)
-    let handle = hitHandle(box.value, point, viewport.zoom, { rotate: box.kind === 'transform', edges: box.edges })
+    let handle = hitHandle(box.value, point, viewport.zoom, { rotate: box.kind === 'transform', edges: box.edges, reach: grabReach(event, HANDLE_REACH) })
     let startBox = box.value
     if (!handle) {
       if (box.kind === 'transform') return
@@ -1767,7 +1852,7 @@ export function CanvasView(props: CanvasViewProps) {
       handle = 'se'
     }
     event.currentTarget.setPointerCapture(event.pointerId)
-    boxRef.current = { pointerId: event.pointerId, handle, start: point, startBox, startClient: { x: event.clientX, y: event.clientY }, moved: false, box: startBox }
+    boxRef.current = { pointerId: event.pointerId, handle, start: point, startBox, startClient: { x: event.clientX, y: event.clientY }, moved: false, box: startBox, before: box.value }
   }
 
   function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
@@ -1783,23 +1868,11 @@ export function CanvasView(props: CanvasViewProps) {
         startPinch()
         return
       }
-      const stroke = strokeRef.current
-      if (touches.size === 2 && stroke && touches.has(stroke.pointerId)) {
-        // The second finger came a little late and the first had started painting: that paint is
-        // let go of (it was never put on the layer), and the fingers move the view instead.
-        strokeRef.current = null
-        drawScene()
-        propsRef.current.onStrokeActiveChange(false)
-        propsRef.current.onStrokeCancelled()
-        startPinch()
-        return
-      }
-      const arranging = arrangeRef.current
-      if (touches.size === 2 && arranging && touches.has(arranging.pointerId)) {
-        // The same for a late finger while the first had started moving or turning a thing: it
-        // goes back where it was, and the fingers move the view.
-        arrangeRef.current = null
-        finishArrange()
+      const pressed = pressedBy()
+      if (touches.size === 2 && pressed !== null && touches.has(pressed)) {
+        // The second finger came a little late and the first had started painting, drawing or moving
+        // something: that is let go of, and the fingers move the view instead.
+        cancelPress()
         startPinch()
         return
       }
@@ -1831,11 +1904,17 @@ export function CanvasView(props: CanvasViewProps) {
             },
           },
         } as unknown as PointerEvent<HTMLCanvasElement>
-        pendingTouchRef.current = { event: copy, timer: window.setTimeout(startPendingTouch, TOUCH_WAIT_MS) }
+        pendingTouchRef.current = { event: copy, timer: window.setTimeout(() => !actsOnLift() && startPendingTouch(), TOUCH_WAIT_MS) }
         return
       }
     }
     startPress(event)
+  }
+
+  // Filling and zooming happen all at once, with nothing to put back: a finger does them when it's
+  // lifted, so a slow second finger can still zoom the view instead.
+  function actsOnLift() {
+    return tool === 'fill' || tool === 'zoom'
   }
 
   function startPendingTouch() {
@@ -1881,6 +1960,8 @@ export function CanvasView(props: CanvasViewProps) {
       return
     }
     if (event.button !== 0) return
+    // Ctrl+click is the right click of a Mac: it opens the menu and does nothing else.
+    if (isMac && event.ctrlKey) return
     // A press on the design while typing finishes the text, or goes on in another cell of its table.
     if (props.textEditing) {
       if (props.textEditing.onPress?.(documentPoint(event.clientX, event.clientY))) {
@@ -1934,7 +2015,7 @@ export function CanvasView(props: CanvasViewProps) {
     } else if (tool === 'move') {
       // With a selection, the handles resize the selected part, and dragging anywhere moves it.
       const point = documentPoint(event.clientX, event.clientY)
-      const handle = props.box && hitHandle(props.box.value, point, viewport.zoom, { rotate: true })
+      const handle = props.box && hitHandle(props.box.value, point, viewport.zoom, { rotate: true, reach: grabReach(event, HANDLE_REACH) })
       if (props.box && handle && handle !== 'move') startBoxDrag(event, props.box)
       else if (!handle && doc.selection && !isPointSelected(doc.selection, doc.width, doc.height, point)) {
         // A click away from the selected part lets go of it; a drag from there still moves it.
@@ -1983,7 +2064,7 @@ export function CanvasView(props: CanvasViewProps) {
       }
       const pending = pendingTouchRef.current
       if (pending && pending.event.pointerId === event.pointerId) {
-        if (Math.hypot(event.clientX - pending.event.clientX, event.clientY - pending.event.clientY) < TOUCH_WAIT_DISTANCE) return
+        if (actsOnLift() || Math.hypot(event.clientX - pending.event.clientX, event.clientY - pending.event.clientY) < TOUCH_WAIT_DISTANCE) return
         startPendingTouch()
       }
     }
@@ -2146,7 +2227,8 @@ export function CanvasView(props: CanvasViewProps) {
       if (!boxDrag.moved && Math.hypot(event.clientX - boxDrag.startClient.x, event.clientY - boxDrag.startClient.y) >= clickSlop(event)) boxDrag.moved = true
       if (boxDrag.moved) {
         const keepProportions = props.box.keepProportions !== event.shiftKey
-        boxDrag.box = dragHandle(boxDrag.startBox, boxDrag.handle, boxDrag.start, point, { keepProportions, snapAngle: event.shiftKey })
+        const gap = props.box.kind === 'transform' ? frameGap(boxDrag.startBox, boxDrag.handle, viewport.zoom) : { x: 0, y: 0 }
+        boxDrag.box = dragHandle(boxDrag.startBox, boxDrag.handle, boxDrag.start, { x: point.x - gap.x, y: point.y - gap.y }, { keepProportions, snapAngle: event.shiftKey })
         props.box.onChange(boxDrag.box)
       }
       return
@@ -2298,7 +2380,7 @@ export function CanvasView(props: CanvasViewProps) {
   function stopComparing(pointerId: number) {
     if (compareRef.current !== pointerId) return
     compareRef.current = null
-    props.onCompareChange(false)
+    propsRef.current.onCompareChange(false)
   }
 
   const pickMode = picking || tool === 'picker' || (tool === 'brush' && altHeld)
@@ -2356,6 +2438,16 @@ export function CanvasView(props: CanvasViewProps) {
           if (textRef.current?.pointerId === event.pointerId) textRef.current = null
           if (penRef.current === event.pointerId) finishPen(false)
           stopComparing(event.pointerId)
+        }}
+        onContextMenu={(event) => {
+          const drag = arrangeRef.current
+          // Holding a finger still opens the menu for what's under it with Arrange. In the middle of
+          // painting, drawing or a drag it does nothing, so the work goes on.
+          if (drag && !drag.moved) cancelPress()
+          else if (busy()) {
+            event.preventDefault()
+            event.stopPropagation()
+          }
         }}
         onDoubleClick={(event) => {
           if (tool === 'pen' && props.pen) {

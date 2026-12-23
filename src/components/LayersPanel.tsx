@@ -202,6 +202,12 @@ function PickMark({ on }: { on: boolean }) {
 }
 
 // The trash can on a row. It shows on the picked rows, and on any row the pointer is over.
+// Row buttons that wait for the mouse. A finger never hovers: it sees them on the picked rows, and on
+// the others they must not be there to press by accident.
+function onHover(picked: boolean) {
+  return `opacity-0 focus-visible:opacity-100 group-hover:opacity-100 ${picked ? '[@media(hover:none)]:opacity-100' : '[@media(hover:none)]:pointer-events-none'}`
+}
+
 function RowDelete({ label, several, shown, onClick }: { label: string; several: boolean; shown: boolean; onClick: () => void }) {
   return (
     <Tooltip
@@ -213,7 +219,7 @@ function RowDelete({ label, several, shown, onClick }: { label: string; several:
         data-no-drag
         aria-label={label}
         onClick={onClick}
-        className={`flex h-8 w-7 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-danger-soft hover:text-danger focus-visible:opacity-100 ${shown ? '' : 'opacity-0 group-hover:opacity-100'}`}
+        className={`flex h-8 w-7 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-danger-soft hover:text-danger ${shown ? '' : onHover(false)}`}
       >
         <Trash2 size={14} />
       </button>
@@ -356,6 +362,19 @@ export function LayersPanel(props: LayersPanelProps) {
       if (!group || isOpen(group.id)) rows.push({ kind: 'layer', layer, inGroup: !!group })
     })
   }
+
+  // Picking something on the design (or adding it) brings its row into view, so a long list never
+  // leaves people looking for it. Only the list itself scrolls.
+  const pickedRow = active && (rows.some((r) => r.kind === 'layer' && r.layer === active && isPicked(active)) ? active.id : active.group && `group:${active.group.id}`)
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const row = pickedRow && list?.querySelector<HTMLElement>(`[data-drop-key="${CSS.escape(pickedRow)}"]`)
+    if (!list || !row) return
+    const seen = list.getBoundingClientRect()
+    const at = row.getBoundingClientRect()
+    if (at.top < seen.top) list.scrollTop -= seen.top - at.top
+    else if (at.bottom > seen.bottom) list.scrollTop += at.bottom - seen.bottom
+  }, [pickedRow, doc?.layers.length])
 
   return (
     <section aria-label={t("Layers")} data-tour="layers" className="flex min-h-0 flex-1 flex-col rounded-card border border-line bg-surface shadow-card">
@@ -609,7 +628,7 @@ export function LayersPanel(props: LayersPanelProps) {
                     aria-pressed={layer.locked}
                     onClick={() => props.onToggleLock(layer.id)}
                     className={`flex h-8 w-7 items-center justify-center rounded-lg transition-colors hover:bg-surface hover:text-ink ${
-                      layer.locked ? 'text-ink-2' : 'text-ink-3 opacity-0 focus-visible:opacity-100 group-hover:opacity-100'
+                      layer.locked ? 'text-ink-2' : `text-ink-3 ${onHover(selected)}`
                     }`}
                   >
                     {layer.locked ? <Lock size={14} /> : <LockOpen size={14} />}

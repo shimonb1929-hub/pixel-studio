@@ -1,7 +1,7 @@
 import { brushShapes, removeBrushShape, shapePreset, subscribeBrushShapes } from '../editor/brushShapes.ts'
 import type { PushMode, PushSettings } from '../editor/push.ts'
 import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText, Crop, File, Image, Maximize, Replace, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BRUSH_PRESETS,
@@ -28,7 +28,7 @@ import { MAX_EDGE_CHANGE, type SelectionMode, type SelectionShape } from '../edi
 import type { MatchSide } from '../editor/matchSize.ts'
 import { READY_SHAPES, readyShape, type ReadyShape } from '../editor/readyShapes.ts'
 import type { ShapeType, TextWrap, TextWrapMode, ToolId } from '../editor/types.ts'
-import { ALT_LABEL } from '../keys.ts'
+import { ALT_LABEL, arrowStep } from '../keys.ts'
 import { TEXT_KINDS, type TextKind } from '../text/presets.ts'
 import { toolInfo } from '../tools.ts'
 import { StrokePreview } from './StrokePreview.tsx'
@@ -38,7 +38,7 @@ import { BlurBackgroundBar } from './BlurBackgroundBar.tsx'
 import type { BlurBackgroundControls } from '../ai/useBlurBackground.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Button, Slider } from './ui.tsx'
-import { live, msg, t } from '../i18n/i18n.ts'
+import { inSentence, live, msg, t } from '../i18n/i18n.ts'
 import { useScrollRow } from '../hooks/useScrollRow.ts'
 
 interface PaintOptionsProps {
@@ -211,20 +211,20 @@ function BrushPicker({ presetId, color, onChoose, onMakeBrush }: { presetId: str
               // Arrow keys move between the brushes.
               const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])
               const index = items.indexOf(document.activeElement as HTMLElement)
-              const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+              const step = arrowStep(event.key)
               if (step === 0) return
               event.preventDefault()
               event.stopPropagation()
               items[(index + step + items.length) % items.length]?.focus()
             }}
-            className="fixed z-40 rounded-2xl border border-line bg-surface p-3 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-3 shadow-float"
+            style={menuPlace(position)}
           >
             <div role="radiogroup" aria-label={t("Ready-made brushes")}>
               {groups.map((group) => (
                 <div key={group.title}>
                   <p className="px-1 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{group.title}</p>
-                  <div className="grid grid-cols-5 gap-1.5 pb-1.5">
+                  <div className="grid w-fit grid-cols-3 gap-1.5 pb-1.5 min-[600px]:grid-cols-5">
                     {group.presets.map((p) => (
                       <div key={p.id} className="relative">
                         <PresetTile
@@ -666,6 +666,8 @@ export interface ArrangeBarControls {
   blocked: string | null
   // The selected layer is locked; the bar offers to unlock it.
   locked: boolean
+  // A locked photo's name: its photo tools still work.
+  photoName?: string
   // Something picked is kept together, so it can be taken apart.
   kept: boolean
   keepProportions: boolean
@@ -877,8 +879,8 @@ function SizeMenu({ target, ppi, showAngle }: { target: NonNullable<ArrangeBarCo
             ref={menuRef}
             role="dialog"
             aria-label={t('Size and place')}
-            className="fixed z-40 w-64 space-y-3 rounded-xl border border-line bg-surface p-3 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 w-64 overflow-y-auto space-y-3 rounded-xl border border-line bg-surface p-3 shadow-float"
+            style={menuPlace(position)}
           >
             <div>
               <p className={heading}>{t('Size')}</p>
@@ -952,13 +954,13 @@ function SizeMenu({ target, ppi, showAngle }: { target: NonNullable<ArrangeBarCo
   )
 }
 
-const LINE_UPS: { edge: LineUpEdge; label: string; icon: LucideIcon }[] = live([
-  { edge: 'left', label: msg('Left edges'), icon: AlignStartVertical },
-  { edge: 'center', label: msg('Centers'), icon: AlignCenterVertical },
-  { edge: 'right', label: msg('Right edges'), icon: AlignEndVertical },
-  { edge: 'top', label: msg('Tops'), icon: AlignStartHorizontal },
-  { edge: 'middle', label: msg('Middles'), icon: AlignCenterHorizontal },
-  { edge: 'bottom', label: msg('Bottoms'), icon: AlignEndHorizontal },
+const LINE_UPS: { edge: LineUpEdge; label: string; name: string; icon: LucideIcon }[] = live([
+  { edge: 'left', label: msg('Left edges'), name: msg('Line up left edges'), icon: AlignStartVertical },
+  { edge: 'center', label: msg('Centers'), name: msg('Line up centers'), icon: AlignCenterVertical },
+  { edge: 'right', label: msg('Right edges'), name: msg('Line up right edges'), icon: AlignEndVertical },
+  { edge: 'top', label: msg('Tops'), name: msg('Line up tops'), icon: AlignStartHorizontal },
+  { edge: 'middle', label: msg('Middles'), name: msg('Line up middles'), icon: AlignCenterHorizontal },
+  { edge: 'bottom', label: msg('Bottoms'), name: msg('Line up bottoms'), icon: AlignEndHorizontal },
 ])
 
 // Lining up, as a small menu of pictures: with each other for several things, with the page for one.
@@ -1022,6 +1024,12 @@ function useFloatingMenu(...focusFirst: string[]) {
   return { open, setOpen, position, setPosition, buttonRef, menuRef }
 }
 
+// Where the menu goes. What doesn't fit above the bottom of a small screen is reached by scrolling.
+function menuPlace(position: { left: number; top: number } | null): CSSProperties {
+  if (!position) return { left: 0, top: 0, visibility: 'hidden' }
+  return { ...position, maxHeight: `calc(100vh - ${position.top + 8}px)` }
+}
+
 const COMBINES: { mode: CombineMode; label: string; description: string; icon: LucideIcon }[] = live([
   { mode: 'join', label: msg('Join'), description: msg('Make them one shape, as if they were melted together.'), icon: SquaresUnite },
   { mode: 'cut', label: msg('Cut out'), description: msg('The shapes on top cut their shape out of the bottom one, like a cookie cutter.'), icon: SquaresSubtract },
@@ -1079,8 +1087,8 @@ function PhotoToolsMenu({ name, items }: { name: string; items: (PhotoTool | fal
               event.stopPropagation()
               choices[(index + step + choices.length) % choices.length]?.focus()
             }}
-            className="fixed z-40 w-80 rounded-xl border border-line bg-surface p-1.5 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 w-80 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-float"
+            style={menuPlace(position)}
           >
             {tools.map(({ icon: Icon, label, description, run }) => (
               // Two lines of the description fit in the menu; the tip shows all of it.
@@ -1143,14 +1151,14 @@ function CombineMenu({ blocked, onCombine }: { blocked: string | null; onCombine
             onKeyDown={(event) => {
               const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])
               const index = items.indexOf(document.activeElement as HTMLElement)
-              const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+              const step = arrowStep(event.key)
               if (step === 0 || items.length === 0) return
               event.preventDefault()
               event.stopPropagation()
               items[(index + step + items.length) % items.length]?.focus()
             }}
-            className="fixed z-40 w-72 rounded-xl border border-line bg-surface p-2 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 w-72 overflow-y-auto rounded-xl border border-line bg-surface p-2 shadow-float"
+            style={menuPlace(position)}
           >
             {blocked && <p role="note" className="px-1 pb-2 text-[12px] leading-snug text-ink-2">{blocked}</p>}
             <div className="grid grid-cols-4 gap-1">
@@ -1227,14 +1235,14 @@ function TextWrapMenu({ controls }: { controls: TextWrapControls }) {
               const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])
               const index = items.indexOf(document.activeElement as HTMLElement)
               if (index < 0) return
-              const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+              const step = arrowStep(event.key)
               if (step === 0) return
               event.preventDefault()
               event.stopPropagation()
               items[(index + step + items.length) % items.length]?.focus()
             }}
-            className="fixed z-40 w-80 rounded-xl border border-line bg-surface p-2 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 w-80 overflow-y-auto rounded-xl border border-line bg-surface p-2 shadow-float"
+            style={menuPlace(position)}
           >
             <p className="px-1 pb-2 text-[12px] leading-snug text-ink-2">{t('How text in a box flows around it:')}</p>
             <div className="grid grid-cols-4 gap-1">
@@ -1322,15 +1330,16 @@ function LineUpMenu({ several, onLineUp, onSpread, onMatch }: { several: boolean
               event.stopPropagation()
               items[(index + step + items.length) % items.length]?.focus()
             }}
-            className="fixed z-40 w-60 rounded-xl border border-line bg-surface p-2 shadow-float"
-            style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
+            className="fixed z-40 w-60 overflow-y-auto rounded-xl border border-line bg-surface p-2 shadow-float"
+            style={menuPlace(position)}
           >
             <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{several ? t('Line up their') : t('Move to the page’s')}</p>
-            <div className="grid grid-cols-3 gap-1">
-              {LINE_UPS.map(({ edge, label, icon: Icon }) => {
+            {/* Left stays on the left in every language. */}
+            <div dir="ltr" className="grid grid-cols-3 gap-1">
+              {LINE_UPS.map(({ edge, label, name, icon: Icon }) => {
                 const words = several ? label : PAGE_PLACES[edge]
                 return (
-                  <button key={edge} type="button" role="menuitem" aria-label={several ? `Line up ${label.toLowerCase()}` : `Move to ${words.toLowerCase()}`} onClick={() => choose(() => onLineUp(edge))} className={item}>
+                  <button key={edge} type="button" role="menuitem" aria-label={several ? name : t('Move to {place}', { place: inSentence(words) })} onClick={() => choose(() => onLineUp(edge))} className={item}>
                     <Icon size={18} />
                     {words}
                   </button>
@@ -1383,6 +1392,85 @@ const PAGE_PLACES: Record<LineUpEdge, string> = live({
   bottom: msg('Bottom'),
 })
 
+// The smart helpers for a picked photo. They show for a locked photo too (an opened picture starts
+// locked), since none of them moves it by accident.
+function PhotoTools({ controls, name }: { controls: ArrangeBarControls; name: string }) {
+  if (!(controls.cropPhoto || controls.swapPhoto || controls.straighten || controls.moveCorners || controls.cleanScan || controls.removeBackground || controls.blurBackground || controls.turnIntoShapes || controls.upscale || controls.findWords)) return null
+  return (
+    <PhotoToolsMenu
+      name={name}
+      items={[
+        controls.cropPhoto && {
+          icon: Crop,
+          label: t('Crop this photo'),
+          description: t('Cut “{name}” down to the part you want to see. Nothing is lost: crop it again any time to show another part.', { name }),
+          run: controls.cropPhoto,
+        },
+        controls.swapPhoto && {
+          icon: Replace,
+          label: t('Swap the photo'),
+          description: t('Put another photo in the place of “{name}”, with the same size, spot and effects.', { name }),
+          run: controls.swapPhoto,
+        },
+        controls.fillPage && {
+          icon: Maximize,
+          label: t('Fill the page'),
+          description: t('Make “{name}” the background: as big as the page and behind everything else.', { name }),
+          run: controls.fillPage,
+        },
+        controls.straighten && {
+          icon: Ruler,
+          label: t('Straighten'),
+          description: t('Finds the horizon, walls or other long straight lines in “{name}” and turns it so they are level (pro: Auto Straighten). You see it first and can fine-tune it.', { name }),
+          run: controls.straighten,
+        },
+        controls.moveCorners && {
+          icon: VectorSquare,
+          label: t('Move the corners'),
+          description: t('Drag the four corners of “{name}” to put it onto a sign, a screen or a box, or to make a slanted page or sign face front. You see it before you keep it.', { name }),
+          run: controls.moveCorners,
+        },
+        controls.cleanScan && {
+          icon: FileText,
+          label: t('Clean up a scan'),
+          description: t('Makes “{name}”, a photo of a page or a drawing, look scanned: white paper, no shadows, dark and crisp writing (pro: document enhance). You see it before you keep it.', { name }),
+          run: controls.cleanScan,
+        },
+        controls.removeBackground && {
+          icon: Eraser,
+          label: t('Remove background'),
+          description: t('AI finds the main thing in “{name}” and makes everything around it see-through. The first time, the AI is downloaded, which takes a moment. You can undo it.', { name }),
+          run: controls.removeBackground,
+        },
+        controls.blurBackground && {
+          icon: Aperture,
+          label: t('Blur the background'),
+          description: t('AI finds the main thing in “{name}” and softly blurs everything behind it, like a portrait from an expensive camera (pro: Lens Blur, depth of field). You choose how much and see it before you keep it. The first time, the AI is downloaded, which takes a moment.', { name }),
+          run: controls.blurBackground,
+        },
+        controls.turnIntoShapes && {
+          icon: Shapes,
+          label: t('Turn into shapes'),
+          description: t('Makes sharp shapes out of “{name}” that stay crisp at any size and can be recolored. Best for logos, drawings, signatures and sketches. You see the shapes first. (pro: Image Trace)', { name }),
+          run: controls.turnIntoShapes,
+        },
+        controls.upscale && {
+          icon: ImageUpscale,
+          label: t('Bigger and sharper'),
+          description: t('Gives “{name}” more pixels so it looks and prints sharp, especially a small photo shown big. It stays the same size on your design. Choose AI for the most detail. You see it before you keep it.', { name }),
+          run: controls.upscale,
+        },
+        controls.findWords && {
+          icon: ScanText,
+          label: t('Words from a picture'),
+          description: t('Finds the words in “{name}” (a scanned flyer, a sign) and turns them into real text you can change, in English, Hebrew or Yiddish.', { name }),
+          run: controls.findWords,
+        },
+      ]}
+    />
+  )
+}
+
 function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
   const { target } = controls
   if (controls.blurSession) return <BlurBackgroundBar controls={controls.blurSession} />
@@ -1396,6 +1484,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
             {t('Unlock')}
           </Button>
         )}
+        {controls.locked && controls.photoName !== undefined && <PhotoTools controls={controls} name={controls.photoName} />}
       </>
     )
   }
@@ -1504,79 +1593,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
           />
         )}
         {controls.textWrap && <TextWrapMenu controls={controls.textWrap} />}
-        {(controls.cropPhoto || controls.swapPhoto || controls.straighten || controls.moveCorners || controls.cleanScan || controls.removeBackground || controls.blurBackground || controls.turnIntoShapes || controls.upscale || controls.findWords) && (
-          <PhotoToolsMenu
-            name={target.name}
-            items={[
-              controls.cropPhoto && {
-                icon: Crop,
-                label: t('Crop this photo'),
-                description: t('Cut “{name}” down to the part you want to see. Nothing is lost: crop it again any time to show another part.', { name: target.name }),
-                run: controls.cropPhoto,
-              },
-              controls.swapPhoto && {
-                icon: Replace,
-                label: t('Swap the photo'),
-                description: t('Put another photo in the place of “{name}”, with the same size, spot and effects.', { name: target.name }),
-                run: controls.swapPhoto,
-              },
-              controls.fillPage && {
-                icon: Maximize,
-                label: t('Fill the page'),
-                description: t('Make “{name}” the background: as big as the page and behind everything else.', { name: target.name }),
-                run: controls.fillPage,
-              },
-              controls.straighten && {
-                icon: Ruler,
-                label: t('Straighten'),
-                description: t('Finds the horizon, walls or other long straight lines in “{name}” and turns it so they are level (pro: Auto Straighten). You see it first and can fine-tune it.', { name: target.name }),
-                run: controls.straighten,
-              },
-              controls.moveCorners && {
-                icon: VectorSquare,
-                label: t('Move the corners'),
-                description: t('Drag the four corners of “{name}” to put it onto a sign, a screen or a box, or to make a slanted page or sign face front. You see it before you keep it.', { name: target.name }),
-                run: controls.moveCorners,
-              },
-              controls.cleanScan && {
-                icon: FileText,
-                label: t('Clean up a scan'),
-                description: t('Makes “{name}”, a photo of a page or a drawing, look scanned: white paper, no shadows, dark and crisp writing (pro: document enhance). You see it before you keep it.', { name: target.name }),
-                run: controls.cleanScan,
-              },
-              controls.removeBackground && {
-                icon: Eraser,
-                label: t('Remove background'),
-                description: t('AI finds the main thing in “{name}” and makes everything around it see-through. The first time, the AI is downloaded, which takes a moment. You can undo it.', { name: target.name }),
-                run: controls.removeBackground,
-              },
-              controls.blurBackground && {
-                icon: Aperture,
-                label: t('Blur the background'),
-                description: t('AI finds the main thing in “{name}” and softly blurs everything behind it, like a portrait from an expensive camera (pro: Lens Blur, depth of field). You choose how much and see it before you keep it. The first time, the AI is downloaded, which takes a moment.', { name: target.name }),
-                run: controls.blurBackground,
-              },
-              controls.turnIntoShapes && {
-                icon: Shapes,
-                label: t('Turn into shapes'),
-                description: t('Makes sharp shapes out of “{name}” that stay crisp at any size and can be recolored. Best for logos, drawings, signatures and sketches. You see the shapes first. (pro: Image Trace)', { name: target.name }),
-                run: controls.turnIntoShapes,
-              },
-              controls.upscale && {
-                icon: ImageUpscale,
-                label: t('Bigger and sharper'),
-                description: t('Gives “{name}” more pixels so it looks and prints sharp, especially a small photo shown big. It stays the same size on your design. Choose AI for the most detail. You see it before you keep it.', { name: target.name }),
-                run: controls.upscale,
-              },
-              controls.findWords && {
-                icon: ScanText,
-                label: t('Words from a picture'),
-                description: t('Finds the words in “{name}” (a scanned flyer, a sign) and turns them into real text you can change, in English, Hebrew or Yiddish.', { name: target.name }),
-                run: controls.findWords,
-              },
-            ]}
-          />
-        )}
+        <PhotoTools controls={controls} name={target.name} />
         {controls.putInside && (
           <BarButton
             icon={ImageDown}
@@ -1950,7 +1967,7 @@ export function ToolOptions(props: ToolOptionsProps) {
       aria-label={t('{tool} settings', { tool: info.name })}
       data-tour="settings"
       role="toolbar"
-      className="relative mx-2 mb-2 h-[62px] shrink-0 overflow-hidden rounded-card border border-line bg-surface shadow-card [--row-end:right] rtl:[--row-end:left] md:mx-3 md:mb-3"
+      className="relative mx-2 mb-2 h-[62px] shrink-0 overflow-hidden rounded-card border border-line bg-surface shadow-card [--row-end:right] rtl:[--row-end:left] side:mx-3 side:mb-3"
     >
       <div ref={rowRef} style={fade(row.moreBefore, row.moreAfter)} className="flex h-full items-center gap-3 overflow-x-auto overflow-y-hidden whitespace-nowrap px-3 [&>*]:shrink-0 [scrollbar-width:none] xl:gap-4 [&::-webkit-scrollbar]:hidden">
       <div className="flex shrink-0 items-center gap-2 pe-1">

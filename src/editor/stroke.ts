@@ -1,7 +1,7 @@
 import type { BrushSettings } from './brushes.ts'
 import { hexToRgb, type Rgb } from './color.ts'
-import { createCanvas, getContext2d } from './document.ts'
-import { clampRect, unionRect, type Rect } from './geometry.ts'
+import { createCanvas, getContext2d, plainContext2d } from './document.ts'
+import { clampRect, intersectRect, translateRect, unionRect, type Rect } from './geometry.ts'
 import { shapeTip } from './brushShapes.ts'
 import { pixelVersion } from './pixelVersion.ts'
 import { ChangedAreas } from './changedAreas.ts'
@@ -327,7 +327,7 @@ export function copyRegion(source: HTMLCanvasElement, { x, y, width, height }: R
 
 // Puts a copied region back exactly as it was, replacing whatever is there now.
 export function restoreRegion(target: HTMLCanvasElement, region: HTMLCanvasElement, x: number, y: number): void {
-  const ctx = getContext2d(target)
+  const ctx = plainContext2d(target)
   ctx.clearRect(x, y, region.width, region.height)
   ctx.drawImage(region, x, y)
 }
@@ -366,6 +366,8 @@ export interface StrokeMask {
   // Where the mask's top-left corner sits in the design.
   x: number
   y: number
+  // The part of the design with anything selected; painting beyond it changes nothing.
+  bounds: Rect
 }
 
 // Copy paint: instead of a color, the brush paints a copy of another part of the picture. Each
@@ -479,7 +481,9 @@ export class StrokeSession {
   // Shows everything painted so far. Returns false if nothing changed.
   flush(): boolean {
     const painted = this.painter.takePainted()
-    const rect = painted && clampRect(painted, this.width, this.height)
+    // Nothing outside the selected area counts, so a stroke that never reaches it changes nothing.
+    const area = painted && this.mask ? intersectRect(painted, translateRect(this.mask.bounds, -this.x, -this.y)) : painted
+    const rect = area && clampRect(area, this.width, this.height)
     if (!rect) return false
     this.total = unionRect(this.total, rect)
     const { x, y, width, height } = rect

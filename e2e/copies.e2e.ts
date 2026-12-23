@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, newDesign, WHITE, type Size } from './helpers.ts'
+import { addPlainPhoto, clickAt, designPixel, drag, expectColor, newDesign, WHITE, type Size } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const BLUE: [number, number, number] = [59, 91, 253]
@@ -68,6 +68,18 @@ test('make copies in a row: shown first, then kept together as one step', async 
   expect(await undoLabel(page)).toContain('Undo make copies')
   await page.keyboard.press('Control+z')
   expectColor(await designPixel(page, size, 88, 40), WHITE)
+  expect(await layerNames(page)).toEqual(['Rectangle 1'])
+})
+
+test('adding a photo while copies are only shown makes them once', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  await drawRectangle(page, size, [20, 20], [60, 60])
+  await page.getByRole('toolbar').getByRole('button', { name: 'Make copies' }).click()
+  await addPlainPhoto(page, 'plain', 100, 50, 'rgb(239, 68, 68)')
+  expect(await undoLabel(page)).toContain('Undo add photo')
+  await page.keyboard.press('Control+z')
+  expect(await undoLabel(page)).toContain('Undo make copies')
+  await page.keyboard.press('Control+z')
   expect(await layerNames(page)).toEqual(['Rectangle 1'])
 })
 

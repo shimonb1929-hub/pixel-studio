@@ -133,7 +133,7 @@ interface ChoiceGroupProps<T extends string> {
 
 export function ChoiceGroup<T extends string>({ name, value, options, onChange }: ChoiceGroupProps<T>) {
   return (
-    <div role="radiogroup" aria-label={name} className="flex gap-1 rounded-[10px] border border-line bg-subtle p-1">
+    <div role="radiogroup" aria-label={name} className="flex flex-wrap gap-1 rounded-[10px] border border-line bg-subtle p-1">
       {options.map((option) => (
         <Tooltip key={option.value} title={option.label} description={option.description} className="flex flex-1">
           <button

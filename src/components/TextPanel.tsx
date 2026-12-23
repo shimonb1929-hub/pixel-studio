@@ -314,6 +314,7 @@ function FontPicker({
         <button
           type="button"
           aria-label={t('Font: {font}', { font: fontName(value) })}
+          aria-haspopup="listbox"
           aria-expanded={open}
           onClick={() => {
             if (!open) {
@@ -494,18 +495,18 @@ function ChoiceRow<T extends string>({
   value,
   choices,
   onChange,
-  keepTyping,
+  sides = false,
 }: {
   label: string
-  // Clicking leaves the cursor in the text being typed, so typing just goes on.
-  keepTyping?: boolean
   value: T
   // Each choice shows its icon, its `shows` words, or else its name.
   choices: { value: T; label: string; icon?: LucideIcon; shows?: string; description: string }[]
   onChange: (value: T) => void
+  // The choices are sides, so left stays on the left in every language.
+  sides?: boolean
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex gap-0.5 rounded-[10px] border border-line bg-subtle p-0.5">
+    <div role="radiogroup" aria-label={label} dir={sides ? 'ltr' : undefined} className="flex gap-0.5 rounded-[10px] border border-line bg-subtle p-0.5">
       {choices.map((choice) => (
         <Tooltip key={choice.value} title={choice.label} description={choice.description} className="flex flex-1">
           <button
@@ -514,7 +515,6 @@ function ChoiceRow<T extends string>({
             aria-checked={value === choice.value}
             aria-label={choice.label}
             onClick={() => onChange(choice.value)}
-            onMouseDown={keepTyping ? (event) => event.preventDefault() : undefined}
             className={`flex h-8 flex-1 items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-medium transition-colors ${
               value === choice.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'
             }`}
@@ -740,13 +740,15 @@ export function TextPanel(props: TextPanelProps) {
   // The spacing sliders (and reading direction, for text without Hebrew) wait under "More", so
   // the panel shows only what most text needs.
   const [more, setMore] = useState(false)
+  // The size as it's being typed, so the box can be emptied to type a new number.
+  const [sizeTyped, setSizeTyped] = useState<string | null>(null)
   const font = fontInfo(style.font)
   const weights = font?.weights ?? [style.weight]
   const weightIndex = Math.max(0, weights.indexOf(nearestWeight(style.font, style.weight)))
   const alignShown = style.align === 'justify' ? 'justify' : style.align === 'auto' ? props.resolvedAlign : style.align
 
   return (
-    <section aria-label={t("Text")} className="shrink-0 rounded-card border border-line bg-surface p-4 shadow-card">
+    <section data-keeps-typing="" aria-label={t("Text")} className="shrink-0 rounded-card border border-line bg-surface p-4 shadow-card">
       <div className="mb-3 flex items-center justify-between gap-2">
         <Tooltip title={t("Text")} description={t("How the text looks. Changes show right away; the Color panel below colors the letters.")}>
           <h2 className="flex min-w-0 cursor-help items-center gap-1.5 text-[14px] font-semibold text-ink">
@@ -810,11 +812,13 @@ export function TextPanel(props: TextPanelProps) {
             aria-label={t("Text size in pixels")}
             min={MIN_SIZE}
             max={MAX_SIZE}
-            value={Math.round(style.size)}
+            value={sizeTyped ?? Math.round(style.size)}
             onChange={(event) => {
+              setSizeTyped(event.target.value)
               const size = Number(event.target.value)
               if (size >= 1 && size <= 10000) props.onStyle({ size }, t('Text size'), 'text-size')
             }}
+            onBlur={() => setSizeTyped(null)}
             className="h-8 w-16 rounded-lg border border-line bg-white px-2 text-end text-[13px] tabular-nums text-ink outline-none focus:border-accent"
           />
         </div>
@@ -868,10 +872,9 @@ export function TextPanel(props: TextPanelProps) {
         {!props.table && <TextMarks style={props.style} words={props.scope === 'words'} onStyle={props.onStyle} />}
         {props.signs && <SignsPicker {...props.signs} />}
 
-        <ChoiceRow keepTyping label={t("Line up")} value={alignShown} choices={ALIGNS} onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
+        <ChoiceRow label={t("Line up")} value={alignShown} choices={ALIGNS} sides onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
         {!props.table && (
           <ChoiceRow
-            keepTyping
             label={t('List')}
             value={style.list ?? 'none'}
             choices={listChoices(props.hasRtl)}
@@ -1097,7 +1100,6 @@ export function TextPanel(props: TextPanelProps) {
                 <div className="flex flex-col gap-1.5">
                   <span className="text-[12px] font-medium text-ink-2">{t('Tab fill')}</span>
                   <ChoiceRow
-                    keepTyping
                     label={t('Tab fill')}
                     value={style.tabLeader ?? 'none'}
                     choices={TAB_FILLS}

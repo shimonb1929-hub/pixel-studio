@@ -30,8 +30,11 @@ export function copySelected(source: Layer, doc: EditorDocument): Piece | null {
   const canvas = createCanvas(bounds.width, bounds.height)
   const ctx = getContext2d(canvas)
   ctx.drawImage(layer.canvas, layer.x - bounds.x, layer.y - bounds.y)
+  // Put back afterwards: this can become a layer, and later painting on it expects a fresh context.
+  ctx.save()
   ctx.globalCompositeOperation = 'destination-in'
   ctx.drawImage(mask, -bounds.x, -bounds.y)
+  ctx.restore()
   return { canvas, x: bounds.x, y: bounds.y }
 }
 
@@ -250,7 +253,8 @@ export function fillArea(doc: EditorDocument, point: { x: number; y: number }, c
       if (alpha === 0) continue
       const target = region.mask[i] ? core : rim
       target.data.set([r, g, b, alpha], (row * width + col) * 4)
-      any = true
+      // The rim only slips underneath the edges, so on its own it changes nothing you can see.
+      if (target === core) any = true
     }
   }
   if (!any) return null

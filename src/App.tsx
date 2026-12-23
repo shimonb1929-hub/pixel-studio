@@ -49,7 +49,7 @@ import { ToolOptions, type ArrangeBarControls, type CropShape, type TextWrapCont
 import { canWrapText, defaultTextWrap, wrapTextOn } from './text/wrapAround.ts'
 import { Clapperboard, Eclipse, File, Palette, Shapes, SlidersHorizontal, Table2, Type, type LucideIcon } from 'lucide-react'
 import { OPEN_YOUR_PANELS, PanelButtons, SidePanels, type OpenPanel } from './components/SidePanels.tsx'
-import { PHONE_SCREEN, useMediaQuery, WIDE_SCREEN } from './hooks/useMediaQuery.ts'
+import { PHONE_SCREEN, SHORT_SCREEN, useMediaQuery, WIDE_SCREEN } from './hooks/useMediaQuery.ts'
 import { TopBar } from './components/TopBar.tsx'
 import { WelcomeScreen } from './components/WelcomeScreen.tsx'
 import { LessonPlayer } from './lessons/LessonPlayer.tsx'
@@ -142,7 +142,7 @@ import {
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
-import { arrowsOf, canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints } from './editor/objects.ts'
+import { arrowsOf, canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints, settleLayer } from './editor/objects.ts'
 import { wholePhoto } from './editor/wholePhoto.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
@@ -170,7 +170,7 @@ import type { LayerOverride } from './editor/render.ts'
 import { invertSelection, refineSelection, selectAll, selectionInfo, type Selection, type SelectionMode, type SelectionShape } from './editor/selection.ts'
 import { colorMaskAt, paintedMaskAt } from './editor/colorSelect.ts'
 import type { StrokeResult } from './editor/stroke.ts'
-import { boxCorners, boxFromRect, describeChange, flipBox, frameAround, isIdentity, normalizeAngle, rotateBox90, type TransformBox } from './editor/transform.ts'
+import { boxCorners, boxFromRect, describeChange, flipBox, frameAround, isIdentity, normalizeAngle, rotateBox90, rotationKnob, type TransformBox } from './editor/transform.ts'
 import { commitTransform, startTransform, transformParts, type TransformSession } from './editor/transformSession.ts'
 import type { EditorDocument, Layer, LayerGroup, LayerHide, PageLayout, PageNumbering, PhotoFill, TextWrap, PixelLayer, Point, ShapeFill, ShapeGeometry, ShapeLayer, OutlineDash, ShapeOutline, ShapeType, TableLayer, TextLayer, TextStyle, ToolId, Viewport } from './editor/types.ts'
 import { screenToDocument } from './editor/viewport.ts'
@@ -196,10 +196,11 @@ import { photoOnMainThing, smartCropFrame } from './editor/smartPhoto.ts'
 import { usePen } from './hooks/usePen.ts'
 import { useInstallApp } from './hooks/useInstallApp.ts'
 import { useElementSize } from './hooks/useElementSize.ts'
-import { isTypingTarget, shortcut } from './keys.ts'
+import { isFocusedButton, isFocusedTick, isLetterKey, isTypingTarget, shortcut, worksWhileTyping } from './keys.ts'
 import type { SizePreset } from './presets.ts'
 import { DEFAULT_FONT, loadFont, nearestWeight, onFontsLoaded } from './text/fonts.ts'
 import { hasRtlLetters, resolveAlign } from './text/layout.ts'
+import { emptyTyping, keepStep, stepBack, stepForward, typingKey, type TypingHistory } from './text/typingHistory.ts'
 import { DEFAULT_TEXT_STYLE, TEXT_KINDS, textSizeFor, type TextKind } from './text/presets.ts'
 import { useFontsVersion } from './hooks/useFontsVersion.ts'
 import { canBeOnEveryPage, hasPageNumbers, setOnEveryPage } from './editor/everyPage.ts'
@@ -456,6 +457,13 @@ interface LaunchQueue {
   setConsumer: (consumer: (params: { files?: (FileSystemHandle | FileSystemFileHandle)[] }) => void) => void
 }
 
+// The text (or table) at one moment of typing, and where the cursor or the picked letters were.
+interface TypingMoment {
+  layer: TextLayer
+  cell?: TextEditState['cell']
+  pick: { start: number; end: number } | null
+}
+
 interface TextEditState {
   layer: TextLayer
   isNew: boolean
@@ -464,6 +472,10 @@ interface TextEditState {
   original: TextLayer | null
   // Typing in a table's cell: the table as it is while typing, which cell, and the table before.
   cell?: { table: TableLayer; row: number; column: number; original: TableLayer }
+  // What undo and redo go through while typing goes on.
+  steps?: TypingHistory<TypingMoment>
+  // Where to put the cursor after going back or forward.
+  restore?: { start: number; end: number }
 }
 
 // How the picked words look: a setting they don't share keeps the whole text's.
@@ -481,6 +493,33 @@ function isMark(event: KeyboardEvent): 'bold' | 'italic' | 'underline' | null {
 // Typing in one cell of a table: its words are typed in a box laid right over the cell.
 function typeInCell(table: TableLayer, row: number, column: number, caret: number | 'all', original: TableLayer): TextEditState {
   return { layer: placedCell(table, row, column), isNew: false, caret, original: null, cell: { table, row, column, original } }
+}
+
+// What keeping the typed words does to the design: new text joins it, changed text is updated, and
+// text with every letter taken out is removed. Null when nothing was changed.
+function keepTyping({ layer, original, isNew, cell }: TextEditState): { label: string; update: (d: EditorDocument) => EditorDocument } | null {
+  if (cell) return cell.table === cell.original ? null : { label: t('Edit table'), update: (d) => replaceLayer(d, keepingOthers(d, cell.table, cell.original)) }
+  const empty = !layer.text.trim()
+  // Names follow the words, unless the text was given a name of its own.
+  const autoNamed = !original || original.name === textName(original.text)
+  const named = { ...layer, name: autoNamed ? textName(layer.text) : original.name }
+  if (isNew) return empty ? null : { label: t('Add text'), update: (d) => ({ ...insertLayerAboveActive(d, named), selection: null }) }
+  // A box the text runs on from is never removed for being empty: the story fills it again.
+  if (original?.flow) {
+    if (sameText({ ...layer, box: original.box, wrap: original.wrap }, original)) return null
+    return {
+      label: t('Edit text'),
+      update: (d) => {
+        const next = editFlowPart(d, layer.id, layer.text, layer.spans)
+        // A look chosen for all of the text while typing goes to every box of it.
+        if (layer.style === original.style) return next
+        return storyBoxes(next, layer).reduce((doc, box) => replaceLayer(doc, { ...box, style: layer.style }), next)
+      },
+    }
+  }
+  if (empty) return { label: t('Delete text'), update: (d) => removeLayer(d, layer.id) }
+  if (original && sameText(layer, original) && named.name === original.name) return null
+  return { label: t('Edit text'), update: (d) => replaceLayer(d, keepingOthers(d, named, original)) }
 }
 
 // The color of one part of a table, and the table with that part in a new color.
@@ -505,7 +544,22 @@ type TextDefaults = Omit<TextStyle, 'size'> & { size: number | null }
 // True if typing changed nothing worth an undo step.
 function sameText(a: TextLayer, b: TextLayer): boolean {
   const round = (box: TransformBox) => [box.cx, box.cy, box.width, box.height, box.rotation].map((n) => n.toFixed(3)).join()
-  return a.text === b.text && a.wrap === b.wrap && JSON.stringify(a.style) === JSON.stringify(b.style) && JSON.stringify(a.spans) === JSON.stringify(b.spans) && round(a.box) === round(b.box)
+  return a.text === b.text && a.wrap === b.wrap && a.styleId === b.styleId && a.along === b.along && JSON.stringify(a.style) === JSON.stringify(b.style) && JSON.stringify(a.spans) === JSON.stringify(b.spans) && round(a.box) === round(b.box)
+}
+
+// Text or a table that was typed in, with what changed meanwhile outside the typing (made see-through, locked or
+// given another name in the Layers list) kept.
+function keepingOthers<T extends Layer>(doc: EditorDocument, typed: T, original: T | null): T {
+  const now = doc.layers.find((l) => l.id === typed.id)
+  if (!original || !now) return typed
+  const { visible, locked, opacity } = now
+  return { ...typed, visible, locked, opacity, name: now.name === original.name ? typed.name : now.name }
+}
+
+// True if a change while typing changed nothing worth an undo step.
+function sameTyping(a: TextEditState, b: TextEditState): boolean {
+  if (a.cell || b.cell) return a.cell?.table === b.cell?.table
+  return sameText(a.layer, b.layer)
 }
 
 interface TransformState {
@@ -537,7 +591,21 @@ export default function App() {
   const language = useLanguage()
   const editor = useEditor()
   const { doc } = editor
-  const autosave = useAutosave(editor)
+  // Text being typed: new text (not in the design until it has words) or text already there.
+  const [textEdit, setTextEditState] = useState<TextEditState | null>(null)
+  const textEditRef = useRef<TextEditState | null>(null)
+  // Words still being typed are saved along the way too, so closing the window never loses them.
+  // Asking again gives the same design until something changes, so nothing is saved twice.
+  const typedDesignRef = useRef<{ doc: EditorDocument; edit: TextEditState; typed: EditorDocument } | null>(null)
+  const autosave = useAutosave(editor, textEdit, (design) => {
+    const edit = textEditRef.current
+    if (!edit) return design
+    const last = typedDesignRef.current
+    if (last?.doc === design && last.edit === edit) return last.typed
+    const typed = keepTyping(edit)?.update(design) ?? design
+    typedDesignRef.current = { doc: design, edit, typed }
+    return typed
+  })
   const app = useInstallApp()
   const [viewport, setViewport] = useState<Viewport>({ zoom: 1, panX: 0, panY: 0 })
   // For a lesson's arrow, which needs the latest view between draws.
@@ -568,6 +636,9 @@ export default function App() {
   // Wide screens keep the panels beside the design; narrower ones open one over it when asked.
   const wide = useMediaQuery(WIDE_SCREEN)
   const phone = useMediaQuery(PHONE_SCREEN)
+  const short = useMediaQuery(SHORT_SCREEN)
+  // Where the buttons that open the panels are, seen from the tool's hint.
+  const panelButtons = wide ? undefined : short ? 'beside' : 'above'
   const [openPanel, setOpenPanel] = useState<OpenPanel | null>(null)
   // The video studio: the same design, with its pages as scenes, a timeline and moves.
   const [videoMode, setVideoMode] = useRememberedChoice('pixel-studio-video-studio')
@@ -653,6 +724,8 @@ export default function App() {
   const [edgeEdit, setEdgeEdit] = useState<{ base: Selection; soften: number; grow: number } | null>(null)
   // Adjustments being tried on one layer (and selection); they start over when either changes.
   const [adjustEdit, setAdjustEdit] = useState<{ layer: Layer; selection: Selection | null; settings: Adjustments } | null>(null)
+  // The last ones that were kept.
+  const adjustKeptRef = useRef<typeof adjustEdit>(null)
   // A part of the Adjust panel asked for from the menu or search ("Match colors", "Clean grain").
   const [adjustFocus, setAdjustFocus] = useState<{ part: 'match' | 'denoise' | 'dehaze'; at: number } | null>(null)
   const [shapeDefaults, setShapeDefaults] = useState<ShapeDefaults>(DEFAULT_SHAPES)
@@ -672,9 +745,6 @@ export default function App() {
   const [pickedState, setPicked] = useState<string[] | null>(null)
   // True while pressing and holding to see how the design looked before adjusting.
   const [comparing, setComparing] = useState(false)
-  // Text being typed: new text (not in the design until it has words) or text already there.
-  const [textEdit, setTextEditState] = useState<TextEditState | null>(null)
-  const textEditRef = useRef<TextEditState | null>(null)
   // The look kept by Copy the look, for Paste the look.
   const lookRef = useRef<Look | null>(null)
   // The letters picked while typing: the Text and Color panels change just those words.
@@ -688,7 +758,8 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   // What the next picked file is for: opening a design, adding a photo, or filling a shape (its id).
   const fileModeRef = useRef<'open' | 'place' | { into: string } | { swap: string }>('open')
-  const strokeActiveRef = useRef(false)
+  // Whether something is being painted, dragged or drawn on the design right now (the canvas says).
+  const busyRef = useRef(() => false)
   const pendingDiscardRef = useRef<(() => void) | null>(null)
   // After picking a color, go back to the drawing tool you came from.
   const lastDrawToolRef = useRef<'brush' | 'eraser'>('brush')
@@ -705,6 +776,10 @@ export default function App() {
   // Make copies: copies of what is picked in a row, a grid or around a circle, shown before they're kept.
   const repeat = useRepeat(editor, problem)
   const steps = useSteps(editor, problem)
+  // A card at the top of the view takes the place of the hint, and of the buttons that open the panels.
+  // Where there is hardly any height, the cards at the bottom reach the top too.
+  const topCard = !!(straightenPhoto.panel || cleanScan.panel || corners.panel)
+  const cardOpen = topCard || (short && !!(repeat.panel || steps.panel))
   // Commands read the design through this, so they see changes made earlier in the same click.
   const current = () => editor.getDoc()
 
@@ -715,7 +790,9 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [notice])
 
-  // When the window changes size, keep whatever was in the middle of the view in the middle.
+  // When the window changes size or a phone or tablet is turned, keep whatever was in the middle of
+  // the view in the middle. A design shown whole stays whole (not while typing, when the keyboard on
+  // the screen takes some of the room for a moment).
   const lastWorkspaceRef = useRef(workspace)
   useLayoutEffect(() => {
     const last = lastWorkspaceRef.current
@@ -723,23 +800,18 @@ export default function App() {
     if (!last.width || !last.height) return
     const dx = (workspace.width - last.width) / 2
     const dy = (workspace.height - last.height) / 2
-    if (dx || dy) setViewport((v) => panBy(v, dx, dy))
+    if (!dx && !dy) return
+    const design = editor.getDoc()
+    setViewport((v) => {
+      for (const allowUpscale of [false, true]) {
+        if (!design || !workspace.width || !workspace.height || textEditRef.current) break
+        const fit = (size: { width: number; height: number }) => fitViewport(design.width, design.height, size.width, size.height, { allowUpscale, ...fitRoom(size.width) })
+        const was = fit(last)
+        if (Math.abs(was.zoom / v.zoom - 1) < 1e-6 && Math.hypot(was.panX - v.panX, was.panY - v.panY) < 1) return fit(workspace)
+      }
+      return panBy(v, dx, dy)
+    })
   }, [workspace])
-
-  // Closing the tab asks first while changes are still being saved, or if they couldn't be saved
-  // in the browser and haven't been downloaded either.
-  const unsafeToLeave =
-    autosave.status === 'unsaved' || autosave.status === 'saving' || (autosave.status === 'failed' && editor.isDirty)
-  useEffect(() => {
-    if (!unsafeToLeave) return
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      // Older browsers and Safari only ask when this is set too.
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [unsafeToLeave])
 
   // With Arrange and a selection, handles are ready around the selected part of the layer.
   // A new layer or selection, including one brought back by undo, starts fresh handles.
@@ -755,6 +827,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [edgeShown?.base, edgeShown?.soften, edgeShown?.grow],
   )
+  const edgeChanged = !!edgeShown && (edgeShown.soften > 0 || edgeShown.grow !== 0)
   const transformOn = tool === 'move' && !!doc?.selection
   const session = useMemo(
     () => (transformOn && doc ? startTransform(doc, fillGap) : null),
@@ -799,8 +872,9 @@ export default function App() {
   // changed in its pixels.
   const adjustWhole = !doc?.selection
   const storedAdjust = adjustWhole && adjustLayer?.adjust ? adjustLayer.adjust : NO_ADJUSTMENTS
+  // They stay while something else about the layer changes (its name, its lock, an effect).
   const adjustments =
-    adjustEdit && adjustEdit.layer === adjustLayer && adjustEdit.selection === (doc?.selection ?? null) ? adjustEdit.settings : storedAdjust
+    adjustEdit && adjustLayer && adjustEdit.layer.id === adjustLayer.id && (adjustEdit.layer.adjust ?? null) === (adjustLayer.adjust ?? null) && adjustEdit.selection === (doc?.selection ?? null) ? adjustEdit.settings : storedAdjust
   const adjustChanged = !!adjustLayer && !sameAdjustments(adjustments, storedAdjust)
   const setAdjustments = (settings: Adjustments) => {
     const d = current()
@@ -815,7 +889,7 @@ export default function App() {
     if (!adjustChanged || !adjustLayer || !doc) return null
     if (adjustWhole) return { layerId: adjustLayer.id, layer: { ...adjustLayer, adjust: isNeutral(previewSettings) ? null : previewSettings } }
     if (isNeutral(previewSettings)) return null
-    return { layerId: adjustLayer.id, parts: previewParts(doc, layerPixels(adjustLayer), previewSettings, screenScale) }
+    return { layerId: adjustLayer.id, parts: previewParts(doc, adjustLayer.kind === 'raster' ? settleLayer(adjustLayer) : layerPixels(adjustLayer), previewSettings, screenScale) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adjustChanged, adjustLayer, adjustWhole, doc?.selection, doc?.width, doc?.height, previewSettings, screenScale, editor.revision])
   const lookPictures = useMemo(
@@ -854,7 +928,9 @@ export default function App() {
     const settings = tidyAdjustments(adjustments)
     setAdjustEdit(null)
     setComparing(false)
-    if (!adjustChanged || !d || !layer) return
+    // Not twice, when the same click asks again (by then something else may be picked).
+    if (!adjustChanged || !d || !layer || adjustKeptRef.current === adjustEdit) return
+    adjustKeptRef.current = adjustEdit
     if (!d.selection) {
       editor.change(isNeutral(settings) ? t('Remove adjustments') : adjustmentLabel(settings), (doc) =>
         updateLayer(doc, layer.id, { adjust: isNeutral(settings) ? null : settings }),
@@ -939,6 +1015,24 @@ export default function App() {
     onChange: (layerId, patch, label) => editor.change(label, (d) => updateShape(d, layerId, patch)),
     preview: (path) => newPenShape(path, []),
   })
+
+  // Closing the tab asks first while changes are still being saved, if they couldn't be saved in the
+  // browser and haven't been downloaded either, or while something is being tried out that only
+  // becomes part of the design when it's finished.
+  const tryingOut =
+    transformChanged || cropChanged || adjustChanged || pen.drawing || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending
+  const unsafeToLeave =
+    tryingOut || autosave.status === 'unsaved' || autosave.status === 'saving' || (autosave.status === 'failed' && editor.isDirty)
+  useEffect(() => {
+    if (!unsafeToLeave) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      // Older browsers and Safari only ask when this is set too.
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsafeToLeave])
 
   // Draw: a line drawn by hand becomes smooth curves that stay sharp. Ending where it started makes a
   // closed shape, with no fill yet, so nothing unexpected appears; the Shape panel can fill it.
@@ -1525,7 +1619,7 @@ export default function App() {
         const layer = textEditRef.current?.layer
         return layer ? styleAt(layer.spans, layer.style, at - 1).letterSpacing : 0
       },
-      onChange: (at, letterSpacing) => updateTextEdit((layer) => changeText(layer, { spans: styleRange(layer.spans, layer.style, layer.text.length, at - 1, at, { letterSpacing }) })),
+      onChange: (at, letterSpacing) => updateTextEdit((layer) => changeText(layer, { spans: styleRange(layer.spans, layer.style, layer.text.length, at - 1, at, { letterSpacing }) }), 'pair'),
     }),
     // updateTextEdit only reads refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1543,18 +1637,42 @@ export default function App() {
     setTextPickState(next)
   }
 
-  function setTextEdit(next: TextEditState | null) {
-    if (next?.layer.id !== textEditRef.current?.layer.id) setTextPick(null)
+  // `step` keeps how it was before as a step for undo while typing: changes with the same name right
+  // after each other are one step, and null is a step of its own. Left out: not a step.
+  function setTextEdit(next: TextEditState | null, step?: string | null) {
+    const before = textEditRef.current
+    const pick = textPickRef.current
+    if (next?.layer.id !== before?.layer.id) setTextPick(null)
     // While typing, the text already flows around the pictures and shapes on the page.
     const page = current()?.layers
     if (next && page && !next.cell) next = { ...next, layer: wrapTextOn(page, next.layer) }
+    if (next) {
+      const goesOn = before && (before.cell ? before.cell.table.id === next.cell?.table.id && before.cell.original === next.cell.original : before.layer.id === next.layer.id)
+      let steps = (goesOn && before.steps) || emptyTyping<TypingMoment>()
+      if (goesOn && step !== undefined && !sameTyping(before, next)) steps = keepStep(steps, { layer: before.layer, cell: before.cell, pick }, step, Date.now())
+      next = { ...next, steps, restore: undefined }
+    }
     textEditRef.current = next
     setTextEditState(next)
   }
 
-  function updateTextEdit(change: (layer: TextLayer) => TextLayer) {
+  function updateTextEdit(change: (layer: TextLayer) => TextLayer, step?: string | null) {
     const edit = textEditRef.current
-    if (edit) setTextEdit({ ...edit, layer: change(edit.layer) })
+    if (edit) setTextEdit({ ...edit, layer: change(edit.layer) }, step)
+  }
+
+  // Undo and redo while typing. False when there is nothing (more) to take back or bring back.
+  function stepTyping(step: typeof stepBack | typeof stepForward): boolean {
+    const edit = textEditRef.current
+    const result = edit?.steps && step(edit.steps, { layer: edit.layer, cell: edit.cell, pick: textPickRef.current })
+    if (!result) return false
+    const { layer, cell, pick } = result.shown
+    if (layer.id !== edit.layer.id) setTextPick(null)
+    const end = { start: layer.text.length, end: layer.text.length }
+    const next: TextEditState = { ...edit, layer, cell, caret: pick?.start ?? end.start, steps: result.history, restore: { ...(pick ?? end) } }
+    textEditRef.current = next
+    setTextEditState(next)
+    return true
   }
 
   // A font that loads while typing changes the letters' widths, so the box is fitted again.
@@ -1731,12 +1849,12 @@ export default function App() {
   function changeTable(label: string, change: (table: TableLayer, cell: { row: number; column: number } | null) => TableLayer, mergeKey?: string, follow?: (table: TableLayer) => { row: number; column: number }) {
     const edit = textEditRef.current
     if (edit?.cell) {
-      const { row, column } = edit.cell
+      const { row, column, original } = edit.cell
       const table = change(edit.cell.table, { row, column })
       if (table === edit.cell.table) return
       // The words typed so far and this change are a step each, so Undo never takes back both.
       keepCell()
-      editor.change(label, (d) => replaceLayer(d, table), { mergeKey: mergeKey && `${mergeKey}:${table.id}` })
+      editor.change(label, (d) => replaceLayer(d, keepingOthers(d, table, original)), { mergeKey: mergeKey && `${mergeKey}:${table.id}` })
       // Typing goes on in the same cell, wherever it is now.
       const at = follow?.(table) ?? cellSpan(table, Math.min(row, table.cells.length - 1), Math.min(column, table.columnWidths.length - 1))
       const [r, c] = [at.row, at.column]
@@ -1785,51 +1903,26 @@ export default function App() {
     }
     // Each cell is a step of its own, so Undo takes back one cell and not the whole table.
     keepCell()
-    if (table !== cell.table) editor.change(t('Add a row'), (d) => replaceLayer(d, table))
+    if (table !== cell.table) editor.change(t('Add a row'), (d) => replaceLayer(d, keepingOthers(d, table, cell.table)))
     setTextEdit(typeInCell(table, Math.floor(index / columns), index % columns, 'all', table))
   }
 
   // Keeps the words typed in a cell so far.
   function keepCell() {
-    const cell = textEditRef.current?.cell
-    if (cell && cell.table !== cell.original) editor.change(t('Edit table'), (d) => replaceLayer(d, cell.table))
+    const edit = textEditRef.current
+    const kept = edit?.cell && keepTyping(edit)
+    if (kept) editor.change(kept.label, kept.update)
   }
 
-  // Keeps what was typed: new text joins the design (with handles ready to place it), changed text
-  // is updated, and text with every letter taken out is removed.
+  // Keeps what was typed (new text gets handles ready to place it).
   function finishText() {
     const edit = textEditRef.current
     if (!edit) return
-    if (edit.cell) {
-      keepCell()
-      setTextEdit(null)
-      return
-    }
     setTextEdit(null)
-    const { layer, original } = edit
-    const empty = !layer.text.trim()
-    // Names follow the words, unless the text was given a name of its own.
-    const autoNamed = !original || original.name === textName(original.text)
-    const named = { ...layer, name: autoNamed ? textName(layer.text) : original.name }
-    if (edit.isNew) {
-      if (empty) return
-      editor.change(t('Add text'), (d) => ({ ...insertLayerAboveActive(d, named), selection: null }))
-      setToolState('move')
-      return
-    }
-    // A box the text runs on from is never removed for being empty: the story fills it again.
-    if (original?.flow) {
-      if (sameText({ ...layer, box: original.box, wrap: original.wrap }, original)) return
-      editor.change(t('Edit text'), (d) => {
-        const next = editFlowPart(d, layer.id, layer.text, layer.spans)
-        // A look chosen for all of the text while typing goes to every box of it.
-        if (layer.style === original.style) return next
-        return storyBoxes(next, layer).reduce((doc, box) => replaceLayer(doc, { ...box, style: layer.style }), next)
-      })
-      return
-    }
-    if (empty) editor.change(t('Delete text'), (d) => removeLayer(d, layer.id))
-    else if (!original || !sameText(layer, original) || named.name !== original.name) editor.change(t('Edit text'), (d) => replaceLayer(d, named))
+    const kept = keepTyping(edit)
+    if (!kept) return
+    editor.change(kept.label, kept.update)
+    if (edit.isNew) setToolState('move')
   }
 
   function changeTextStyle(patch: Partial<TextStyle>, label: string, mergeKey?: string) {
@@ -1854,9 +1947,9 @@ export default function App() {
             spans = styleRange(spans, style, text.length, lines.start, lines.end, { align })
           }
           return changeText(layer, { spans })
-        })
+        }, mergeKey ?? null)
       } else {
-        updateTextEdit((layer) => changeText(layer, { style: patch }))
+        updateTextEdit((layer) => changeText(layer, { style: patch }), mergeKey ?? null)
       }
       return
     }
@@ -1894,7 +1987,7 @@ export default function App() {
     const base = layer?.style ?? pickedTable!.style
     const now = range && layer ? { ...base, ...sharedStyle(layer.spans, base, range.start, range.end) } : base
     const patch: Partial<TextStyle> = mark === 'bold' ? { weight: nearestWeight(now.font, now.weight >= 600 ? 400 : 700) } : mark === 'italic' ? { italic: !now.italic } : { underline: !now.underline }
-    if (range && layer) return updateTextEdit((l) => changeText(l, { spans: styleRange(l.spans, l.style, l.text.length, range.start, range.end, patch) }))
+    if (range && layer) return updateTextEdit((l) => changeText(l, { spans: styleRange(l.spans, l.style, l.text.length, range.start, range.end, patch) }), null)
     changeTextStyle(patch, mark === 'bold' ? t('Bold') : mark === 'italic' ? t('Italic') : t('Line under'))
   }
 
@@ -1922,7 +2015,7 @@ export default function App() {
         const d = current()
         const style = d && findTextStyle(d, id)
         if (!d || !style) return
-        if (textEditRef.current) updateTextEdit((layer) => ({ ...changeText(layer, { style: lookPatch(style.style) }), styleId: id }))
+        if (textEditRef.current) updateTextEdit((layer) => ({ ...changeText(layer, { style: lookPatch(style.style) }), styleId: id }), null)
         else if (pickedText) editor.change(t('Use text style'), (next) => applyTextStyle(next, id, pickedTextIds(next)))
         else setTextDefaults((defaults) => ({ ...defaults, ...lookPatch(style.style) }))
       },
@@ -2014,7 +2107,7 @@ export default function App() {
   function changeWrap(wrap: boolean) {
     const label = wrap ? t('Wrap text in a box') : t('Fit box to text')
     if (textEditRef.current) {
-      updateTextEdit((layer) => changeText(layer, { wrap }))
+      updateTextEdit((layer) => changeText(layer, { wrap }), null)
       return
     }
     if (pickedText) editor.change(label, (d) => replaceLayer(d, changeText(pickedText, { wrap })))
@@ -2024,7 +2117,7 @@ export default function App() {
   function changeAlong(patch: { at?: number; flip?: boolean }, label: string, mergeKey?: string) {
     const move = (layer: TextLayer): TextLayer => (layer.along ? fitText({ ...layer, along: { ...layer.along, ...patch } }) : layer)
     if (textEditRef.current) {
-      updateTextEdit(move)
+      updateTextEdit(move, mergeKey ?? null)
       return
     }
     if (pickedText?.along) editor.change(label, (d) => replaceLayer(d, move(pickedText)), { mergeKey: mergeKey && `${mergeKey}:${pickedText.id}` })
@@ -2032,7 +2125,7 @@ export default function App() {
 
   function straightenText() {
     if (textEditRef.current) {
-      updateTextEdit(straighten)
+      updateTextEdit(straighten, null)
       return
     }
     if (pickedText) editor.change(t('Straight again'), (d) => replaceLayer(d, straighten(pickedText)))
@@ -2147,7 +2240,8 @@ export default function App() {
 
   function applyCrop() {
     const d = current()
-    if (!crop || !d || !cropChanged) return
+    // A frame is only for the design it was drawn on: never crop again what it just cropped.
+    if (!crop || !d || crop.layers !== d.layers || !cropChanged) return
     if (crop.photo) {
       const { box } = crop
       const id = crop.photo.layer.id
@@ -2199,6 +2293,7 @@ export default function App() {
     if (transformChanged && !applyTransform()) return false
     if (cropChanged) applyCrop()
     if (adjustChanged) applyAdjust()
+    if (edgeChanged) applyEdge()
     if (straightenPhoto.pending) straightenPhoto.apply()
     if (cleanScan.pending) cleanScan.apply()
     if (corners.pending) corners.apply()
@@ -2225,6 +2320,7 @@ export default function App() {
         setCropEdit(null)
       }
       if (tool === 'adjust') applyAdjust()
+      if (tool === 'select') applyEdge()
       if (tool === 'pen') pen.finish()
       // Adjusting an empty layer does nothing, so start on the top layer that has something on it.
       if (next === 'adjust') {
@@ -2869,6 +2965,7 @@ export default function App() {
 
   // Same color: everything of a similar color to the clicked spot, in what you see.
   function colorSelect(point: Point, mode: SelectionMode) {
+    if (edgeChanged) applyEdge()
     const d = current()
     if (!d) return
     const mask = colorMaskAt(d, point, Math.round(colorTolerance * 255), colorTouching)
@@ -2882,6 +2979,7 @@ export default function App() {
 
   // Paint over: the brush picks what it touches and spreads to the look-alike colors around it.
   function paintSelect(points: Point[], radius: number, mode: SelectionMode) {
+    if (edgeChanged) applyEdge()
     const d = current()
     if (!d) return
     const mask = paintedMaskAt(d, points, radius, Math.round(colorTolerance * 255))
@@ -2937,7 +3035,8 @@ export default function App() {
     const shape = layerAt(d, point)
     if (shape?.kind === 'text') {
       editor.select(shape.id)
-      editor.change(t('Color text'), (doc) => replaceLayer(doc, { ...shape, style: { ...shape.style, color } }))
+      // One color for all its letters, in place of a gradient, a photo or words with their own color.
+      editor.change(t('Color text'), (doc) => replaceLayer(doc, withPhoto(changeText(shape, { style: { color, gradient: null } }), null)))
       rememberColor(color)
       return
     }
@@ -2954,7 +3053,7 @@ export default function App() {
     const target = drawingTarget()
     // On empty paper, with no drawing picked, the bucket colors the page itself.
     if (!target && !d.selection && sampleColor({ ...d, background: null }, point.x, point.y) === null) {
-      editor.change(t('Page color'), (doc) => ({ ...doc, background: color }))
+      editor.change(t('Page color'), (doc) => ({ ...doc, background: color, pageGradient: null }))
       rememberColor(color)
       return
     }
@@ -3100,6 +3199,7 @@ export default function App() {
 
   // Magic selection: AI finds the thing that was clicked (or boxed) in everything that shows.
   async function magicSelect(target: { point: Point } | { box: Rect }, mode: SelectionMode, mainThing = false) {
+    if (edgeChanged) applyEdge()
     const d = current()
     if (!d) return
     const { key, width, height, picture } = aiPicture(d)
@@ -3180,10 +3280,13 @@ export default function App() {
       const out = createCanvas(source.width, source.height)
       const ctx = getContext2d(out)
       ctx.drawImage(source, 0, 0)
+      // Put back afterwards: this becomes the layer, and later painting on it expects a fresh context.
+      ctx.save()
       ctx.globalCompositeOperation = 'destination-in'
       ctx.imageSmoothingEnabled = true
       ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(mask, 0, 0, source.width, source.height)
+      ctx.restore()
       setNotice(null)
       editor.change(t('Remove background'), (next) => {
         const now = next.layers.find((l) => l.id === layerId)
@@ -3347,6 +3450,11 @@ export default function App() {
     const layer = usableLayer(t('move it'))
     const d = current()
     if (!layer || !d) return
+    // A selected part can be moved out of a locked picture, but the picture itself stays put.
+    if (!d.selection && layer.locked) {
+      problem(t('“{name}” is locked. Click its lock in the Layers panel to unlock it first.', { name: layer.name }))
+      return
+    }
     if (d.selection && layer.kind !== 'raster') {
       problem(t('Only pictures and paint can be moved part by part. To move the whole thing, clear the selection first.'))
       return
@@ -3679,6 +3787,7 @@ export default function App() {
       setDialog('batch')
     },
     addLink: () => {
+      settle()
       const d = current()
       if (d && activeLayer(d)) setDialog('link')
     },
@@ -3695,16 +3804,23 @@ export default function App() {
         editor.close()
         autosave.stop()
       }),
-    // Undo waits until a stroke is finished, so it never pulls pixels out from under the brush.
+    // Undo waits until a stroke or a drag is finished, so it never takes away what is under the pointer.
     // While resizing or cropping, it first takes back the unapplied change.
     undo: () => {
-      if (strokeActiveRef.current) return
+      if (busyRef.current()) return
       // While drawing with the Pen, undo takes back the last point.
       if (tool === 'pen' && pen.removeLast()) return
+      // While typing, undo takes back the last words or look first.
+      if (stepTyping(stepBack)) return
+      // Further back than the typing: what was typed becomes one step of the design, so redo still
+      // brings the words back.
+      const typed = textEditRef.current?.steps?.future.at(-1)
+      if (typed) textEditRef.current = { ...textEditRef.current!, layer: typed.layer, cell: typed.cell }
       finishText()
       if (transformChanged) return cancelTransform()
       if (cropChanged) return setCropEdit(null)
       if (adjustChanged) return cancelAdjust()
+      if (edgeChanged) return setEdgeEdit(null)
       if (straightenPhoto.pending) return straightenPhoto.cancel()
       if (cleanScan.pending) return cleanScan.cancel()
       if (corners.pending) return corners.cancel()
@@ -3714,7 +3830,8 @@ export default function App() {
     },
     redo: () => {
       if (pen.drawing) return
-      if (strokeActiveRef.current || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
+      if (stepTyping(stepForward)) return
+      if (busyRef.current() || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending) return
       finishText()
       editor.redo()
     },
@@ -4124,6 +4241,7 @@ export default function App() {
       setAdjustFocus({ part, at: Date.now() })
     },
     showEffects: () => {
+      finishText()
       if (!current()) return
       if (tool !== 'move' && tool !== 'shape' && tool !== 'text') setTool('move')
       setEffectsOpen(true)
@@ -4171,14 +4289,14 @@ export default function App() {
     wordsIntoShapes: () => void wordsIntoShapes(),
     makeBrush: () => makeBrush(),
     stepsBetween: () => {
-      const ids = targets()
       settle()
+      const ids = targets()
       if (tool !== 'move') setTool('move')
       steps.start(ids)
     },
     makeCopies: () => {
-      const ids = targets()
       settle()
+      const ids = targets()
       if (tool !== 'move') setTool('move')
       repeat.start(ids)
     },
@@ -4211,6 +4329,11 @@ export default function App() {
   const quickAround = quickBounds
     ? { x: quickBounds.x * viewport.zoom + viewport.panX, y: quickBounds.y * viewport.zoom + viewport.panY, width: quickBounds.width * viewport.zoom, height: quickBounds.height * viewport.zoom }
     : null
+
+  // The round handle is over the thing's own top, wherever that points; several things turn by their frame.
+  const quickLayer = quickPicked.length === 1 ? doc?.layers.find((l) => l.id === quickPicked[0]) : undefined
+  const quickBox = (quickLayer && arrangeBox(quickLayer)) || quickFrame
+  const quickKnob = quickBox && rotationKnob(frameAround(quickBox, viewport.zoom), viewport.zoom)
 
   // The right-click menu: the everyday things to do with what was clicked, in short sections.
   const actionsById = (ids: string[]) => ids.map((id) => actions.find((a) => a.id === id)).filter((a): a is Action => !!a)
@@ -4277,36 +4400,38 @@ export default function App() {
         // while typing, where Alt can switch keyboard languages or make letters).
         if (hasDoc && !dialogOpen && !isTypingTarget(event.target)) event.preventDefault()
       }
-      const c = commandsRef.current
       const mod = event.ctrlKey || event.metaKey
-      if (dialogOpen || isTypingTarget(event.target)) {
-        // Bold, slanted and underlined words while typing them.
-        const mark = !dialogOpen && c.isTyping() && isMark(event)
-        if (mark) {
-          event.preventDefault()
-          return c.markWords(mark)
-        }
-        // Saving works in the middle of typing too: what was typed is kept first. The browser's own
-        // "save page" window never opens.
-        if (!mod || event.code !== 'KeyS') return
-        event.preventDefault()
-        if (dialogOpen) return
-        ;(event.target as HTMLElement).blur()
-        c.download()
+      if (dialogOpen) {
+        // A window that is open stays, and still nobody gets to save or print this program.
+        if (mod && !event.altKey && hasDoc && (event.code === 'KeyS' || event.code === 'KeyP')) event.preventDefault()
         return
       }
+      if (isTypingTarget(event.target)) {
+        // Bold, slanted and underlined words work while typing them too.
+        if (!worksWhileTyping(event) && !(commandsRef.current.isTyping() && isMark(event))) return
+        // What was typed in a box, like the design's name, is kept before it's saved or printed.
+        if (event.target instanceof HTMLInputElement && (event.code === 'KeyS' || event.code === 'KeyP')) event.target.blur()
+      }
+      const c = commandsRef.current
       // event.code names the physical key, so shortcuts work with any keyboard language.
       const code = event.code
       const plain = !mod && !event.altKey
 
+      // While text is typed, letters go into it (the typing box sees to it), wherever the keyboard is.
+      if (c.isTyping() && isLetterKey(event)) return
+
       // While a design is open, Space is the temporary Hand. Without one, Space presses buttons as usual.
       if (code === 'Space' && !mod && hasDoc) {
+        if (isFocusedTick(event.target)) return
         event.preventDefault()
         setSpaceHeld(true)
         return
       }
-      // Enter and Esc finish or undo an unapplied resize or crop.
-      if (plain && event.key === 'Enter' && c.applyPending()) return event.preventDefault()
+      // Enter and Esc finish or undo an unapplied resize or crop. Enter keeps the frame on screen, even
+      // while it is still held.
+      if (plain && event.key === 'Enter' && !isFocusedButton(event.target) && c.applyPending()) return event.preventDefault()
+      // Until a stroke or a drag on the design is let go, no other key changes the design under it.
+      if (busyRef.current()) return event.preventDefault()
       if (event.key === 'Escape' && c.cancelPending()) return event.preventDefault()
 
       // Keys that change objects never act on the text being typed, even when the typing box lost
@@ -4378,7 +4503,7 @@ export default function App() {
       if (event.code === 'Space') {
         setSpaceHeld(false)
         // Stop Space from also pressing whichever button has focus.
-        if (hasDoc && !dialogOpen && !isTypingTarget(event.target)) event.preventDefault()
+        if (hasDoc && !dialogOpen && !isTypingTarget(event.target) && !isFocusedTick(event.target)) event.preventDefault()
       }
     }
     // Ctrl+V arrives as a paste event, which also carries what was copied in other programs.
@@ -4603,7 +4728,21 @@ export default function App() {
       }
     }
     if (!activeNow.visible) return { ...base, blocked: t('“{name}” is hidden. Click its light bulb in the Layers panel to show it.', { name: activeNow.name }) }
-    if (activeNow.locked) return { ...base, locked: true, blocked: t("“{name}” is locked, so it doesn't move by accident.", { name: activeNow.name }) }
+    const photoTools =
+      activeNow.kind === 'raster'
+        ? {
+            removeBackground: () => void removeBackground(activeNow.id),
+            blurBackground: () => void blurBackground.start(activeNow.id),
+            turnIntoShapes: () => traceShapes.open(activeNow.id),
+            straighten: commands.straighten,
+            moveCorners: commands.moveCorners,
+            cleanScan: commands.cleanScan,
+            upscale: () => setPictureHelper({ kind: 'upscale', layerId: activeNow.id }),
+            findWords: () => setPictureHelper({ kind: 'words', layerId: activeNow.id }),
+            swapPhoto: canSwapPhoto(activeNow) ? commands.swapPhoto : undefined,
+          }
+        : {}
+    if (activeNow.locked) return { ...base, ...photoTools, photoName: activeNow.kind === 'raster' ? activeNow.name : undefined, locked: true, blocked: t("“{name}” is locked, so it doesn't move by accident.", { name: activeNow.name }) }
     const objectBox = arrangeBox(activeNow)
     if (!objectBox) return { ...base, blocked: t('There is nothing on “{name}” yet. Paint something, or click something else on your design to pick it.', { name: activeNow.name }) }
     return {
@@ -4617,19 +4756,12 @@ export default function App() {
       },
       flip: (axis) => placeLayer(activeNow.id, flipBox(objectBox, axis), axis === 'horizontal' ? t('Flip left to right') : t('Flip upside down')),
       rotate90: (direction) => placeLayer(activeNow.id, rotateBox90(objectBox, direction), direction > 0 ? t('Turn right') : t('Turn left')),
+      ...photoTools,
       cropPhoto: canCropPhoto(activeNow) ? commands.cropPhoto : undefined,
       swapPhoto: canSwapPhoto(activeNow) ? commands.swapPhoto : undefined,
       fillPage: activeNow.kind === 'raster' && !activeNow.character ? commands.fillPage : undefined,
-      removeBackground: activeNow.kind === 'raster' ? () => void removeBackground(activeNow.id) : undefined,
       putInside: activeNow.kind === 'raster' && insideTarget(doc, activeNow) ? { name: insideTarget(doc, activeNow)!.name, put: () => putInside(activeNow.id) } : undefined,
-      blurBackground: activeNow.kind === 'raster' ? () => void blurBackground.start(activeNow.id) : undefined,
-      turnIntoShapes: activeNow.kind === 'raster' ? () => traceShapes.open(activeNow.id) : undefined,
-      straighten: activeNow.kind === 'raster' ? commands.straighten : undefined,
-      moveCorners: activeNow.kind === 'raster' ? commands.moveCorners : undefined,
-      cleanScan: activeNow.kind === 'raster' ? commands.cleanScan : undefined,
       textWrap: canWrapText(activeNow) ? textWrapControls(doc, activeNow) : undefined,
-      upscale: activeNow.kind === 'raster' ? () => setPictureHelper({ kind: 'upscale', layerId: activeNow.id }) : undefined,
-      findWords: activeNow.kind === 'raster' ? () => setPictureHelper({ kind: 'words', layerId: activeNow.id }) : undefined,
     }
   })()
 
@@ -4684,14 +4816,19 @@ export default function App() {
         caret: textEdit.caret,
         onChange: (text, spans) => {
           const cell = textEditRef.current?.cell
-          if (cell) return setTextEdit(typeInCell(withCell(cell.table, cell.row, cell.column, text), cell.row, cell.column, textEdit.caret, cell.original))
+          const key = typingKey(textEditRef.current?.layer.text ?? '', text)
+          if (cell) return setTextEdit(typeInCell(withCell(cell.table, cell.row, cell.column, text), cell.row, cell.column, textEdit.caret, cell.original), key)
           updateTextEdit((layer) => {
             const changed = changeText(layer, { text, spans })
             return textEdit.isNew && doc ? keepOnPage(changed, doc.width) : changed
-          })
+          }, key)
         },
         onSelect: (start, end) => setTextPick({ start, end }),
         onDone: finishText,
+        onUndo: commands.undo,
+        // Nothing to bring back leaves the typing going.
+        onRedo: () => void stepTyping(stepForward),
+        restore: textEdit.restore,
         onPress: textEdit.cell
           ? (point) => {
               const table = textEditRef.current?.cell?.table
@@ -4701,9 +4838,10 @@ export default function App() {
             }
           : undefined,
         onTab: textEdit.cell ? (back) => nextCell(back ? -1 : 1) : undefined,
-        onPlace: textEdit.cell ? undefined : (layer) => updateTextEdit(() => layer),
+        onPlace: textEdit.cell ? undefined : (layer) => updateTextEdit(() => layer, 'place'),
       }
     : null
+  const typingLabel = textEdit?.cell ? t('Edit table') : t('Edit text')
   // How the picked words look, for the Text and Color panels (a setting they don't share keeps the
   // whole text's).
   const pickedWords = textEdit && textPick && textPick.end > textPick.start ? textPick : null
@@ -4864,8 +5002,8 @@ export default function App() {
         saveStatus={autosave.status}
         saveProblem={autosave.problem}
         onRename={commands.renameDesign}
-        undoLabel={transformChanged ? t('Resize changes') : cropChanged ? t('Crop frame') : adjustChanged ? t('Adjustments') : editor.undoLabel}
-        redoLabel={transformChanged || cropChanged || adjustChanged ? null : editor.redoLabel}
+        undoLabel={transformChanged ? t('Resize changes') : cropChanged ? t('Crop frame') : adjustChanged ? t('Adjustments') : edgeChanged ? t('Change selection edge') : textEdit?.steps?.past.length ? typingLabel : editor.undoLabel}
+        redoLabel={transformChanged || cropChanged || adjustChanged || edgeChanged ? null : textEdit?.steps?.future.length ? typingLabel : editor.redoLabel}
         onUndo={commands.undo}
         onRedo={commands.redo}
         onSearch={commands.search}
@@ -4992,15 +5130,25 @@ export default function App() {
       />}
 
       {/* On a phone the tools sit in a row under the design; on wider screens, in a column beside it. */}
-      <div className="flex min-h-0 flex-1 flex-col-reverse gap-2 px-2 pb-2 md:flex-row md:gap-3 md:px-3 md:pb-3">
+      <div className="flex min-h-0 flex-1 flex-col-reverse gap-2 px-2 pb-2 side:flex-row side:gap-3 side:px-3 side:pb-3">
         {doc && <ToolDock tool={tool} onToolChange={setTool} onAddPhoto={commands.addPhoto} />}
 
         <main
           ref={workspaceRef}
           onContextMenu={openDesignMenu}
           onPointerDownCapture={(event) => !(event.target as HTMLElement).closest('[data-quickbar]') && setPressing(true)}
+          // Typing past the edge makes the browser scroll to the cursor. The view moves there instead,
+          // so the buttons over the design stay where they are and the design is drawn all the way.
+          onScroll={(event) => {
+            const main = event.currentTarget
+            const { scrollLeft, scrollTop } = main
+            if (event.target !== main || (!scrollLeft && !scrollTop)) return
+            main.scrollLeft = 0
+            main.scrollTop = 0
+            setViewport((v) => panBy(v, -scrollLeft, -scrollTop))
+          }}
           // The start screen sits on the bright room itself; the table with its dots appears with a design.
-          className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${doc ? 'rounded-card border border-line bg-workspace shadow-card' : ''}`}
+          className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${doc ? 'touch-none rounded-card border border-line bg-workspace shadow-card' : ''}`}
           style={doc ? DOT_BACKGROUND : undefined}
         >
           {doc ? (
@@ -5040,7 +5188,7 @@ export default function App() {
                 onStrokeCancelled={() => editor.cancelDrawing()}
                 onCut={cutShapes}
                 onEraseShape={eraseShapePart}
-                onStrokeActiveChange={(activeStroke) => (strokeActiveRef.current = activeStroke)}
+                busyRef={busyRef}
                 onPickColor={handlePickColor}
                 onMove={handleMove}
                 fillGap={fillGap}
@@ -5090,7 +5238,17 @@ export default function App() {
                 onEditTable={editTable}
               />
               {quickAround && (
-                <QuickBar around={quickAround} width={workspace.width} height={workspace.height} actions={actions} onMore={(x, y) => setContextMenu({ x, y, thing: true })} />
+                <QuickBar
+                  around={quickAround}
+                  knob={quickKnob && { x: quickKnob.x * viewport.zoom + viewport.panX, y: quickKnob.y * viewport.zoom + viewport.panY }}
+                  topRoom={panelButtons === 'above' ? 116 : 68}
+                  // With several pages, their little pictures make the row at the bottom taller.
+                  bottomRoom={allPages(doc).length > 1 && !videoMode ? 84 : 56}
+                  width={workspace.width}
+                  height={workspace.height}
+                  actions={actions}
+                  onMore={(x, y) => setContextMenu({ x, y, thing: true })}
+                />
               )}
               {showRulers && <Rulers doc={doc} viewport={viewport} width={workspace.width} height={workspace.height} />}
               {(showRulers || hasGuides(doc.guides)) && (
@@ -5123,11 +5281,11 @@ export default function App() {
                 smart.preview ? (
                   <SmartPreviewBar preview={smart.preview} onApply={smart.apply} onCancel={smart.cancel} />
                 ) : (
-                  !straightenPhoto.panel && !cleanScan.panel && !corners.panel && (
+                  !topCard && (
                     <ToolHint
                       tool={hintTool}
                       extra={hintExtra}
-                      lower={!wide}
+                      panelButtons={panelButtons}
                       // A lesson says what to do itself, in the same place.
                       lesson={!!lesson}
                       below={
@@ -5151,7 +5309,7 @@ export default function App() {
                   )
                 )
               )}
-              {!wide && !openPanel && <PanelButtons settingsName={settingsName} settingsIcon={settingsIcon} onOpen={setOpenPanel} />}
+              {!wide && !openPanel && !cardOpen && <PanelButtons settingsName={settingsName} settingsIcon={settingsIcon} onOpen={setOpenPanel} />}
               <ZoomControls
                 zoom={viewport.zoom}
                 onZoomIn={commands.zoomIn}
@@ -5447,7 +5605,7 @@ export default function App() {
       </div>
 
       {doc && videoMode && videoScene && (
-        <div className="shrink-0 px-2 pb-2 md:px-3 md:pb-3">
+        <div className="shrink-0 px-2 pb-2 side:px-3 side:pb-3">
           <VideoTimeline
             doc={doc}
             revision={editor.revision}

@@ -181,6 +181,49 @@ test('what you see while typing is exactly what you get: Hebrew, Yiddish, Englis
   expect(different / ink, `${different} of ${ink} ink pixels moved`).toBeLessThan(0.01)
 })
 
+// Texts whose lines used to sit differently while typing: a line without letters in Hebrew text, one
+// line in English under a Hebrew one, brackets and numbers after a paragraph that reads the other way,
+// emoji, words that wrap at a hyphen or a slash, and numbers in a font with Hebrew ones of its own.
+for (const { name, text, box: wide, font } of [
+  { name: 'a line with only a price in Hebrew text', text: ['מבצע היום', '3.50', 'הכל חדש'], box: [120, 460] },
+  { name: 'an English line in Hebrew typed where you clicked', text: ['שלום לכולם', 'Hello', '50%!'], box: null },
+  { name: 'brackets and emoji after an English paragraph', text: ['Big sale', 'מחיר {b} ב-12 (iPhone) 😀 50% הנחה'], box: [40, 460] },
+  { name: 'words that wrap at a hyphen or a slash', text: ['שדרות בן-גוריון רמת־גן and/or this/that בית-ספר'], box: [40, 250] },
+  { name: 'prices in Frank Ruhl Libre', text: ['רק ב $99.99 במקום $129.99 היום'], box: [40, 460], font: 'frank' },
+] as { name: string; text: string[]; box: [number, number] | null; font?: string }[]) {
+  test(`shown while typing exactly as on the design: ${name}`, async ({ page }) => {
+    const size = await newDesign(page, 500, 400)
+    await page.addStyleTag({ content: '[aria-label="Type your text"] { caret-color: transparent !important; } [data-typing-handles] { display: none; }' })
+    await page.keyboard.press('t')
+    if (wide) await drag(page, size, [[wide[0], 40], [wide[1], 80]])
+    else await clickAt(page, size, 400, 60)
+    const box = typingBox(page)
+    await expect(box).toBeFocused()
+    for (const [i, line] of text.entries()) {
+      if (i) await page.keyboard.press('Enter')
+      await page.keyboard.insertText(line)
+    }
+    if (font) {
+      await textPanel(page).getByRole('button', { name: /^Font:/ }).click()
+      await textPanel(page).getByLabel('Find a font').fill(font)
+      await textPanel(page).getByRole('option', { name: 'Frank Ruhl Libre' }).click()
+      await expect(textPanel(page).getByRole('button', { name: 'Font: Frank Ruhl Libre' })).toBeVisible()
+    }
+    // Inside the dashed frame drawn around text being typed (a box that grows has room outside it).
+    const typed = (await box.boundingBox())!
+    const inset = wide ? 4 : 25
+    const inside = { x: Math.round(typed.x) + inset, y: Math.round(typed.y) + 4, width: Math.round(typed.width) - 2 * inset, height: Math.round(typed.height) - 8 }
+    const whileTyping = (await page.screenshot({ clip: inside })).toString('base64')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('b')
+    await page.mouse.move(5, 5)
+    await expect(page.getByRole('toolbar')).toContainText('Brush')
+    const { ink, different } = await compareShots(page, whileTyping, (await page.screenshot({ clip: inside })).toString('base64'))
+    expect(ink).toBeGreaterThan(500)
+    expect(different / ink, `${different} of ${ink} ink pixels moved`).toBeLessThan(0.05)
+  })
+}
+
 test('even edges stretch a line with numbers and English in it exactly as shown while typing', async ({ page }) => {
   const size = await newDesign(page, 500, 400)
   await page.addStyleTag({ content: '[aria-label="Type your text"] { caret-color: transparent !important; } [data-typing-handles] { display: none; }' })
@@ -517,9 +560,9 @@ test('picked words get their own font, boldness and color, exactly as shown whil
   await expect(box.locator('[data-look]')).toHaveText(['Sale', 'only!'])
   await expect(box).toHaveText('Sale שבת שלום today only!')
 
-  // Inside the dashed frame drawn around text being typed.
+  // Inside the dashed frame drawn around text being typed (the box has room for a letter outside it).
   const typed = (await box.boundingBox())!
-  const inside = { x: typed.x + 3, y: typed.y + 3, width: typed.width - 6, height: typed.height - 6 }
+  const inside = { x: typed.x + 25, y: typed.y + 3, width: typed.width - 50, height: typed.height - 6 }
   const whileTyping = (await page.screenshot({ clip: inside })).toString('base64')
   await page.keyboard.press('Escape')
   await page.keyboard.press('b')
@@ -804,7 +847,7 @@ test('raised and lowered letters (m², H₂O) look exactly as shown while typing
   await page.keyboard.press('End')
 
   const typed = (await box.boundingBox())!
-  const inside = { x: typed.x + 3, y: typed.y + 3, width: typed.width - 6, height: typed.height - 6 }
+  const inside = { x: typed.x + 25, y: typed.y + 3, width: typed.width - 50, height: typed.height - 6 }
   const whileTyping = (await page.screenshot({ clip: inside })).toString('base64')
   await page.keyboard.press('Escape')
   await page.keyboard.press('b')
@@ -909,6 +952,168 @@ test('words in Hebrew have no capitals, so the letter buttons stay away', async 
   await expect(textPanel(page).getByRole('button', { name: 'All capitals', exact: true })).toHaveCount(0)
 })
 
+test('undo while typing goes back word by word and look by look, and redo brings it all back', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  const box = typingBox(page)
+  await page.keyboard.type('Hello big world')
+  await page.keyboard.press('Control+Shift+ArrowLeft')
+  await textPanel(page).getByRole('button', { name: 'Italic' }).click()
+  await expect(box.locator('[data-look]')).toHaveText('world')
+  await page.keyboard.press('End')
+  await page.keyboard.type('!')
+
+  await page.keyboard.press('Control+z')
+  await expect(box).toHaveText('Hello big world')
+  await page.keyboard.press('Control+z')
+  await expect(box.locator('[data-look]')).toHaveCount(0)
+  await expect(box).toHaveText('Hello big world')
+  // The Undo button goes through the same steps, and typing goes on.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(box).toHaveText('Hello big ')
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await page.keyboard.press('Control+Shift+z')
+  await page.keyboard.press('Control+Shift+z')
+  await expect(box).toHaveText('Hello big world!')
+  await expect(box.locator('[data-look]')).toHaveText('world!')
+  await page.keyboard.press('Escape')
+  expect(await layerNames(page)).toEqual(['Hello big world!'])
+})
+
+test('after a button or slider in a panel, typing goes on in the text instead of switching tools', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  const box = typingBox(page)
+  await page.keyboard.type('One ')
+  await textPanel(page).getByRole('button', { name: 'Italic' }).click()
+  await page.keyboard.type('book ')
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await page.keyboard.type('gem ')
+  await textPanel(page).getByRole('slider', { name: 'Boldness' }).focus()
+  await page.keyboard.press('End')
+  await page.keyboard.type('hat')
+  await expect(box).toHaveText('One book gem hat')
+  await expect(box).toBeFocused()
+  await page.keyboard.press('Escape')
+  expect(await layerNames(page)).toEqual(['One book gem hat'])
+})
+
+test('a word a phone keyboard is still putting together shows whole, and is kept when you click away', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 300, 100)
+  const keyboard = await page.context().newCDPSession(page)
+  await keyboard.send('Input.imeSetComposition', { text: 'שלום', selectionStart: 4, selectionEnd: 4 })
+  await expect(typingBox(page)).toHaveText('שלום')
+  // The box is as wide as the whole word (it used to stay one letter wide).
+  expect((await typingBox(page).boundingBox())!.width).toBeGreaterThan(60)
+  await clickAt(page, size, 60, 250)
+  expect(await layerNames(page)).toEqual(['שלום'])
+})
+
+test('the size box can be emptied to type a new size', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  await page.keyboard.type('Big')
+  const field = textPanel(page).getByLabel('Text size in pixels')
+  await field.click()
+  await page.keyboard.press('End')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace')
+  await page.keyboard.type('72')
+  await expect(field).toHaveValue('72')
+  await expect(typingBox(page)).toHaveCSS('font-size', '72px')
+})
+
+test('shortcuts for the whole program work while typing, and Ctrl+S saves the design with the words', async ({ page }) => {
+  const size = await newDesign(page, 500, 400)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  await page.keyboard.type('Hello')
+  const zoom = page.getByRole('button', { name: 'Zoom level' })
+  await page.keyboard.press('Control+Equal')
+  await expect(zoom).not.toHaveText('100%')
+  await page.keyboard.type(' you')
+  await expect(typingBox(page)).toHaveText('Hello you')
+  await page.keyboard.press('Control+k')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await expect(typingBox(page)).toBeFocused()
+  await page.keyboard.press('Control+s')
+  await expect(page.getByRole('dialog', { name: 'Download your design' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: 'Layer: Hello you' })).toBeVisible()
+})
+
+test('how solid a text is and its lock, changed while typing, stay after typing', async ({ page }) => {
+  const size = await newDesign(page, 500, 400)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  await page.keyboard.type('First')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('End')
+  await page.keyboard.type('!')
+  const solid = page.getByRole('slider', { name: 'How solid' })
+  await solid.focus()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowRight')
+  const chosen = await solid.inputValue()
+  await page.getByRole('button', { name: 'Lock First' }).click()
+  await clickAt(page, size, 450, 350)
+  await expect(page.getByRole('button', { name: 'Unlock First!' })).toBeVisible()
+  await expect(solid).toHaveValue(chosen)
+})
+
+test('a link asked for while typing goes on the words being typed', async ({ page }) => {
+  const size = await newDesign(page, 500, 400)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  await page.keyboard.type('First')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 250)
+  await page.keyboard.type('Second')
+  const chooseLink = async () => {
+    await page.getByRole('button', { name: 'Menu' }).click()
+    await page.getByRole('menuitem', { name: 'Link to a website…' }).click()
+  }
+  await chooseLink()
+  const field = page.getByRole('dialog').getByRole('textbox')
+  await field.fill('https://example.com')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Layer: Second' }).click()
+  await chooseLink()
+  await expect(field).toHaveValue('example.com')
+})
+
+test('undoing further back than the typing never loses the words: redo brings them all back', async ({ page }) => {
+  const size = await newDesign(page, 500, 400)
+  const names = () => page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: / }).allTextContents()
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  await page.keyboard.type('שלום עולם')
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z')
+  await expect(typingBox(page)).toHaveCount(0)
+  await expect.poll(names).toEqual([])
+  await page.keyboard.press('Control+y')
+  await expect.poll(names).toEqual(['שלום עולם'])
+  // Text typed in again goes back to how it was, not away.
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('End')
+  await page.keyboard.type('!')
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
+  await expect(typingBox(page)).toHaveCount(0)
+  await expect.poll(names).toEqual(['שלום עולם'])
+  await page.keyboard.press('Control+y')
+  await expect.poll(names).toEqual(['שלום עולם!'])
+})
+
 for (const [way, wrapped] of [['in a box', true], ['on lines of their own', false]] as const) {
   test(`one text with bigger, smaller and bold words, a centered heading and a line on the far side, ${way}, exactly as shown while typing`, async ({ page }) => {
     const size = await newDesign(page, 560, 460)
@@ -973,7 +1178,9 @@ for (const [way, wrapped] of [['in a box', true], ['on lines of their own', fals
     const typed = (await box.boundingBox())!
     // The big words make their own lines taller, so the text is taller than four lines (or more, wrapped).
     expect(typed.height).toBeGreaterThan(usual * 1.2 * 5.2)
-    const clip = { x: typed.x + 3, y: typed.y + 3, width: typed.width - 6, height: typed.height - 6 }
+    // Text that isn't in a box has room for more letters at both sides, past its dashed outline.
+    const side = wrapped ? 3 : usual + 3
+    const clip = { x: typed.x + side, y: typed.y + 3, width: typed.width - 2 * side, height: typed.height - 6 }
     const whileTyping = (await page.screenshot({ clip })).toString('base64')
     await page.keyboard.press('Escape')
     await page.keyboard.press('b')

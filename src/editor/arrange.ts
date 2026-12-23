@@ -2,6 +2,7 @@ import { textInBox } from '../text/textLayer.ts'
 import { createCanvas, getContext2d } from './document.ts'
 import { cachedContentBounds } from './pixels.ts'
 import { polygonBounds, unionRect } from './geometry.ts'
+import { withPixels } from './objects.ts'
 import { applyAffine, boxCorners, boxFromRect, boxMatrix, normalizeAngle, type TransformBox } from './transform.ts'
 import type { Layer, PixelLayer } from './types.ts'
 import { tableInBox } from './table.ts'
@@ -59,7 +60,7 @@ export function placeInBox(layer: Layer, box: TransformBox): Layer {
   if (!content) return layer
   const canvas = createCanvas(content.width, content.height)
   getContext2d(canvas).drawImage(layer.canvas, layer.x - content.x, layer.y - content.y)
-  return { ...layer, canvas, x: content.x, y: content.y, box }
+  return { ...withPixels(layer, canvas, content.x, content.y), box }
 }
 
 // The layer slid by whole pixels.

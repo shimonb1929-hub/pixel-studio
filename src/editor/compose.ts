@@ -2,10 +2,10 @@ import { isNeutral } from './adjust.ts'
 import { adjustArea, renderAdjusted } from './adjustSession.ts'
 import { createCanvas, getContext2d, layerFromCanvas, MAX_LAYER_SIDE } from './document.ts'
 import { cropDocument } from './documentOps.ts'
-import { unionRect, type Rect } from './geometry.ts'
+import { intersectRect, unionRect, type Rect } from './geometry.ts'
 import { tidyGroups } from './layers.ts'
 import { drawWithEffects, effectsReach, type DrawOptions, type LayerEffects } from './effects.ts'
-import { drawLayerContent, layerBounds, layerPixels } from './objects.ts'
+import { drawLayerContent, layerBounds, layerPixels, partsOverlap } from './objects.ts'
 import { scaledSize } from './pictureSize.ts'
 import { layerVersion } from './pixelVersion.ts'
 import type { EditorDocument, Layer } from './types.ts'
@@ -48,8 +48,17 @@ export function drawLayer(ctx: CanvasRenderingContext2D, doc: EditorDocument, la
     const bounds = { x, y, width: canvas.width, height: canvas.height }
     drawWithEffects(ctx, layer.effects, layer.blend, bounds, (c) => c.drawImage(canvas, x, y), canvas, 0, options)
   } else {
-    drawWithEffects(ctx, layer.effects, layer.blend, layerBounds(layer), (c) => drawLayerContent(c, layer), layer, layerVersion(layer), options)
+    drawWithEffects(ctx, layer.effects, layer.blend, layerBounds(layer), (c) => drawLayerContent(c, layer), layer, layerVersion(layer), { ...options, together: partsOverlap(layer) })
   }
+}
+
+// Where a layer shows: its box, what its adjustments and effects reach, within the page.
+export function layerArea(doc: EditorDocument, layer: Layer, page: Rect): Rect | null {
+  let bounds = layerBounds(layer)
+  const adjusted = adjustedLayer(doc, layer)
+  if (adjusted) bounds = unionRect(bounds, { x: adjusted.x, y: adjusted.y, width: adjusted.canvas.width, height: adjusted.canvas.height })!
+  const reach = effectsReach(layer.effects)
+  return intersectRect({ x: bounds.x - reach, y: bounds.y - reach, width: bounds.width + 2 * reach, height: bounds.height + 2 * reach }, page)
 }
 
 // Merges the page and all visible layers into a single canvas. A see-through page stays
@@ -108,12 +117,15 @@ export function layersPicture(doc: EditorDocument, layers: Layer[]): { canvas: H
   const { x, y, width, height } = area
   const canvas = createCanvas(width, height)
   const ctx = getContext2d(canvas)
+  // Undone afterwards, so later painting on the joined picture lands where it should.
+  ctx.save()
   ctx.imageSmoothingQuality = 'high'
   ctx.translate(-x, -y)
   for (const layer of joined) {
     ctx.globalAlpha = layer.opacity
     drawLayer(ctx, doc, layer)
   }
+  ctx.restore()
   return { canvas, x, y }
 }
 
@@ -155,9 +167,11 @@ export function mergeLayers(doc: EditorDocument, ids: string[], name: string): E
   const top = joined[joined.length - 1]
   const merged = layerFromCanvas(name, picture.canvas, picture.x, picture.y)
   const gone = new Set(joined.map((l) => l.id))
+  // Parts of one group, joined, stay in it.
+  const group = joined.every((l) => l.group?.id === top.group?.id) ? top.group : undefined
   const layers: Layer[] = []
   for (const layer of doc.layers) {
-    if (layer === top) layers.push(merged)
+    if (layer === top) layers.push(group ? { ...merged, group } : merged)
     else if (!gone.has(layer.id)) layers.push(layer)
   }
   return tidyGroups({ ...doc, layers, activeLayerId: merged.id })

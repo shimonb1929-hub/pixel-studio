@@ -34,19 +34,10 @@ function sameAs(doc: EditorDocument, kept: Snapshot | null): boolean {
 }
 
 // True if only the chosen layer differs, which on its own isn't a reason to start keeping a design.
-function onlyLayerChoiceChanged(doc: EditorDocument, kept: Snapshot): boolean {
-  const before = kept.doc
-  return (
-    doc.layers === before.layers &&
-    doc.background === before.background &&
-    doc.pageGradient === before.pageGradient &&
-    doc.video === before.video &&
-    doc.selection === before.selection &&
-    doc.name === before.name &&
-    doc.width === before.width &&
-    doc.height === before.height &&
-    doc.layers.every((layer, i) => layerVersion(layer) === kept.versions[i])
-  )
+export function onlyLayerChoiceChanged(doc: EditorDocument, kept: Snapshot): boolean {
+  const parts = new Set([...Object.keys(doc), ...Object.keys(kept.doc)] as (keyof EditorDocument)[])
+  parts.delete('activeLayerId')
+  return [...parts].every((part) => doc[part] === kept.doc[part]) && doc.layers.every((layer, i) => layerVersion(layer) === kept.versions[i])
 }
 
 export interface Autosave {
@@ -62,7 +53,9 @@ export interface Autosave {
   stop: () => void
 }
 
-export function useAutosave(editor: Editor): Autosave {
+// `unfinished` is something being worked on that isn't in the design yet (words being typed), and
+// `withUnfinished` gives the design as it would be with it, so it is saved along the way too.
+export function useAutosave(editor: Editor, unfinished: unknown, withUnfinished: (doc: EditorDocument) => EditorDocument): Autosave {
   const [status, setStatus] = useState<SaveStatus | null>(null)
   const statusRef = useRef(status)
   useLayoutEffect(() => {
@@ -72,6 +65,10 @@ export function useAutosave(editor: Editor): Autosave {
   const editorRef = useRef(editor)
   useLayoutEffect(() => {
     editorRef.current = editor
+  })
+  const withUnfinishedRef = useRef(withUnfinished)
+  useLayoutEffect(() => {
+    withUnfinishedRef.current = withUnfinished
   })
   const activeIdRef = useRef<string | null>(null)
   const keptRef = useRef<Snapshot | null>(null)
@@ -86,7 +83,7 @@ export function useAutosave(editor: Editor): Autosave {
 
   function current(): EditorDocument | null {
     const doc = editorRef.current.getDoc()
-    return doc && doc.id === activeIdRef.current ? doc : null
+    return doc && doc.id === activeIdRef.current ? withUnfinishedRef.current(doc) : null
   }
 
   function schedule() {
@@ -159,7 +156,7 @@ export function useAutosave(editor: Editor): Autosave {
     setStatus((s) => (s === 'saving' ? s : 'unsaved'))
     schedule()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor.doc, editor.revision])
+  }, [editor.doc, editor.revision, unfinished])
 
   // Switching to another tab or closing the window saves right away, without waiting.
   useEffect(() => {

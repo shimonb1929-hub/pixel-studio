@@ -1,6 +1,7 @@
 import { Check, Languages } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { languageInfo, LANGUAGES, setLanguage, t, type Language, useLanguage } from '../i18n/i18n.ts'
+import { useEscape } from '../hooks/useEscape.ts'
 import { Tooltip } from './Tooltip.tsx'
 
 // Picks the language of the whole app. Each language is named in its own words, so anyone can
@@ -15,14 +16,10 @@ export function LanguagePicker({ compact = false }: { compact?: boolean }) {
     const onPointerDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false)
     window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKey)
-    }
+    return () => window.removeEventListener('pointerdown', onPointerDown)
   }, [open])
+  useEscape(open, () => setOpen(false))
 
   function choose(id: Language) {
     setOpen(false)

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { designPixel, drag, expectDesignSize, newDesign, screenPoint, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectDesignSize, newDesign, screenPoint, type Size } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const pagePanel = (page: Page) => page.getByRole('region', { name: 'Page' })
@@ -68,6 +68,27 @@ test('the page can be a gradient, turned with the dots on it, and it comes back 
   await pagePanel(page).getByRole('radio', { name: 'Color' }).click()
   await expect(page.getByRole('slider', { name: 'Gradient end' })).toBeHidden()
   expect(distance(await designPixel(page, size, 10, 150), await designPixel(page, size, 390, 150))).toBeLessThan(4)
+})
+
+test('where a page gradient fades out, a JPG shows white, never black', async ({ page }) => {
+  await newDesign(page)
+  await page.keyboard.press('v')
+  await page.getByRole('button', { name: 'Page', exact: true }).click()
+  await pagePanel(page).getByRole('radio', { name: 'Gradient' }).click()
+  // The first color, at the top, faded out completely.
+  await pagePanel(page).getByRole('slider', { name: 'See-through' }).focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Control+s')
+  const dialog = page.getByRole('dialog', { name: 'Download your design' })
+  await dialog.getByRole('radio', { name: /JPG/ }).click()
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download' }).click()])
+  const top = await page.evaluate(async (base64) => {
+    const picture = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${base64}`)).blob())
+    const ctx = new OffscreenCanvas(picture.width, picture.height).getContext('2d')!
+    ctx.drawImage(picture, 0, 0)
+    return Array.from(ctx.getImageData(200, 1, 1, 1).data)
+  }, readFileSync((await download.path())!).toString('base64'))
+  expect(distance(top, [255, 255, 255])).toBeLessThan(12)
 })
 
 test('a shape gradient turns with the dots on the shape', async ({ page }) => {
@@ -199,4 +220,47 @@ test('letters can have a gradient, turned with the dots, kept while typing and i
     const colors = await row()
     return colors.length > 10 ? distance(...ends(colors)) : 999
   }).toBeLessThan(6)
+})
+
+test('Fill on a gradient page gives it one color', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('v')
+  await page.getByRole('button', { name: 'Page', exact: true }).click()
+  await pagePanel(page).getByRole('radio', { name: 'Gradient' }).click()
+  await page.keyboard.press('g')
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await clickAt(page, size, 200, 150)
+  const green = [34, 197, 94]
+  await expect.poll(async () => distance(await designPixel(page, size, 200, 10), green)).toBeLessThan(4)
+  expect(distance(await designPixel(page, size, 200, 290), green)).toBeLessThan(4)
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => distance(await designPixel(page, size, 200, 10), await designPixel(page, size, 200, 290))).toBeGreaterThan(40)
+})
+
+test('Fill on letters with a gradient gives them one color', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 40, 150)
+  await page.keyboard.insertText('HHHHHHHH')
+  await page.keyboard.press('Escape')
+  const textPanel = page.getByRole('region', { name: 'Text' })
+  await textPanel.getByLabel('Text size in pixels').fill('80')
+  await textPanel.getByLabel('Text size in pixels').press('Enter')
+  await page.keyboard.press('v')
+  await textPanel.getByRole('radio', { name: 'Gradient' }).click()
+  const end = page.getByRole('slider', { name: 'Gradient end' })
+  await end.focus()
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowLeft')
+  await expect(end).toHaveAttribute('aria-valuenow', '0')
+  const start = (await page.getByRole('slider', { name: 'Gradient start' }).boundingBox())!
+  const stop = (await end.boundingBox())!
+
+  await page.keyboard.press('g')
+  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await page.mouse.click((start.x + stop.x) / 2 + start.width / 2, (start.y + stop.y) / 2 + start.height / 2)
+  const green = [34, 197, 94]
+  await expect.poll(async () => {
+    const colors = await letterRow(page, size)
+    return colors.length > 10 ? Math.max(...ends(colors).map((c) => distance(c, green))) : 999
+  }).toBeLessThan(12)
 })

@@ -1,5 +1,12 @@
 @import 'tailwindcss';
 
+/* The tools are in a column at the side: everywhere but on a phone held upright (see PHONE_SCREEN). */
+@custom-variant side {
+  @media (width >= 48rem), (width >= 35rem) and (height <= 500px) {
+    @slot;
+  }
+}
+
 @theme {
   --font-sans: 'Inter Variable', 'Pixel UI Hebrew', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
@@ -54,6 +61,16 @@ button:focus-visible,
 [role='option']:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
+}
+
+/* A small handle on the design answers a fingertip that lands next to it. `--reach` is how far on
+   each side, when it must leave room for what it sits on. */
+@media (pointer: coarse) {
+  .finger-reach::after {
+    content: '';
+    position: absolute;
+    inset: var(--reach, -12px);
+  }
 }
 
 input[type='range'] {

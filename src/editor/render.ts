@@ -1,8 +1,9 @@
 import { isNeutral } from './adjust.ts'
 import { previewParts } from './adjustSession.ts'
 import { drawWithEffects } from './effects.ts'
-import { polygonBounds, unionRect, type Rect } from './geometry.ts'
-import { drawHidden, drawLayerContent, layerBounds, layerPixels } from './objects.ts'
+import { createCanvas, getContext2d, layerFromCanvas } from './document.ts'
+import { polygonBounds, snapRect, unionRect, type Rect } from './geometry.ts'
+import { drawHidden, drawLayerContent, layerBounds, layerPixels, partsOverlap } from './objects.ts'
 import { layerVersion } from './pixelVersion.ts'
 import { drawingScreen, sharpVersion } from './sharp.ts'
 import { applyAffine, type Affine } from './transform.ts'
@@ -267,6 +268,22 @@ function partsBounds(parts: RenderPart[]): Rect {
   return bounds ?? { x: 0, y: 0, width: 0, height: 0 }
 }
 
+// What stands in for a layer's own pixels (being painted on, a part being moved), with the layer's
+// adjustments over it, so it looks the same as it will when it's kept.
+function partsAdjusted(doc: EditorDocument, layer: Layer, parts: RenderPart[], screenScale: number): RenderPart[] {
+  if (!layer.adjust || isNeutral(layer.adjust) || parts.length === 0) return parts
+  let picture: { canvas: HTMLCanvasElement; x: number; y: number } = parts[0]
+  if (parts.length > 1 || parts[0].transform) {
+    const { x, y, width, height } = snapRect(partsBounds(parts))
+    const canvas = createCanvas(Math.max(1, width), Math.max(1, height))
+    const ctx = getContext2d(canvas)
+    ctx.translate(-x, -y)
+    drawParts(ctx, parts)
+    picture = { canvas, x, y }
+  }
+  return previewParts({ ...doc, selection: null }, layerFromCanvas(layer.name, picture.canvas, picture.x, picture.y), layer.adjust, screenScale)
+}
+
 // The design's layers, put together on their own, at screen size.
 let pageBuffer: HTMLCanvasElement | null = null
 function pageCanvas(width: number, height: number): HTMLCanvasElement {
@@ -420,7 +437,7 @@ export function renderScene(
       if (override && 'parts' in override && override.layerId === layer.id) {
         if (layer.visible && layer.opacity > 0) {
           target.globalAlpha = layer.opacity
-          const parts = override.parts
+          const parts = partsAdjusted(doc, layer, override.parts, screenScale)
           drawWithEffects(target, layer.effects, layer.blend, partsBounds(parts), (c) => drawHidden(c, layer, partsBounds(parts), (h) => drawParts(h, parts)), parts, 0)
         }
         continue
@@ -431,7 +448,7 @@ export function renderScene(
       if (adjusted) drawWithEffects(target, layer.effects, layer.blend, partsBounds(adjusted), (c) => drawParts(c, adjusted), adjusted, 0)
       // Effects are worked out again once a sharp copy is ready. (The screen's count never matches
       // a download's, so a download never reuses what the screen drew before the copy was ready.)
-      else drawWithEffects(target, layer.effects, layer.blend, layerBounds(layer), (c) => drawLayerContent(c, layer), layer, layerVersion(layer) + (sharpVersion() + 1) * 1e6)
+      else drawWithEffects(target, layer.effects, layer.blend, layerBounds(layer), (c) => drawLayerContent(c, layer), layer, layerVersion(layer) + (sharpVersion() + 1) * 1e6, { together: partsOverlap(layer) })
     }
   })
   target.restore()

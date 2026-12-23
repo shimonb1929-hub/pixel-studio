@@ -9,7 +9,7 @@ export function activeLayer(doc: EditorDocument): Layer | undefined {
   return doc.layers.find((layer) => layer.id === doc.activeLayerId)
 }
 
-// "Drawing 4" when the highest numbered drawing so far is "Drawing 3".
+// "Drawing 4" when the highest numbered drawing so far is "Drawing 3", in the app's language.
 export function nextLayerName(layers: Layer[]): string {
   return nextNumberedName(t('Drawing'), layers.map((l) => l.name))
 }

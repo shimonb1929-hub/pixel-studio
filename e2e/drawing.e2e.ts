@@ -269,3 +269,41 @@ test('the brush settings fit on common laptop screens', async ({ page }) => {
     }
   }
 })
+
+test('the color picker takes the color you see: mixed colors and shadows too', async ({ page }) => {
+  const size = await newDesign(page)
+  const block = async (color: string, from: [number, number], to: [number, number]) => {
+    await page.getByRole('button', { name: color, exact: true }).click()
+    await page.keyboard.press('m')
+    await drag(page, size, [from, to])
+    await page.keyboard.press('Alt+Backspace')
+    await page.keyboard.press('Control+d')
+  }
+  await block('Blue', [100, 100], [300, 200])
+  await page.getByRole('button', { name: 'New layer' }).click()
+  await block('Yellow', [150, 50], [250, 250])
+  await page.keyboard.press('v')
+  const effects = page.getByRole('region', { name: 'Effects' }).getByRole('button', { name: /^Effects:/ })
+  if ((await effects.getAttribute('aria-expanded')) !== 'true') await effects.click()
+  await page.getByLabel("Mix with what's below").selectOption('multiply')
+  const pickAt = async (x: number, y: number) => {
+    await page.keyboard.press('i')
+    await clickAt(page, size, x, y)
+    const seen = (await designPixel(page, size, x, y)).slice(0, 3)
+    // A soft shadow is drawn finer on a sharp screen, so a spot in it may be a hair lighter or darker.
+    const code = page.getByLabel('Color code')
+    const apart = async () => {
+      const hex = await code.inputValue()
+      return Math.max(...seen.map((v, i) => Math.abs(v - parseInt(hex.slice(i * 2, i * 2 + 2), 16))))
+    }
+    await expect.poll(apart).toBeLessThanOrEqual(4)
+    return code.inputValue()
+  }
+  // Yellow over blue looks dark; that is the color to get, not the yellow.
+  expect(await pickAt(200, 150)).not.toBe('FACC15')
+  await page.keyboard.press('v')
+  await page.getByRole('radio', { name: 'Soft shadow' }).click()
+  await expect.poll(async () => (await designPixel(page, size, 200, 254))[0]).toBeLessThan(240)
+  expect(await pickAt(200, 254)).not.toBe('FFFFFF')
+  await pickAt(200, 150)
+})
