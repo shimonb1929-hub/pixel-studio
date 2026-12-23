@@ -349,3 +349,19 @@ test('creative looks: two colors, fewer colors, flip colors, speed blur and focu
   await page.keyboard.press('Enter')
   await expect(await undoTip(page)).toContainText('Undo speed blur')
 })
+
+test('a look being tried stays when the layer is locked', async ({ page }) => {
+  const size = await blueDesign(page)
+  await page.getByRole('button', { name: 'Adjust tool' }).click()
+  await page.getByRole('radio', { name: 'Black & white' }).click()
+  await expectPixel(page, size, 200, 150, isGray, 'black and white preview')
+  await page.getByRole('button', { name: 'Layer: Drawing 1' }).hover()
+  await page.getByRole('button', { name: 'Lock Drawing 1' }).click()
+  await expect(page.getByRole('button', { name: 'Unlock Drawing 1' })).toBeAttached()
+  expect(isGray(await designPixel(page, size, 200, 150))).toBe(true)
+  await expect(page.getByRole('radio', { name: 'Black & white' })).toHaveAttribute('aria-checked', 'true')
+  // It is still there to be kept.
+  await page.keyboard.press('Enter')
+  await expect(await undoTip(page)).toContainText('Undo black & white look')
+  expect(isGray(await designPixel(page, size, 200, 150))).toBe(true)
+})

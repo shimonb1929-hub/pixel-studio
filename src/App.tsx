@@ -721,8 +721,9 @@ export default function App() {
   // changed in its pixels.
   const adjustWhole = !doc?.selection
   const storedAdjust = adjustWhole && adjustLayer?.adjust ? adjustLayer.adjust : NO_ADJUSTMENTS
+  // They stay while something else about the layer changes (its name, its lock, an effect).
   const adjustments =
-    adjustEdit && adjustEdit.layer === adjustLayer && adjustEdit.selection === (doc?.selection ?? null) ? adjustEdit.settings : storedAdjust
+    adjustEdit && adjustLayer && adjustEdit.layer.id === adjustLayer.id && (adjustEdit.layer.adjust ?? null) === (adjustLayer.adjust ?? null) && adjustEdit.selection === (doc?.selection ?? null) ? adjustEdit.settings : storedAdjust
   const adjustChanged = !!adjustLayer && !sameAdjustments(adjustments, storedAdjust)
   const setAdjustments = (settings: Adjustments) => {
     const d = current()
