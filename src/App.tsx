@@ -4404,7 +4404,7 @@ export default function App() {
           onContextMenu={openDesignMenu}
           onPointerDownCapture={(event) => !(event.target as HTMLElement).closest('[data-quickbar]') && setPressing(true)}
           // The start screen sits on the bright room itself; the table with its dots appears with a design.
-          className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${doc ? 'rounded-card border border-line bg-workspace shadow-card' : ''}`}
+          className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${doc ? 'touch-none rounded-card border border-line bg-workspace shadow-card' : ''}`}
           style={doc ? DOT_BACKGROUND : undefined}
         >
           {doc ? (

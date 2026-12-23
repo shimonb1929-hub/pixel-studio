@@ -172,18 +172,26 @@ export function rotateBox90(box: TransformBox, direction: 1 | -1): TransformBox 
   return { ...box, rotation: normalizeAngle(box.rotation + (direction * Math.PI) / 2) }
 }
 
-// Which handle (if any) is under a design point. Sizes are in screen pixels, turned into design
-// pixels with the zoom, so handles are just as easy to grab at any zoom.
 // Which handles a box has on its sides: all four, none (only corners), or just left and right
 // (text, whose height always fits its lines).
 export type EdgeHandles = boolean | 'sides'
 
-export function hitHandle(box: TransformBox, point: Point, zoom: number, options: { rotate: boolean; edges?: EdgeHandles }): Handle | null {
-  const grab = 9 / zoom
-  if (options.rotate) {
-    const knob = rotationKnob(box, zoom)
-    if (Math.hypot(point.x - knob.x, point.y - knob.y) <= grab) return 'rotate'
-  }
+// How close (in screen pixels) the mouse has to be to a handle to grab it.
+export const HANDLE_REACH = 9
+// How far outside a corner dragging still turns the box, in screen pixels.
+const TURN_REACH = 27
+
+// Which handle (if any) is under a design point. Sizes are in screen pixels, turned into design
+// pixels with the zoom, so handles are just as easy to grab at any zoom. A finger needs more `reach`
+// than a mouse; inside a small box it's kept shorter, so there is always a middle left to move it by.
+export function hitHandle(box: TransformBox, point: Point, zoom: number, options: { rotate: boolean; edges?: EdgeHandles; reach?: number }): Handle | null {
+  const reach = options.reach ?? HANDLE_REACH
+  const local = rotate(point.x - box.cx, point.y - box.cy, -box.rotation)
+  const inside = Math.abs(local.x) <= Math.abs(box.width) / 2 && Math.abs(local.y) <= Math.abs(box.height) / 2
+  const roomy = (Math.min(Math.abs(box.width), Math.abs(box.height)) * zoom) / 4
+  const grab = (inside ? Math.max(Math.min(reach, HANDLE_REACH), Math.min(reach, roomy)) : reach) / zoom
+  const knob = options.rotate ? rotationKnob(box, zoom) : null
+  const toKnob = knob ? Math.hypot(point.x - knob.x, point.y - knob.y) : Infinity
   // The nearest handle wins, corners first, so small boxes still resize from the handle under the pointer.
   let nearest: Handle | null = null
   let nearestDistance = grab
@@ -199,14 +207,14 @@ export function hitHandle(box: TransformBox, point: Point, zoom: number, options
       nearestDistance = distance
     }
   }
+  if (toKnob <= grab && (nearest === null || toKnob < nearestDistance)) return 'rotate'
   if (nearest) return nearest
-  const local = rotate(point.x - box.cx, point.y - box.cy, -box.rotation)
-  if (Math.abs(local.x) <= Math.abs(box.width) / 2 && Math.abs(local.y) <= Math.abs(box.height) / 2) return 'move'
+  if (inside) return 'move'
   // Just outside a corner, dragging turns the box, like in most design programs.
   if (options.rotate) {
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const p = boxPoint(box, sx, sy)
-      if (Math.hypot(point.x - p.x, point.y - p.y) <= grab * 3) return 'rotate'
+      if (Math.hypot(point.x - p.x, point.y - p.y) <= TURN_REACH / zoom) return 'rotate'
     }
   }
   return null

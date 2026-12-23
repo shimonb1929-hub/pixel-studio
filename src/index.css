@@ -54,6 +54,16 @@ button:focus-visible,
   outline-offset: 2px;
 }
 
+/* A small handle on the design answers a fingertip that lands next to it. `--reach` is how far on
+   each side, when it must leave room for what it sits on. */
+@media (pointer: coarse) {
+  .finger-reach::after {
+    content: '';
+    position: absolute;
+    inset: var(--reach, -12px);
+  }
+}
+
 input[type='range'] {
   accent-color: var(--color-accent);
 }

@@ -72,7 +72,7 @@ export function GradientHandles({ box, gradient, viewport, onChange }: GradientH
           aria-valuemax={359}
           aria-valuenow={gradient.angle}
           aria-valuetext={`${gradient.angle}°`}
-          className="h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(27,29,35,0.55),0_1px_4px_rgba(0,0,0,0.3)] active:cursor-grabbing"
+          className="finger-reach h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(27,29,35,0.55),0_1px_4px_rgba(0,0,0,0.3)] active:cursor-grabbing"
           style={{ background: color }}
           onPointerDown={(event) => {
             event.stopPropagation()
