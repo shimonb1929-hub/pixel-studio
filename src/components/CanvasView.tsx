@@ -26,7 +26,7 @@ import {
   type SelectionMode,
   type SelectionShape,
 } from '../editor/selection.ts'
-import { StrokeSession, type InputPoint, type StrokeResult } from '../editor/stroke.ts'
+import { StrokeSession, type InputPoint, type StrokeMask, type StrokeResult } from '../editor/stroke.ts'
 import { PushSession, type PushSettings } from '../editor/push.ts'
 import {
   boxCorners,
@@ -790,6 +790,13 @@ function drawDashedBox(ctx: CanvasRenderingContext2D, box: TransformBox, viewpor
   ctx.setLineDash([])
 }
 
+// Keeps brush strokes to the selected area, if there is one.
+function selectionMask(doc: EditorDocument): StrokeMask | null {
+  if (!doc.selection) return null
+  const { mask, bounds } = selectionInfo(doc.selection, doc.width, doc.height)
+  return { canvas: mask, x: 0, y: 0, bounds: bounds ?? { x: 0, y: 0, width: 0, height: 0 } }
+}
+
 // The design dimmed everywhere a selection leaves out, fading along a soft edge. Kept per selection,
 // since the dashed outline is drawn again many times a second.
 const dimmed = new WeakMap<Selection, HTMLCanvasElement>()
@@ -1504,7 +1511,7 @@ export function CanvasView(props: CanvasViewProps) {
     const offset = clone.aligned && clone.offset ? clone.offset : { x: source.point.x - Math.round(point.x), y: source.point.y - Math.round(point.y) }
     if (clone.aligned && !clone.offset) clone.onOffset(offset)
     const target = settleLayer(layer)
-    const mask = doc.selection ? { canvas: selectionInfo(doc.selection, doc.width, doc.height).mask, x: 0, y: 0 } : null
+    const mask = selectionMask(doc)
     const copy = { canvas: target.canvas, dx: Math.round(offset.x), dy: Math.round(offset.y) }
     const session = new StrokeSession(target, brush, '#000000', 'paint', mask, copy)
     session.begin({ ...point, pressure: pressureOf(event.nativeEvent) })
@@ -1544,7 +1551,7 @@ export function CanvasView(props: CanvasViewProps) {
     // A moved, pasted or resized layer may not cover the whole design yet; paint on a settled,
     // enlarged copy.
     const target = coverRect(settleLayer(layer), { x: 0, y: 0, width: doc.width, height: doc.height })
-    const mask = doc.selection ? { canvas: selectionInfo(doc.selection, doc.width, doc.height).mask, x: 0, y: 0 } : null
+    const mask = selectionMask(doc)
     const mode = tool === 'eraser' ? 'erase' : 'paint'
     const session = new StrokeSession(target, brush, shade ?? color, mode, mask)
     const point = { ...documentPoint(event.clientX, event.clientY), pressure: pressureOf(event.nativeEvent) }

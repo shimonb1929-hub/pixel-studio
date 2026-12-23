@@ -369,6 +369,19 @@ test('with Arrange, a click away from the selected part lets go of the selection
   expectColor(await designPixel(page, size, 200, 150), INK)
 })
 
+test('painting only outside the selected area changes nothing', async ({ page }) => {
+  const size = await newDesign(page)
+  await selectRect(page, size, 200, 150, 300, 250)
+  await page.keyboard.press('b')
+  await drag(page, size, [
+    [20, 40],
+    [120, 40],
+  ])
+  // No empty drawing is left behind, and there is nothing to undo but the selection.
+  expect(await undoLabel(page)).toContain('Undo select rectangle')
+  await expect(page.getByRole('button', { name: /^Layer: / })).toHaveCount(0)
+})
+
 test('undo keys wait until a drag is let go', async ({ page }) => {
   const size = await newDesign(page)
   await page.getByRole('button', { name: 'Red', exact: true }).click()
