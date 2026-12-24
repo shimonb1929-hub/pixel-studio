@@ -2608,7 +2608,6 @@ export default function App() {
     if (cropChanged) applyCrop()
     if (adjustChanged) applyAdjust()
     if (edgeChanged) applyEdge()
-    if (straightenPhoto.pending) straightenPhoto.apply()
     if (cleanScan.pending) cleanScan.apply()
     if (corners.pending) corners.apply()
     if (repeat.pending) applyRepeat()
