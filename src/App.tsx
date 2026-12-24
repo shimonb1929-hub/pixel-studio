@@ -2273,8 +2273,27 @@ export default function App() {
     // Every picked text's letters, so they all fit their boxes once the font is in.
     const many = textEditRef.current ? null : manyIn(current())
     const letters = many ? (current()?.layers.flatMap((l) => (many.includes(l.id) && l.kind === 'text' ? [l.text] : [])).join('') ?? '') : table ? table.cells.flat().join('') : (target?.text ?? '')
+    const edit = textEditRef.current
+    const pick = textPickRef.current
+    const active = current()?.activeLayerId
+    const ids = current() && !edit ? pickedTextIds(current()!) : []
+    const sameWords = () => textPickRef.current?.start === pick?.start && textPickRef.current?.end === pick?.end
     await loadFont({ ...base, font: id, weight }, letters || 'Aא')
-    changeTextStyle({ font: id, weight }, t('Change font'))
+    const patch = { font: id, weight }
+    const label = t('Change font')
+    const now = textEditRef.current
+    const typingOn = !!now && (table ? now.cell?.table.id === table.id : now.layer.id === target?.id)
+    if (edit ? typingOn && (!!edit.cell || sameWords()) : !now && current()?.activeLayerId === active) return changeTextStyle(patch, label)
+    // Other words were picked while the font was loading: it still goes where it was chosen for.
+    const change = (layer: TextLayer): TextLayer =>
+      edit && pick && pick.end > pick.start
+        ? changeText(layer, { spans: styleRange(layer.spans, layer.style, layer.text.length, Math.min(pick.start, layer.text.length), Math.min(pick.end, layer.text.length), patch) })
+        : changeText(layer, { style: patch })
+    if (typingOn && table) changeTextStyle(patch, label)
+    else if (typingOn) updateTextEdit(change, null)
+    else if (table) editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === table.id && l.kind === 'table' ? fitTable({ ...l, style: { ...l.style, ...patch } }) : l)) }))
+    else if (target) editor.change(label, (d) => changeTexts(d, edit ? [edit.layer.id] : ids, change))
+    else setTextDefaults((before) => ({ ...before, ...patch }))
   }
 
   // A font pointed at in the font list, shown on the picked text (once it has loaded) until the
@@ -2560,6 +2579,7 @@ export default function App() {
     if (corners.pending) corners.apply()
     if (repeat.pending) applyRepeat()
     if (steps.pending) applySteps()
+    if (collage.pending) applyCollage()
     if (next !== tool) {
       if (tool === 'move') {
         if (!applyTransform()) return
@@ -3630,6 +3650,9 @@ export default function App() {
     )
     try {
       const found = await findThing(key, picture, points, box)
+      // Another page or design was opened meanwhile: what was found isn't there.
+      const now = current()
+      if (now?.id !== d.id || pageIndex(now) !== pageIndex(d) || now.width !== d.width || now.height !== d.height) return setNotice(null)
       const ops = maskToOps(found.mask, found.width, found.height, d.width / found.width, d.height / found.height)
       const size = found.width * found.height
       let kept = 0
@@ -3681,6 +3704,10 @@ export default function App() {
       // A box just inside the edges asks for the main thing in the photo.
       const inset = Math.max(1, Math.round(Math.min(width, height) * 0.01))
       const found = await findThing(key, picture, [], [inset, inset, width - inset, height - inset])
+      // The photo was cropped, changed or taken away meanwhile: it starts again with the photo as it is now.
+      const now = current()?.layers.find((l) => l.id === layerId)
+      if (now?.kind !== 'raster') return setNotice(null)
+      if (now.canvas !== source) return void removeBackground(layerId)
       const size = found.width * found.height
       let kept = 0
       for (let i = 0; i < size; i++) kept += found.mask[i] ? 1 : 0
@@ -4077,7 +4104,7 @@ export default function App() {
       editor.change(visible ? t('Show layer') : t('Hide layer'), (d) => members.reduce((doc, l) => updateLayer(doc, l.id, { visible }), d))
     },
     renameGroup: (groupId: string, name: string) =>
-      editor.change(t('Rename layer'), (d) => ({ ...d, layers: d.layers.map((l) => (l.group?.id === groupId ? { ...l, group: { id: groupId, name } } : l)) })),
+      editor.change(t('Rename layer'), (d) => ({ ...d, layers: d.layers.map((l) => (l.group?.id === groupId ? { ...l, group: { ...l.group, name } } : l)) })),
   }
 
   const pasteHint = t('Press {keys} to paste it as a new layer.', { keys: shortcut('mod', 'V') })
@@ -4300,6 +4327,8 @@ export default function App() {
       // No area selected: the picked things themselves are copied and then taken off the design.
       const ids = targets()
       if (d && !d.selection && ids.length > 0) {
+        const only = ids.length === 1 && activeLayer(d)
+        if (only && only.locked) return problem(t('“{name}” is locked. Click its lock in the Layers panel to unlock it first.', { name: only.name }))
         const clip = takeCopy()
         if (!clip) return
         setClipboard(clip)
@@ -4513,6 +4542,7 @@ export default function App() {
       if (photoMoving) return setPhotoMoving(false), true
       if (steps.pending) return steps.cancel(), true
       if (collage.pending) return collage.cancel(), true
+      if (repeat.pending) return repeat.cancel(), true
       if (picked) return pickOne(''), true
       if (tool === 'crop' && cropChanged) return setCropEdit(null), true
       if (adjustChanged) return cancelAdjust(), true
@@ -4520,7 +4550,6 @@ export default function App() {
       if (straightenPhoto.pending) return straightenPhoto.cancel(), true
       if (cleanScan.pending) return cleanScan.cancel(), true
       if (corners.pending) return corners.cancel(), true
-      if (repeat.pending) return repeat.cancel(), true
       if (edgeShown) return setEdgeEdit(null), true
       return false
     },

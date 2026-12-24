@@ -1241,3 +1241,33 @@ test('undo while typing takes back the last thing done, looks and lists too, and
   await page.keyboard.press('Control+z')
   await expect(page.getByRole('button', { name: 'Layer: Hello world!' })).toHaveCount(0)
 })
+
+test('a font that takes a while to load goes on the words it was chosen for', async ({ page }) => {
+  const size = await newDesign(page, 600, 400)
+  let letGo = () => {}
+  const wait = new Promise<void>((resolve) => (letGo = resolve))
+  await page.route(/fredoka.*\.woff2/, async (route) => {
+    await wait
+    await route.continue()
+  })
+  for (const [words, y] of [['First', 60], ['Second', 260]] as const) {
+    await page.keyboard.press('t')
+    await clickAt(page, size, 60, y)
+    await page.keyboard.type(words)
+    await page.keyboard.press('Escape')
+  }
+  const layer = (name: string) => page.getByRole('button', { name: `Layer: ${name}` })
+  await layer('First').click()
+  await textPanel(page).getByRole('button', { name: 'Font: Heebo' }).click()
+  await textPanel(page).getByRole('option', { name: 'Fredoka' }).click()
+  await layer('Second').click()
+  const loaded = page.waitForResponse(/fredoka.*latin-wght.*\.woff2/)
+  letGo()
+  await (await loaded).finished()
+  // Time for the font to go on the words.
+  await page.waitForTimeout(500)
+  await layer('First').click()
+  await expect(textPanel(page).getByRole('button', { name: 'Font: Fredoka' })).toBeVisible()
+  await layer('Second').click()
+  await expect(textPanel(page).getByRole('button', { name: 'Font: Heebo' })).toBeVisible()
+})
