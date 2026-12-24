@@ -188,6 +188,7 @@ export interface AppCommands {
   wordsIntoShapes: () => void
   // Shapes in between the two picked shapes, shown first.
   stepsBetween: () => void
+  buildShape: () => void
   collage: () => void
   // What is picked becomes a brush tip.
   makeBrush: () => void
@@ -962,6 +963,17 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: noLayerPicked,
       run: c.makeBrush,
+    },
+    {
+      id: 'build-shape',
+      group: 'Layers',
+      extra: true,
+      title: t('Build a shape…'),
+      description: t('Where shapes cross, they fall into pieces. Join the pieces you want into one shape, and take away the rest.'),
+      keywords: ['shape builder', 'pathfinder', 'divide', 'merge', 'pieces', 'logo', 'combine', 'boolean', 'live paint', 'build', 'join shapes', 'take away'],
+      needsDocument: true,
+      disabledReason: doc && !(organize.picked && organize.picked.length > 1) ? t('Pick two or more shapes that overlap first: hold Shift and click each one.') : undefined,
+      run: c.buildShape,
     },
     {
       id: 'steps-between',

@@ -1,6 +1,6 @@
 import { brushShapes, removeBrushShape, shapePreset, subscribeBrushShapes } from '../editor/brushShapes.ts'
 import type { PushMode, PushSettings } from '../editor/push.ts'
-import { Layers, X, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareRoundCorner, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, CalendarDays, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, File, Image, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
+import { Layers, X, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, Combine, SquareSplitHorizontal, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareRoundCorner, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, CalendarDays, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, File, Image, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -694,6 +694,9 @@ export interface ArrangeBarControls {
   makeCopies: () => void
   // Set when exactly two shapes are picked: shapes in between them.
   stepsBetween?: () => void
+  // Building a shape from the pieces of overlapping ones, and splitting them all apart.
+  buildShape?: () => void
+  splitCrossing?: () => void
   // Set when one photo or drawing is picked: AI makes everything around the main thing see-through.
   removeBackground?: () => void
   cropPhoto?: () => void
@@ -1117,7 +1120,7 @@ function PhotoToolsMenu({ name, tools }: { name: string; tools: PhotoTool[] }) {
 }
 
 // Making one shape out of several: a small menu of pictures, each saying what it does.
-function CombineMenu({ blocked, onCombine }: { blocked: string | null; onCombine: (mode: CombineMode) => void }) {
+function CombineMenu({ blocked, onCombine, onBuild, onSplit }: { blocked: string | null; onCombine: (mode: CombineMode) => void; onBuild?: () => void; onSplit?: () => void }) {
   const { open, setOpen, position, setPosition, buttonRef, menuRef } = useFloatingMenu('[role="menuitem"]:not([disabled])')
   const item = 'flex flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-[11px] font-medium text-ink-2 outline-none hover:bg-subtle hover:text-ink focus-visible:bg-subtle focus-visible:text-ink disabled:pointer-events-none disabled:opacity-40'
   return (
@@ -1174,6 +1177,29 @@ function CombineMenu({ blocked, onCombine }: { blocked: string | null; onCombine
                     className={`${item} flex-1`}
                   >
                     <Icon size={18} />
+                    {label}
+                  </button>
+                </Tooltip>
+              ))}
+            </div>
+            <div className="mt-1 flex flex-col gap-0.5 border-t border-line pt-1">
+              {[
+                { run: onBuild, label: t('Build a shape'), description: t('Brush over the pieces you want to make them one shape, and take away the rest. Best for logos.'), icon: Combine },
+                { run: onSplit, label: t('Split where they cross'), description: t('Every piece where the shapes cross becomes a shape of its own, to color or move.'), icon: SquareSplitHorizontal },
+              ].map(({ run, label, description, icon: Icon }) => (
+                <Tooltip key={label} title={label} description={description} className="flex">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!!blocked}
+                    onClick={() => {
+                      setOpen(false)
+                      setPosition(null)
+                      run?.()
+                    }}
+                    className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-[13px] font-medium text-ink outline-none hover:bg-subtle focus-visible:bg-subtle disabled:pointer-events-none disabled:opacity-40"
+                  >
+                    <Icon size={16} className="shrink-0 text-ink-2" />
                     {label}
                   </button>
                 </Tooltip>
@@ -1600,7 +1626,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
             )}
             {target.kind === 'many' && <BarButton icon={LayoutGrid} label={t("Tidy up")} title={t("Tidy up")} description={t("Put them in a neat row or column, with even gaps, lined up through their middles.")} onClick={controls.tidyUp} />}
             {target.kind === 'many' && <LineUpMenu several onLineUp={controls.lineUp} onSpread={controls.spreadOut} onMatch={controls.matchSize} />}
-            {controls.combine && <CombineMenu blocked={controls.combineBlocked ?? null} onCombine={controls.combine} />}
+            {controls.combine && <CombineMenu blocked={controls.combineBlocked ?? null} onCombine={controls.combine} onBuild={controls.buildShape} onSplit={controls.splitCrossing} />}
             {controls.alongShape && (
               <BarButton icon={Spline} label={t('Along the shape')} title={t('Along the shape')} description={t('The words follow the edge of the shape picked with them, like words around a round badge. The shape stays; delete it if you want only the words.')} onClick={controls.alongShape} />
             )}

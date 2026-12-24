@@ -210,12 +210,14 @@ import { CleanScanPanel } from './components/CleanScanPanel.tsx'
 import { useCleanScan } from './hooks/useCleanScan.ts'
 import { RepeatPanel } from './components/RepeatPanel.tsx'
 import { CollagePanel } from './components/CollagePanel.tsx'
+import { BuildPieces, BuildShapePanel } from './components/BuildShapePanel.tsx'
 import { StepsPanel } from './components/StepsPanel.tsx'
 import { FindDialog } from './components/FindDialog.tsx'
 import { softTint, startingPattern, type Pattern } from './editor/pattern.ts'
 import { replaceEverywhere } from './editor/findReplace.ts'
 import { useRepeat } from './hooks/useRepeat.ts'
 import { isCollagePhoto, useCollage } from './hooks/useCollage.ts'
+import { useBuildShape } from './hooks/useBuildShape.ts'
 import { useSteps } from './hooks/useSteps.ts'
 import { stepPair } from './editor/blend.ts'
 import { useCorners } from './hooks/useCorners.ts'
@@ -239,6 +241,7 @@ import { isWarped, warpedPaths, type Warp } from './editor/warp.ts'
 import { DEFAULT_PUSH, type PushSettings } from './editor/push.ts'
 import { brushShapeFrom } from './editor/brushPicture.ts'
 import { shapePreset } from './editor/brushShapes.ts'
+import { piecesOf, splitAll, withBuilt } from './editor/pieces.ts'
 import { canBeShapes, placeWordShapes, traceWords, wordPictures, wordShapes } from './editor/wordShapes.ts'
 import { fillPages, runsOffPage } from './text/fillPages.ts'
 import { changeTexts, continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
@@ -886,10 +889,14 @@ export default function App() {
   const repeat = useRepeat(editor, problem)
   const steps = useSteps(editor, problem)
   const collage = useCollage(editor, problem)
+  const buildShape = useBuildShape(editor, problem)
+  // The newer things tried out right on the design, each with its own card, kept with Done and left with
+  // Cancel. Only one is open at a time.
+  const trial = [buildShape].find((one) => one.pending) ?? null
   // A card at the top of the view takes the place of the hint, and of the buttons that open the panels.
   // Where there is hardly any height, the cards at the bottom reach the top too.
   const topCard = !!(straightenPhoto.panel || cleanScan.panel || corners.panel)
-  const cardOpen = topCard || (short && !!(repeat.panel || steps.panel || collage.panel))
+  const cardOpen = topCard || (short && !!(repeat.panel || steps.panel || collage.panel || trial))
   // Commands read the design through this, so they see changes made earlier in the same click.
   const current = () => editor.getDoc()
 
@@ -1131,7 +1138,7 @@ export default function App() {
   // browser and haven't been downloaded either, or while something is being tried out that only
   // becomes part of the design when it's finished.
   const tryingOut =
-    transformChanged || cropChanged || adjustChanged || pen.drawing || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending
+    transformChanged || cropChanged || adjustChanged || pen.drawing || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending || !!trial
   const unsafeToLeave =
     tryingOut || autosave.status === 'unsaved' || autosave.status === 'saving' || (autosave.status === 'failed' && editor.isDirty)
   useEffect(() => {
@@ -2575,6 +2582,33 @@ export default function App() {
     if (ids) pickMany(ids)
   }
 
+  // Keeps what is being tried out, and picks what came of it.
+  function applyTrial() {
+    const ids = trial?.apply()
+    if (ids?.length) pickMany(ids)
+  }
+
+  // Every piece where the picked shapes cross becomes a shape of its own.
+  function splitWhereCrossing(ids: string[]) {
+    const d = current()
+    if (!d) return
+    const reason = combineProblem(d, ids)
+    if (reason) return problem(reason)
+    const shapes = d.layers.filter((l): l is ShapeLayer => ids.includes(l.id) && l.kind === 'shape')
+    const pieces = piecesOf(shapes)
+    if (!pieces) return problem(t('These shapes cross in too many places to brush over. Pick fewer of them.'))
+    if (!pieces.some((p) => p.covers.length > 1)) return problem(t('These shapes don’t overlap. Move them over each other first.'))
+    const names = d.layers.map((l) => l.name)
+    const { doc: next, made } = withBuilt(d, ids, pieces, splitAll(pieces), () => {
+      const name = nextNumberedName(t('Shape'), names)
+      names.push(name)
+      return name
+    })
+    editor.change(t('Split where they cross'), () => next)
+    pickMany(made)
+    inform(t('Now each piece is a shape of its own. Drag one away to see.'))
+  }
+
   // Lays photos out together: the picked ones, or every photo on the page. With fewer than two, it asks
   // for some first.
   function makeCollage() {
@@ -2622,6 +2656,7 @@ export default function App() {
     if (repeat.pending) applyRepeat()
     if (steps.pending) applySteps()
     if (collage.pending) applyCollage()
+    if (trial) applyTrial()
     return true
   }
 
@@ -2633,6 +2668,7 @@ export default function App() {
     if (repeat.pending) applyRepeat()
     if (steps.pending) applySteps()
     if (collage.pending) applyCollage()
+    if (trial) applyTrial()
     if (next !== tool) {
       if (tool === 'move') {
         if (!applyTransform()) return
@@ -4432,12 +4468,13 @@ export default function App() {
       if (repeat.pending) return repeat.cancel()
       if (steps.pending) return steps.cancel()
       if (collage.pending) return collage.cancel()
+      if (trial) return trial.undo()
       editor.undo()
     },
     redo: () => {
       if (pen.drawing) return
       if (stepTyping(stepForward)) return
-      if (busyRef.current() || smart.preview || blurBackground.controls || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending) return
+      if (busyRef.current() || smart.preview || blurBackground.controls || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending || trial) return
       finishText()
       editor.redo()
     },
@@ -4670,6 +4707,7 @@ export default function App() {
       if (corners.pending) return corners.apply(), true
       if (steps.pending) return applySteps(), true
       if (collage.pending) return applyCollage(), true
+      if (trial) return applyTrial(), true
       if (edgeShown) return applyEdge(), true
       return false
     },
@@ -4682,6 +4720,7 @@ export default function App() {
       if (repeat.pending) return repeat.cancel(), true
       if (steps.pending) return steps.cancel(), true
       if (collage.pending) return collage.cancel(), true
+      if (trial) return trial.cancel(), true
       if (picked) return pickOne(''), true
       if (tool === 'crop' && cropChanged) return setCropEdit(null), true
       if (adjustChanged) return cancelAdjust(), true
@@ -4925,6 +4964,15 @@ export default function App() {
     wordsIntoShapes: () => void wordsIntoShapes(),
     makeBrush: () => makeBrush(),
     collage: makeCollage,
+    buildShape: () => {
+      settle()
+      const d = current()
+      const ids = targets()
+      const reason = d && combineProblem(d, ids)
+      if (reason) return problem(reason)
+      if (tool !== 'move') setTool('move')
+      buildShape.start(ids)
+    },
     stepsBetween: () => {
       settle()
       const ids = targets()
@@ -4962,6 +5010,7 @@ export default function App() {
     : repeat.pending ? t('Make copies')
     : steps.pending ? t('Steps between')
     : collage.pending ? t('Photo collage')
+    : trial ? trial.label
     : null
   const undoLabel = pendingLabel ?? (textEdit?.steps?.past.length ? typingLabel : editor.undoLabel)
   const redoLabel = pendingLabel ? null : textEdit?.steps?.future.length ? typingLabel : editor.redoLabel
@@ -4977,7 +5026,7 @@ export default function App() {
   )
 
   // The quick bar shows next to what is picked with Arrange, unless something else is going on.
-  const quickPicked = doc && tool === 'move' && !doc.selection && !pressing && !textEdit && !transformEdit && !cropEdit && !contextMenu && !collage.pending ? (manyIn(doc) ?? (activeLayer(doc) ? [doc.activeLayerId] : [])) : []
+  const quickPicked = doc && tool === 'move' && !doc.selection && !pressing && !textEdit && !transformEdit && !cropEdit && !contextMenu && !collage.pending && !trial ? (manyIn(doc) ?? (activeLayer(doc) ? [doc.activeLayerId] : [])) : []
   const quickFrame = quickPicked.length && doc ? frameOf(doc.layers.filter((l) => quickPicked.includes(l.id) && l.visible)) : null
   // Around the frame that is drawn, so the bar never covers the handles of something tiny.
   const quickBounds = quickFrame ? polygonBounds(boxCorners(frameAround(quickFrame, viewport.zoom))) : null
@@ -5411,6 +5460,8 @@ export default function App() {
         rotate90: (direction) => placeAll(rotateBox90(frame, direction), direction > 0 ? t('Turn right') : t('Turn left')),
         combine: (mode) => combineShapes(picked, mode),
         combineBlocked: combineProblem(doc, picked),
+        buildShape: commands.buildShape,
+        splitCrossing: () => splitWhereCrossing(picked),
         alongShape: alongPair(doc) ? wordsAlongShape : undefined,
         round: roundControls(doc.layers.filter((l) => picked.includes(l.id) && l.visible)),
       }
@@ -5485,7 +5536,7 @@ export default function App() {
   }
 
   const arrangeControls: ArrangeControls | null =
-    tool === 'move' && doc && !doc.selection && !collage.pending
+    tool === 'move' && doc && !doc.selection && !collage.pending && !trial
       ? {
           keepProportions,
           picked,
@@ -5953,7 +6004,7 @@ export default function App() {
                   editor.goToPage(index)
                 }}
                 grid={showGrid}
-                doc={smart.shown ?? repeat.shown ?? steps.shown ?? collage.shown ?? shownDoc ?? doc}
+                doc={smart.shown ?? repeat.shown ?? steps.shown ?? collage.shown ?? trial?.shown ?? shownDoc ?? doc}
                 revision={editor.revision}
                 viewport={viewport}
                 onViewportChange={setViewport}
@@ -6008,10 +6059,10 @@ export default function App() {
                 }
                 onBlocked={problem}
                 override={override}
-                box={corners.pending ? null : box}
+                box={corners.pending || trial ? null : box}
                 onFill={handleFill}
                 onCompareChange={(on) => setComparing(on && adjustChanged)}
-                arrange={corners.pending ? null : arrangeControls}
+                arrange={corners.pending || trial ? null : arrangeControls}
                 shapes={shapeDrawing}
                 pen={tool === 'pen' ? pen : null}
                 draw={tool === 'draw' ? { color: shapeDefaults.line.color, width: shapeDefaults.line.width, onDrawn: drawnLine } : null}
@@ -6066,6 +6117,8 @@ export default function App() {
               {repeat.panel && <RepeatPanel state={{ ...repeat.panel, apply: applyRepeat }} />}
               {steps.panel && <StepsPanel state={{ ...steps.panel, apply: applySteps }} />}
               {collage.panel && <CollagePanel state={{ ...collage.panel, apply: applyCollage }} />}
+              {buildShape.canvas && <BuildPieces state={buildShape.canvas} viewport={viewport} />}
+              {buildShape.panel && <BuildShapePanel state={{ ...buildShape.panel, apply: applyTrial }} />}
               {corners.dots && <CornerHandles state={corners.dots} viewport={viewport} />}
               {corners.panel && <CornersPanel state={corners.panel} />}
               {doc.layers.length === 0 && tool === 'move' && !textEdit && !lesson ? (

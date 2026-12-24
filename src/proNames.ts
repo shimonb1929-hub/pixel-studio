@@ -137,7 +137,9 @@ export const PRO_NAMES: Record<string, string> = {
   'Lock layer': 'Lock',
   'Join into one layer': 'Merge Layers, Merge Down',
   // Shapes and drawing
-  'Make one shape': 'Pathfinder, Shape Builder',
+  'Make one shape': 'Pathfinder, Unite, Minus Front, Intersect, Exclude',
+  'Build a shape': 'Shape Builder tool, Live Paint',
+  'Split where they cross': 'Pathfinder Divide',
   Scissors: 'Scissors tool, Knife tool',
   'Join ends': 'Join (paths)',
   'Close the line': 'Close path, Join',

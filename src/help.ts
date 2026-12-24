@@ -432,7 +432,7 @@ export const GOALS: Goal[] = [
   {
     id: 'combine',
     goal: msg('Join shapes into one, or cut one out of another'),
-    how: msg('With Arrange, pick two or more shapes, then press Make one shape in the bar at the top.'),
+    how: msg('With Arrange, pick two or more shapes, then press Make one shape in the bar at the top. Build a shape in the same menu lets you brush over just the pieces you want.'),
     tool: 'move',
     pro: 'Pathfinder, Shape Builder',
     keywords: ['unite', 'merge', 'subtract', 'intersect', 'exclude', 'boolean'],
