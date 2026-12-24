@@ -1038,6 +1038,14 @@ export const GOALS: Goal[] = [
     keywords: ['template', 'templates', 'reuse', 'again', 'same', 'start from', 'copy', 'my layout'],
   },
   {
+    id: 'weekly',
+    goal: msg('Make a weekly sheet or booklet with new words every week'),
+    how: msg('Open the Menu, press Pages and choose Booklet or sheet. Pick an idea for the pages, then move and change anything you like. Press Fill in the words by the pages and put your words in. Next week, press it again, choose A new one, and paste the new words over the old. They run over the columns and pages by themselves, and the letters or the pages change to fit. To print it as a folded booklet on both sides, choose Make a booklet.'),
+    action: 'page-ideas',
+    pro: 'Template, Text frames, Autoflow, Copyfitting',
+    keywords: ['weekly', 'every week', 'booklet', 'sheet', 'newsletter', 'bulletin', 'parsha', 'shabbos', 'magazine', 'issue', 'template', 'refill', 'again', 'journal', 'text', 'newspaper'],
+  },
+  {
     id: 'from-list',
     goal: msg('Make name tags or certificates for a whole list of names'),
     how: msg('Make one name tag, then open the Menu, press Pages and choose Make one for each. Type or paste the names, one on each line, and check the preview. Each name gets its own page.'),

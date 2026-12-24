@@ -33,6 +33,11 @@ import { RenameDialog } from './components/RenameDialog.tsx'
 import { ResizeDialog } from './components/ResizeDialog.tsx'
 import { SizesDialog } from './components/SizesDialog.tsx'
 import { FromListDialog } from './components/FromListDialog.tsx'
+import { RefillDialog, type RefillInto } from './components/RefillDialog.tsx'
+import { refill, type RefillChoices } from './text/refill.ts'
+import { isFreePage, makePages } from './text/pageIdeas.ts'
+import { showsSample } from './text/sampleWords.ts'
+import { BookletDialog, type BookletPlan } from './components/BookletDialog.tsx'
 import { LinkDialog } from './components/LinkDialog.tsx'
 import { BatchDialog } from './components/BatchDialog.tsx'
 import { cutOutForBatch, runBatch } from './editor/batchRun.ts'
@@ -250,7 +255,7 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons' | 'ideas'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'refill' | 'pageIdeas' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons' | 'ideas'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
@@ -1876,7 +1881,8 @@ export default function App() {
       return
     }
     pickOne(layerId)
-    setTextEdit({ layer, isNew: false, caret, original: layer })
+    // Sample words are all picked, so typing puts the real ones in their place.
+    setTextEdit({ layer, isNew: false, caret: showsSample(layer) ? 'all' : caret, original: layer })
   }
 
   // Words inside a shape: starts typing in the middle of it, or goes on with the words that are there.
@@ -2676,6 +2682,27 @@ export default function App() {
     return fitViewport(next.width, next.height, area.width, area.height, { allowUpscale, ...fitRoom(area.width) })
   }
 
+  // The whole open page in view, with the one that faces it when pages show side by side.
+  function fitPages(d: EditorDocument, together: boolean) {
+    const facing = together ? facingPage(d) : null
+    if (!facing) return setViewport(fitted(d, false))
+    const other = allPages(d)[facing.index]
+    const both = fitted({ width: d.width + other.width, height: Math.max(d.height, other.height) }, false)
+    setViewport(facing.side === 'left' ? { ...both, panX: both.panX + other.width * both.zoom } : both)
+  }
+
+  // Goes to a page. Turning to other pages of an open book shows both of them.
+  function turnTo(index: number) {
+    const before = current()
+    if (!before) return
+    settle()
+    const from = current() ?? before
+    const partner = facingPage(from)?.index
+    editor.goToPage(index)
+    const now = current()
+    if (now?.spreads && index !== partner && index !== pageIndex(from)) fitPages(now, true)
+  }
+
   // `stored` means the design is already kept in this browser (it was opened from Your designs).
   function showDocument(next: EditorDocument, stored = false) {
     // A video opens in the video studio, and a poster doesn't, whatever was made last.
@@ -3298,6 +3325,11 @@ export default function App() {
       void leaveDesign(() => {
         setTool('move')
         showDocument(next)
+        // A layout made to be filled in again asks for this week's words right away.
+        if (next.refill) {
+          setRefillNew({ into: 'this', name: next.name })
+          setDialog('refill')
+        }
       })
     } catch (e) {
       problem(errorMessage(e))
@@ -3361,6 +3393,78 @@ export default function App() {
         setTool('move')
         showDocument(next)
         inform(t('Made {count} designs, one on each page. Download them as one PDF to print, or as pictures with Every page.', { count }))
+      })
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  // Fill in the words: a design filled in again and again, like a weekly sheet. A filled-in one is
+  // most likely wanted as a new design, so last week's stays.
+  const [refillNew, setRefillNew] = useState<{ into: RefillInto; name: string }>({ into: 'this', name: '' })
+  async function openRefill(into?: RefillInto) {
+    settle()
+    const d = current()
+    if (!d) return
+    const names = await savedNames()
+    if (current()?.id !== d.id) return
+    // "Weekly sheet 3" after "Weekly sheet 2".
+    const name = d.name.replace(/ \d{1,3}$/, '')
+    setRefillNew({ into: into ?? (d.refill?.filled ? 'new' : 'this'), name: uniqueName(name, [...names, d.name, name]) })
+    setDialog('refill')
+  }
+
+  // An idea for the pages of a booklet or a sheet, put on a new design or on this one.
+  async function makeBooklet({ into, width, height, choice, style, words, names }: BookletPlan) {
+    const open = current()
+    setDialog(null)
+    try {
+      await Promise.all([loadFont(style, words.long), loadFont({ ...style, weight: 700 }, words.title)])
+      if (into === 'this' && open) {
+        if (current() !== open) return
+        const free = pageIsFree(open)
+        setPicked(null)
+        editor.change(t('Booklet or sheet'), (d) => makePages(d, choice, { style, words, names, free }))
+      } else {
+        const blank = createBlankDocument(uniqueName(t('Booklet'), await savedNames()), width, height, 'white')
+        const next = goToPage(makePages(blank, choice, { style, words, names, free: true }), 0)
+        await leaveDesign(() => {
+          setTool('move')
+          showDocument(next)
+        })
+      }
+      inform(t('Your pages are ready. Move or change anything, then press Fill in the words to put in your own.'))
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  const pageIsFree = (d: EditorDocument) => isFreePage(d, isBlank)
+
+  async function fillIn(into: RefillInto, choices: RefillChoices, name: string) {
+    const d = current()
+    if (!d) return
+    setDialog(null)
+    try {
+      // The words are measured with their real letters, so what fits really fits.
+      for (const page of pageDocuments(refill(d, choices).doc)) await loadDesignFonts(page)
+      const filled = refill(d, choices)
+      if (current() !== d) return
+      setPicked(null)
+      if (into === 'this') {
+        editor.change(t('Fill in the words'), () => filled.doc)
+        inform(t('The words are in.'))
+        return
+      }
+      const id = createDesignId()
+      // The one it is made from stays in Your designs, also when it was never changed.
+      if (autosave.status === null) autosave.keep()
+      await leaveDesign(() => {
+        setTool('move')
+        // A new design starts at its first page.
+        showDocument({ ...goToPage(filled.doc, 0), id, name })
+        autosave.keep()
+        inform(t('“{name}” is ready. The one before is still in Your designs.', { name }))
       })
     } catch (e) {
       problem(errorMessage(e))
@@ -4384,6 +4488,11 @@ export default function App() {
       settle()
       if (current()) setDialog('fromList')
     },
+    fillWords: () => void openRefill(),
+    pageIdeas: () => {
+      settle()
+      setDialog('pageIdeas')
+    },
     changeManyPhotos: () => {
       settle()
       setDialog('batch')
@@ -4737,12 +4846,7 @@ export default function App() {
         else delete next.spreads
         return next
       })
-      const facing = on ? facingPage({ ...d, spreads: true }) : null
-      if (facing) {
-        const other = allPages(d)[facing.index]
-        const both = fitted({ width: d.width + other.width, height: Math.max(d.height, other.height) }, false)
-        setViewport(facing.side === 'left' ? { ...both, panX: both.panX + other.width * both.zoom } : both)
-      } else setViewport(fitted(d, false))
+      fitPages(on ? { ...d, spreads: true } : d, on)
     },
     pagesFromFile: () => pickFile('pages'),
     copyPage: () => {
@@ -4819,9 +4923,7 @@ export default function App() {
     },
     goToPage: (direction) => {
       const d = current()
-      if (!d) return
-      settle()
-      editor.goToPage(pageIndex(d) + direction)
+      if (d) turnTo(pageIndex(d) + direction)
     },
     layerAdd: layers.add,
     layerDuplicate: layers.duplicate,
@@ -6120,11 +6222,9 @@ export default function App() {
               {!videoMode && <PagesBar
                 doc={doc}
                 revision={editor.revision}
-                onGoTo={(index) => {
-                  settle()
-                  editor.goToPage(index)
-                }}
+                onGoTo={turnTo}
                 onAdd={commands.addPage}
+                onFillWords={doc.refill ? commands.fillWords : undefined}
                 onOtherSizes={commands.otherSizes}
                 onCopy={commands.copyPage}
                 onFromFile={commands.pagesFromFile}
@@ -6147,6 +6247,8 @@ export default function App() {
               onCustom={commands.newDesign}
               onOpen={commands.open}
               onOpenDesign={openSaved}
+              onBooklet={commands.pageIdeas}
+              onNextDesign={(design) => openSaved(design).then(() => (current()?.id === design.id ? openRefill('new') : undefined))}
               onInstall={app.installed ? undefined : commands.installApp}
               onLesson={commands.lesson}
               onLessons={commands.lessons}
@@ -6667,6 +6769,8 @@ export default function App() {
           }}
         />
       )}
+      {dialog === 'pageIdeas' && <BookletDialog doc={doc} free={!!doc && pageIsFree(doc)} textStyle={{ ...DEFAULT_TEXT_STYLE, ...textDefaults, size: 40 }} onMake={(plan) => void makeBooklet(plan)} onClose={() => setDialog(null)} />}
+      {dialog === 'refill' && doc && <RefillDialog doc={doc} into={refillNew.into} newName={refillNew.name} onKeepLayout={() => void saveAsMyLayout()} onFill={(into, choices, name) => void fillIn(into, choices, name)} onClose={() => setDialog(null)} />}
       {dialog === 'fromList' && doc && <FromListDialog doc={doc} pickedId={doc.activeLayerId} onMake={makeFromList} onClose={() => setDialog(null)} />}
       {dialog === 'batch' && (
         <BatchDialog
