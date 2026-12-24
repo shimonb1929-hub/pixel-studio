@@ -2,7 +2,7 @@ import { createCanvas, getContext2d, layerFromCanvas } from '../editor/document.
 import type { PixelLayer } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
 import { CHARACTER_HEIGHT, CHARACTER_WIDTH, drawCharacter, pictureWidth, type AgeKind, type ArmPose, type BeardKind, type CharacterLook, type CharacterPreset, type CoatKind, type HatKind } from './character.ts'
-import type { CharacterSettings, Habit, Mood } from './lips.ts'
+import { restingMoment, type CharacterSettings, type Habit, type Mood } from './lips.ts'
 
 // Talking characters as things on the page: a picture of him resting, which the video draws again
 // for each moment so his mouth follows his voice.
@@ -16,7 +16,7 @@ export function characterPicture(look: CharacterLook): HTMLCanvasElement {
   const ctx = getContext2d(canvas)
   ctx.scale(DETAIL, DETAIL)
   ctx.translate((wide - CHARACTER_WIDTH) / 2, 0)
-  drawCharacter(ctx, look)
+  drawCharacter(ctx, look, restingMoment(look))
   return canvas
 }
 
@@ -51,6 +51,9 @@ export function presetName(preset: CharacterPreset): string {
   switch (preset) {
     case 'hasid-shtreimel': return t('Chassid with a shtreimel')
     case 'hasid-hat': return t('Chassid with a hat')
+    case 'hasid-older': return t('Older chassid with a shtreimel')
+    case 'hasid-vest': return t('Chassid in a vest')
+    case 'hasid-boy': return t('Chassidish boy')
     case 'grandfather': return t('Grandfather')
     case 'bochur': return t('Yeshiva student')
     case 'boy': return t('Boy')

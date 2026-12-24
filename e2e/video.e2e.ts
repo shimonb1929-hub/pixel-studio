@@ -195,8 +195,8 @@ test('a talking character: pick him, he takes the voice, change his look, and he
 
   await timelineBar(page).getByRole('button', { name: 'Add a character' }).click()
   const picker = page.getByRole('dialog', { name: 'Add a character' })
-  await expect(picker.getByRole('button')).toHaveCount(8)
-  await picker.getByRole('button', { name: 'Chassid with a shtreimel' }).click()
+  await expect(picker.getByRole('button')).toHaveCount(11)
+  await picker.getByRole('button', { name: 'Chassid with a shtreimel', exact: true }).click()
   await expect(picker).toHaveCount(0)
   await expect(timelineBar(page).getByRole('button', { name: /^Chassid with a shtreimel/ })).toBeVisible()
 
