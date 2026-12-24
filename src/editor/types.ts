@@ -312,6 +312,8 @@ export interface TextLayer extends LayerBase {
   style: TextStyle
   // Words that have their own font, boldness, slant or color (a bold word, a red name).
   spans?: TextSpan[]
+  // Only while a video types it in: letters from here on don't show yet, nor list dots beside them.
+  typedTo?: number
   // Only while typing: the look of an empty last paragraph, which has no letters yet to keep it on.
   emptyEnd?: SpanStyle
   // A paragraph box wraps its lines to its width; otherwise lines only break where Enter was pressed.

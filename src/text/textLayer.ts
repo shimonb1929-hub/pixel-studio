@@ -383,7 +383,9 @@ export function drawText(ctx: CanvasRenderingContext2D, layer: TextLayer): void 
     ctx.restore()
   }
   // A list's dots, numbers or letters, in the text's own look.
+  const typedTo = layer.typedTo ?? Infinity
   for (const marker of layout.markers ?? []) {
+    if (layout.lines[marker.line].start >= typedTo) continue
     ctx.direction = marker.direction
     ctx.fillText(marker.text, marker.x, marker.baseline)
   }
@@ -393,7 +395,7 @@ export function drawText(ctx: CanvasRenderingContext2D, layer: TextLayer): void 
     for (const run of line.runs) {
       // A Tab draws only what fills its gap.
       if (run.tab) {
-        drawTabLeader(ctx, run.tab, x, line.baseline, style)
+        if (run.start < typedTo) drawTabLeader(ctx, run.tab, x, line.baseline, style)
         x += run.width
         continue
       }

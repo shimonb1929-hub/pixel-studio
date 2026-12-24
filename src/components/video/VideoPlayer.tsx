@@ -77,7 +77,7 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
   const [playing, setPlaying] = useState(!download)
   const [loop, setLoop] = useState(false)
   const [showDownload, setShowDownload] = useState(!!download)
-  const [sizeId, setSizeId] = useState<(typeof VIDEO_SIZES)[number]['id']>('fullhd')
+  const [pickedSize, setSizeId] = useState<(typeof VIDEO_SIZES)[number]['id']>('fullhd')
   const [what, setWhat] = useState<What>('video')
   const [pickedGif, setGifSide] = useState<number>(GIF_SIDES[1])
   const [frameRate, setFrameRate] = useState(DEFAULT_FRAME_RATE)
@@ -92,6 +92,9 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
   // A small design isn't made bigger, so sizes that would come out the same show once.
   const gifSides = GIF_SIDES.filter((side, i) => i === 0 || videoSize(doc, side).width !== videoSize(doc, GIF_SIDES[i - 1]).width)
   const gifSide = gifSides.findLast((side) => side <= pickedGif) ?? GIF_SIDES[0]
+  const sizes = VIDEO_SIZES.filter((s, i) => i === 0 || videoSize(doc, s.side).width !== videoSize(doc, VIDEO_SIZES[i - 1].side).width)
+  const wanted = VIDEO_SIZES.findIndex((s) => s.id === pickedSize)
+  const sizeId = sizes.findLast((s) => VIDEO_SIZES.indexOf(s) <= wanted)!.id
   const [box, setBox] = useState({ width: 640, height: 360 })
 
   useEffect(() => {
@@ -106,7 +109,14 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
     return () => observer.disconnect()
   }, [size.width, size.height])
 
-  useEffect(() => () => closeClips('player'), [])
+  useEffect(
+    () => () => {
+      closeClips('player')
+      // Closed while a file is being made: it stops, and nothing is downloaded.
+      stopRef.current?.abort()
+    },
+    [],
+  )
 
   // Draws the current moment; while playing, moves on with the clock.
   useEffect(() => {
@@ -218,12 +228,13 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
       const side = VIDEO_SIZES.find((s) => s.id === sizeId)!.side
       const name = doc.name || t('Video')
       const onProgress = (done: number) => setMaking(done)
-      if (what === 'gif') downloadBlob(await exportGif(doc, { maxSide: gifSide, loop: true, signal: stop.signal, onProgress }), `${name}.gif`)
-      else if (what === 'picture') downloadBlob(await exportMoment(doc, timeRef.current, side), `${name}.png`)
-      else {
-        const made = what === 'sound' ? await exportSound(doc) : await exportVideo(doc, { maxSide: side, frameRate, signal: stop.signal, onProgress })
-        downloadBlob(made.blob, `${name}.${made.extension}`)
-      }
+      const made =
+        what === 'gif' ? { blob: await exportGif(doc, { maxSide: gifSide, loop: true, signal: stop.signal, onProgress }), extension: 'gif' }
+        : what === 'picture' ? { blob: await exportMoment(doc, timeRef.current, side), extension: 'png' }
+        : what === 'sound' ? await exportSound(doc)
+        : await exportVideo(doc, { maxSide: side, frameRate, signal: stop.signal, onProgress })
+      if (stop.signal.aborted) return
+      downloadBlob(made.blob, `${name}.${made.extension}`)
       if (what !== 'picture') setShowDownload(false)
     } catch (error) {
       if ((error as Error).name !== 'AbortError') setProblem(error instanceof VideoExportError ? error.message : what === 'video' ? t('The video couldn’t be made. Please try again.') : t('It couldn’t be made. Please try again.'))
@@ -286,7 +297,7 @@ export function VideoPlayer({ doc, from, download, onClose }: VideoPlayerProps) 
             )}
             {what === 'gif' && length > LONG_GIF && <p className="mt-2 text-white/60">{t('This video is long, so its GIF will be a very big file. A video file is smaller and has sound.')}</p>}
             {(what === 'video' || what === 'picture') && <div role="radiogroup" aria-label={t('How sharp')} className="grid grid-cols-2 gap-1.5">
-              {VIDEO_SIZES.map((s) => (
+              {sizes.map((s) => (
                 <Tooltip key={s.id} title={sizeName(s.id)} description={sizeHelp(s.id)} className="flex">
                   <button
                     type="button"

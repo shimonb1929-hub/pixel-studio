@@ -1,6 +1,6 @@
 import { MAX_CHART_COLUMNS, MAX_CHART_ROWS, type ChartType } from './charts.ts'
 import type { Made } from './made.ts'
-import { MAX_SOUNDS, readCaptions, readCharacter, readClip, readClipFile, readMotion, readScene, readSound, type SavedClip, type SavedClipFile, type SavedSound } from '../video/read.ts'
+import { MAX_SOUNDS, MAX_WORD, readCaptions, readCharacter, readClip, readClipFile, readMotion, readScene, readSound, savedType, type SavedClip, type SavedClipFile, type SavedSound } from '../video/read.ts'
 import { clipData, clipFiles } from '../video/clips.ts'
 import type { CaptionSettings, LayerMotion, Scene, Sound, VideoClip } from '../video/types.ts'
 import { WARP_KINDS, type WarpKind } from './warp.ts'
@@ -1296,9 +1296,9 @@ export async function encodeProject(doc: EditorDocument, apart = false): Promise
     ...(doc.colors?.length ? { colors: doc.colors } : {}),
     ...(doc.textStyles?.length ? { textStyles: doc.textStyles } : {}),
     ...(fonts.length ? { fonts: fonts.map(({ data, ...font }) => ({ ...font, bytes: data.size })) } : {}),
-    ...(sounds.length ? { sounds: sounds.map(({ data, ...sound }, i) => ({ ...sound, bytes: data.size, type: data.type, ...(firstWith(data) < i ? { sameAs: firstWith(data) } : {}) })) } : {}),
+    ...(sounds.length ? { sounds: sounds.map(({ data, ...sound }, i) => ({ ...sound, ...(sound.words ? { words: sound.words.map((word) => ({ ...word, text: word.text.slice(0, MAX_WORD) })) } : {}), bytes: data.size, type: savedType(data.type), ...(firstWith(data) < i ? { sameAs: firstWith(data) } : {}) })) } : {}),
     ...(doc.video?.captions ? { captions: doc.video.captions } : {}),
-    ...(clips.length ? { clips: clips.map((clip) => ({ id: clip.id, bytes: clipData(clip).size, type: clipData(clip).type, ...(apart ? { apart } : {}) })) } : {}),
+    ...(clips.length ? { clips: clips.map((clip) => ({ id: clip.id, bytes: clipData(clip).size, type: savedType(clipData(clip).type), ...(apart ? { apart } : {}) })) } : {}),
   }
   return packProject(manifest, [...pictures.flat(2), ...fonts.map((font) => font.data), ...sounds.filter((sound, i) => firstWith(sound.data) === i).map((sound) => sound.data), ...(apart ? [] : clips.map(clipData))])
 }

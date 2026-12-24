@@ -18,6 +18,8 @@ interface ScenePreviewProps {
   width: number
   // Another look of the design being pointed at: it always plays, and the slider waits.
   trying: boolean
+  // The video plays big over everything, so this one rests.
+  resting: boolean
   // Cuts the scene in two, `at` seconds into it.
   onCut: (at: number) => void
 }
@@ -27,7 +29,7 @@ const smallButton = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-m
 // A small screen that keeps playing one part of the video, so every choice is seen moving before
 // it's kept. It plays what is pointed at, when that differs from what is picked. It can be stopped,
 // and slid to any moment of the scene, to look closely or to cut the scene there.
-export function ScenePreview({ doc, from, start, to, width, trying, onCut }: ScenePreviewProps) {
+export function ScenePreview({ doc, from, start, to, width, trying, resting, onCut }: ScenePreviewProps) {
   const ref = useRef<HTMLCanvasElement>(null)
   const size = videoSize(doc)
   const height = Math.round((width * size.height) / size.width)
@@ -43,7 +45,7 @@ export function ScenePreview({ doc, from, start, to, width, trying, onCut }: Sce
 
   useEffect(() => {
     const canvas = ref.current
-    if (!canvas) return
+    if (!canvas || resting) return
     const dpr = Math.min(2, window.devicePixelRatio || 1)
     const w = Math.round(width * dpr)
     const h = Math.round(height * dpr)
@@ -91,7 +93,7 @@ export function ScenePreview({ doc, from, start, to, width, trying, onCut }: Sce
     return () => cancelAnimationFrame(frame)
     // `at` only matters while stopped; while playing it changes all the time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, from, to, width, height, playing, trying, playing ? 0 : at])
+  }, [doc, from, to, width, height, playing, trying, resting, playing ? 0 : at])
 
   const into = at - start
   const canCut = into >= MIN_SCENE_SECONDS && to - at >= MIN_SCENE_SECONDS

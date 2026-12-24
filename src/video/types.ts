@@ -54,7 +54,9 @@ export interface LayerMotion {
   travel?: Travel | null
   // Set when the scene was cut in two while it showed: how long it showed in the scenes before this
   // one and shows in those after, so moves that take all its time go on smoothly over the cut.
-  cut?: { before: number; after: number } | null
+  // `enterOver` and `exitOver` are set when the cut fell in the middle of coming in or going out, so
+  // that move is timed over the whole show too, and each piece plays its own part of it.
+  cut?: { before: number; after: number; enterOver?: true; exitOver?: true } | null
 }
 
 // A video clip of your own on the page. The layer's pixels show one moment of it, and in the video

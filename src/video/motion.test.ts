@@ -91,8 +91,14 @@ describe('moves', () => {
     expect(busyUntil([withMotion(layer, { start: 2, enter: { kind: 'fade', seconds: 1 } })])).toBe(3)
   })
 
+  it('something set to come in after the scene is over still shows at its end', () => {
+    const late = withMotion(layer, { start: 5 })
+    expect(lookAt(late, 2.5, 4, bounds, page)).toBeNull()
+    expect(lookAt(late, 3.5, 4, bounds, page)).not.toBeNull()
+  })
+
   it('clamps when it shows to the scene', () => {
-    expect(shownSpan({ start: 5, end: 9, enter: null, exit: null }, 4)).toEqual({ start: 4, end: 4 })
+    expect(shownSpan({ start: 5, end: 9, enter: null, exit: null }, 4)).toEqual({ start: 3, end: 4 })
   })
 })
 
@@ -126,6 +132,10 @@ describe('saved video settings', () => {
     expect(readMotion({ ...motion, start: -1 })).toBeNull()
     expect(readScene({ seconds: 5, change: { kind: 'circle', seconds: 1 } })).toEqual({ seconds: 5, change: { kind: 'circle', seconds: 1 } })
     expect(readScene({ seconds: 5, change: { kind: 'circle', seconds: 1, side: 'up' } })).toBeNull()
+  })
+
+  it('shows a tenth as it was set', () => {
+    for (const [seconds, said] of [[2.3, '0:02.3'], [0.7, '0:00.7'], [1.1, '0:01.1'], [5.6, '0:05.6']] as const) expect(formatTime(seconds, true)).toBe(said)
   })
 
   it('formats times', () => {

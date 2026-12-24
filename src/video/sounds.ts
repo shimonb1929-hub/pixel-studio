@@ -3,6 +3,7 @@ import { playedLength, soundEnd } from './audio.ts'
 import { DEFAULT_CAPTIONS } from './captions.ts'
 import { withCharacter } from './characters.ts'
 import { timeline, withScene } from './motion.ts'
+import { MAX_SOUNDS, MAX_WORD } from './read.ts'
 import type { CaptionSettings, Sound } from './types.ts'
 
 // Changing a video's sounds and how its words show. Each returns a new design.
@@ -11,14 +12,24 @@ function video(doc: EditorDocument) {
   return doc.video ?? { scenes: {} }
 }
 
+// The most sounds one video can hold. Projects with more couldn't be opened again (see read.ts).
+export const isFull = (doc: EditorDocument) => (doc.video?.sounds?.length ?? 0) >= MAX_SOUNDS
+
 export function addSound(doc: EditorDocument, sound: Sound): EditorDocument {
   const v = video(doc)
+  if (isFull(doc)) return doc
   return { ...doc, video: { ...v, sounds: [...(v.sounds ?? []), sound] } }
 }
 
 export function withSound(doc: EditorDocument, id: string, change: Partial<Sound>): EditorDocument {
   const v = video(doc)
   return { ...doc, video: { ...v, sounds: (v.sounds ?? []).map((s) => (s.id === id ? { ...s, ...change } : s)) } }
+}
+
+// A sound moved to start at another moment. Music that repeats up to a set moment keeps its length.
+export function startAt(sound: Sound, start: number): Partial<Sound> {
+  const at = Math.max(0, start)
+  return { start: at, ...(sound.until ? { until: sound.until + at - sound.start } : {}) }
 }
 
 export function removeSound(doc: EditorDocument, id: string): EditorDocument {
@@ -37,7 +48,8 @@ export function withCaptions(doc: EditorDocument, change: Partial<CaptionSetting
 export function withWord(doc: EditorDocument, soundId: string, index: number, text: string): EditorDocument {
   const sound = doc.video?.sounds?.find((s) => s.id === soundId)
   if (!sound?.words) return doc
-  const words = text.trim() ? sound.words.map((w, i) => (i === index ? { ...w, text: text.trim() } : w)) : sound.words.filter((_, i) => i !== index)
+  const said = text.trim().slice(0, MAX_WORD)
+  const words = said ? sound.words.map((w, i) => (i === index ? { ...w, text: said } : w)) : sound.words.filter((_, i) => i !== index)
   return withSound(doc, soundId, { words })
 }
 
@@ -75,7 +87,7 @@ function roomInScene(doc: EditorDocument, pageId: string, until: number): Editor
 export function withLine(doc: EditorDocument, layerId: string, sound: Sound, pageId: string, instead: string | null = null): EditorDocument {
   const layer = doc.layers.find((l) => l.id === layerId)
   const scene = timeline(doc).find((s) => s.page.id === pageId)
-  if (layer?.kind !== 'raster' || !layer.character || !scene) return doc
+  if (layer?.kind !== 'raster' || !layer.character || !scene || (!instead && isFull(doc))) return doc
   // Someone else on the page saying the same voice keeps it for himself.
   const voice = layer.character.voice
   const shared = !!voice && doc.layers.some((l) => l.id !== layerId && l.kind === 'raster' && l.character?.voice === voice)
@@ -123,7 +135,7 @@ export function trimSound(sound: Sound, change: { from?: number; stop?: number }
 export function cutSound(doc: EditorDocument, id: string, at: number, newId: string): EditorDocument {
   const v = video(doc)
   const sound = v.sounds?.find((s) => s.id === id)
-  if (!sound || at < MIN_SOUND_PART) return doc
+  if (!sound || at < MIN_SOUND_PART || isFull(doc)) return doc
   const start = sound.start + at
   let first: Sound
   let second: Sound
