@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CHARACTER_PRESETS } from './character.ts'
-import { blinkAt, characterMomentAt, FACE_LETTERS, FACE_RATE, faceTrack, LIP_LETTERS, LIP_RATE, lipShapeAt, lipTrack } from './lips.ts'
+import { blinkAt, characterMomentAt, FACE_LETTERS, FACE_RATE, faceTrack, HABITS, habitAt, LIP_LETTERS, LIP_RATE, lipShapeAt, lipsWithLetters, lipTrack } from './lips.ts'
 import { asksForPeople, wordsFromLetters } from './voices.ts'
 import { readCharacter, readSound } from './read.ts'
 import type { Sound } from './types.ts'
@@ -120,5 +120,38 @@ describe('kosher sounds', () => {
   it('allows men’s voices and never women’s or mixed groups', () => {
     for (const text of ['a woman laughing', 'girls choir', 'crowd cheering', 'children playing', 'זמרת שרה']) expect(asksForPeople(text)).toBe(true)
     for (const text of ['rain on a window', 'calm piano', 'a man laughing', 'men’s choir singing a niggun', 'here comes the train', 'sheep in a field']) expect(asksForPeople(text)).toBe(false)
+  })
+})
+
+describe('typed lines', () => {
+  it('leaves out notes to the voice, like [happy]', () => {
+    const chars = [...'[happy] Good day']
+    const times = { chars, starts: chars.map((_, i) => i), ends: chars.map((_, i) => i + 1) }
+    expect(wordsFromLetters(times).map((w) => [w.text, w.start])).toEqual([['Good', 8], ['day', 13]])
+  })
+
+  it('shuts the lips on m, b and p, rounds them on o, and leaves quiet moments quiet', () => {
+    // A tenth of a second for each letter, heard as an open mouth, then quiet.
+    const heard = 'o'.repeat(12) + 'r'.repeat(6)
+    const times = (text: string) => ({ chars: [...text], starts: [...text].map((_, i) => i / 10), ends: [...text].map((_, i) => (i + 1) / 10) })
+    const lips = lipsWithLetters(heard, times('moldoo'))
+    expect(lips).toHaveLength(heard.length)
+    expect(lips.slice(0, 6)).toBe('ccouuu')
+    expect(lips.slice(12)).toBe('rrrrrr')
+    expect(lipsWithLetters('o'.repeat(12), times('שלום'))).toBe('oooooouuucco')
+  })
+})
+
+describe('what he does with his head', () => {
+  it('starts and ends still, and is kept with him', () => {
+    for (const habit of HABITS) {
+      const all = Array.from({ length: 200 }, (_, i) => habitAt(habit, i / 20, 0.4))
+      expect(all.some((m) => Math.abs(m.turn) > 0.5 || m.dip > 0.5)).toBe(true)
+      expect(all.every((m) => Math.abs(m.turn) <= 1 && m.dip >= 0 && m.dip <= 1)).toBe(true)
+      expect(all.some((m) => m.turn === 0 && m.dip === 0)).toBe(true)
+      const look = { ...CHARACTER_PRESETS.boy, habit }
+      expect(readCharacter({ look, voice: null })).toEqual({ look, voice: null })
+    }
+    expect(readCharacter({ look: { ...CHARACTER_PRESETS.boy, habit: 'dance' }, voice: null })).toBeNull()
   })
 })

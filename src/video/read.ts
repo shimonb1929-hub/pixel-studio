@@ -1,5 +1,5 @@
 import { AGE_KINDS, ARM_POSES, BEARD_KINDS, COAT_KINDS, HAT_KINDS, type CharacterLook } from './character.ts'
-import { FACE_LETTERS, FACE_RATE, LIP_LETTERS, LIP_RATE, MOODS, type CharacterSettings, type Mood } from './lips.ts'
+import { FACE_LETTERS, FACE_RATE, HABITS, LIP_LETTERS, LIP_RATE, MOODS, type CharacterSettings, type Habit, type Mood } from './lips.ts'
 import { CHANGE_KINDS, MAX_SCENE_SECONDS, MIN_SCENE_SECONDS, MOVE_KINDS, TRAVEL_KINDS } from './motion.ts'
 import type { CaptionLook, CaptionPlace, CaptionSettings, ChangeKind, LayerMotion, Loop, LoopKind, Move, MoveKind, Scene, SceneChange, Side, Sound, SpokenWord, Travel, TravelKind, VideoClip } from './types.ts'
 
@@ -174,6 +174,7 @@ export function readCharacter(value: unknown): CharacterSettings | null {
   if (!(v.voice === null || (typeof v.voice === 'string' && v.voice.length <= 100))) return null
   if (!AGE_KINDS.includes(l.age as never) || !HAT_KINDS.includes(l.hat as never) || !BEARD_KINDS.includes(l.beard as never) || !COAT_KINDS.includes(l.coat as never) || !ARM_POSES.includes(l.pose as never)) return null
   if (l.mood !== undefined && !MOODS.includes(l.mood as Mood)) return null
+  if (l.habit !== undefined && !HABITS.includes(l.habit as Habit)) return null
   if (typeof l.peyos !== 'boolean' || typeof l.glasses !== 'boolean') return null
   for (const key of ['skin', 'hair', 'coatColor', 'hatColor'] as const) if (typeof l[key] !== 'string' || !COLOR.test(l[key] as string)) return null
   const look: CharacterLook = {
@@ -189,6 +190,7 @@ export function readCharacter(value: unknown): CharacterSettings | null {
     hatColor: l.hatColor as string,
     pose: l.pose as CharacterLook['pose'],
     ...(l.mood ? { mood: l.mood as Mood } : {}),
+    ...(l.habit ? { habit: l.habit as Habit } : {}),
   }
   return { look, voice: v.voice as string | null }
 }

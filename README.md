@@ -59,7 +59,10 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   dressed talking man or boy (Chassidim with a shtreimel or hat, a grandfather, a boy and more)
   whose mouth and face follow a voice, worked out on the computer from the sound itself: record
   your own voice right on him, type words for him to say in a natural man's voice, or change a
-  recording into another man's voice (ElevenLabs, through the site's own small server, `server.mjs`,
+  recording into another man's voice. He can say one line after another (each waits its turn, also
+  with other characters, and the scene grows to fit), say typed words happily, softly or seriously,
+  walk in and out with steps that follow the ground, nod, shake his head and look around. The voices
+  are from ElevenLabs (through the site's own small server, `server.mjs`,
   which keeps the key; set `ELEVENLABS_API_KEY` in Railway). Voices can also be changed right on the
   computer (deeper or higher at the same speed, warmth, brightness, echo, robot, and ready looks),
   and through the site: Make a sound turns words into a sound effect or background music (any

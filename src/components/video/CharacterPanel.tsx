@@ -1,15 +1,16 @@
-import { CircleHelp, Keyboard, Mic, Square, Wand2 } from 'lucide-react'
+import { CircleHelp, Keyboard, Mic, Square, Trash2, Wand2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createDesignId } from '../../editor/document.ts'
 import type { EditorDocument, PixelLayer } from '../../editor/types.ts'
 import { t } from '../../i18n/i18n.ts'
 import { soundFromFile, voiceMoves } from '../../video/audio.ts'
-import { MOODS, type Mood } from '../../video/lips.ts'
-import { formatTime } from '../../video/motion.ts'
-import { changeVoice, menVoices, speakWords, voiceProblemText, type ManVoice } from '../../video/voices.ts'
-import { AGE_KINDS, ARM_POSES, BEARD_KINDS, CHARACTER_HEIGHT, CHARACTER_PRESET_LIST, CHARACTER_PRESETS, CHARACTER_WIDTH, COAT_KINDS, drawCharacter, HAIR_COLORS, HAT_KINDS, SKIN_TONES, type CharacterLook } from '../../video/character.ts'
-import { ageName, beardName, coatName, hatName, moodName, poseName, presetName, withCharacter } from '../../video/characters.ts'
-import { addSound, withCaptions, withSound } from '../../video/sounds.ts'
+import { HABITS, lipsWithLetters, MOODS, type Mood } from '../../video/lips.ts'
+import { formatTime, isWalk, motionOf, withMotion } from '../../video/motion.ts'
+import type { Move, Side } from '../../video/types.ts'
+import { changeVoice, FEELINGS, menVoices, speakWords, voiceProblemText, type Feeling, type LetterTimes, type ManVoice } from '../../video/voices.ts'
+import { AGE_KINDS, ARM_POSES, BEARD_KINDS, CHARACTER_HEIGHT, CHARACTER_PRESET_LIST, CHARACTER_PRESETS, CHARACTER_WIDTH, COAT_KINDS, drawCharacter, HAIR_COLORS, HAT_KINDS, pictureWidth, SKIN_TONES, type CharacterLook } from '../../video/character.ts'
+import { ageName, beardName, coatName, habitName, hatName, moodName, poseName, presetName } from '../../video/characters.ts'
+import { linesOf, removeSound, withCaptions, withLine, withSound } from '../../video/sounds.ts'
 import { Tooltip } from '../Tooltip.tsx'
 import { Button, inputClass } from '../ui.tsx'
 import { ColorPick, Pick, Section, VoiceChangerToggle } from './SoundPanel.tsx'
@@ -19,30 +20,44 @@ type Change = (label: string, fn: (doc: EditorDocument) => EditorDocument, merge
 interface CharacterPanelProps {
   doc: EditorDocument
   layer: PixelLayer
-  // Where the scene being worked on starts: new voices start there.
-  at: number
+  // The scene being worked on: new lines are said in it.
+  pageId: string
   onCharacter: (change: { look?: Partial<CharacterLook>; voice?: string | null }, label: string, mergeKey?: string) => void
   onChange: Change
+}
+
+function feelingName(feeling: Feeling): string {
+  switch (feeling) {
+    case 'happy': return t('Happily')
+    case 'excited': return t('Excitedly')
+    case 'softly': return t('Softly')
+    case 'serious': return t('Seriously')
+    case 'sad': return t('Sadly')
+    case 'surprised': return t('With surprise')
+  }
 }
 
 // A small drawing of a character, for picking one.
 export function CharacterPreview({ look, size = 64 }: { look: CharacterLook; size?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const wide = pictureWidth(look.pose)
+  const width = (size * wide) / CHARACTER_HEIGHT
   useEffect(() => {
     const canvas = ref.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     const scale = window.devicePixelRatio || 1
-    canvas.width = Math.round(size * 0.4 * scale)
+    canvas.width = Math.round(width * scale)
     canvas.height = Math.round(size * scale)
-    ctx.setTransform(canvas.width / CHARACTER_WIDTH, 0, 0, canvas.height / CHARACTER_HEIGHT, 0, 0)
+    const unit = canvas.height / CHARACTER_HEIGHT
+    ctx.setTransform(unit, 0, 0, unit, ((wide - CHARACTER_WIDTH) / 2) * unit, 0)
     drawCharacter(ctx, look)
-  }, [look, size])
-  return <canvas ref={ref} aria-hidden style={{ width: size * 0.4, height: size }} />
+  }, [look, size, wide, width])
+  return <canvas ref={ref} aria-hidden style={{ width, height: size }} />
 }
 
 // The settings of a talking character: who he is, how he looks, and the voice he speaks with.
-export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: CharacterPanelProps) {
+export function CharacterPanel({ doc, layer, pageId, onCharacter, onChange }: CharacterPanelProps) {
   const character = layer.character!
   const look = character.look
   const voices = (doc.video?.sounds ?? []).filter((s) => s.kind === 'voice')
@@ -55,6 +70,10 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
   const [men, setMen] = useState<ManVoice[] | null>(null)
   const [man, setMan] = useState('')
   const [words, setWords] = useState('')
+  const [feeling, setFeeling] = useState<Feeling | null>(null)
+  // The line being worked on, and whether the next one comes after it or takes its place.
+  const [pickedLine, setPickedLine] = useState<string | null>(null)
+  const [instead, setInstead] = useState(false)
 
   useEffect(() => {
     if (!recording) return
@@ -72,14 +91,17 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
     setProblem(voiceProblemText(error))
   }
 
-  // A new voice in the video, starting with this scene, and he speaks with it.
-  async function addVoice(data: Blob, name: string, label: string, spoken?: { text: string; start: number; end: number }[]) {
-    const sound = await soundFromFile(data, name, 'voice', createDesignId(), at)
-    const made = spoken?.length ? { ...sound, words: spoken } : sound
+  // A new line for him to say in this scene. The mouth of a typed line is made exact by its letters.
+  async function addVoice(data: Blob, name: string, label: string, typed?: { words: { text: string; start: number; end: number }[]; letters: LetterTimes | null }) {
+    const sound = await soundFromFile(data, name, 'voice', createDesignId())
+    const lips = sound.lips && typed?.letters ? lipsWithLetters(sound.lips, typed.letters) : sound.lips
+    const made = { ...sound, ...(lips ? { lips } : {}), ...(typed?.words.length ? { words: typed.words } : {}) }
     onChange(label, (d) => {
-      const added = made.words?.length ? withCaptions(addSound(d, made), d.video?.captions ?? {}) : addSound(d, made)
-      return { ...added, layers: added.layers.map((l) => (l.id === layer.id && l.kind === 'raster' ? withCharacter(l, { voice: made.id }) : l)) }
+      const added = withLine(d, layer.id, made, pageId, instead ? (voice?.id ?? null) : null)
+      return made.words?.length ? withCaptions(added, d.video?.captions ?? {}) : added
     })
+    setPickedLine(made.id)
+    setInstead(false)
   }
 
   async function record() {
@@ -129,8 +151,8 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
     setProblem(null)
     setBusy('speak')
     try {
-      const made = await speakWords(text, man)
-      await addVoice(made.audio, text.length > 24 ? `${text.slice(0, 24)}…` : text, t('Say typed words'), made.words)
+      const made = await speakWords(text, man, feeling)
+      await addVoice(made.audio, text.length > 24 ? `${text.slice(0, 24)}…` : text, t('Say typed words'), made)
     } catch (error) {
       failed(error)
     } finally {
@@ -157,7 +179,10 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
   }
 
   // A voice added before mouths were worked out gets them now.
-  const voice = voices.find((v) => v.id === character.voice)
+  const lines = linesOf(voices, character.voice)
+  const voice = lines.find((v) => v.id === pickedLine) ?? lines[0]
+  // Lines said by one character are one voice to pick.
+  const pickable = voices.filter((v, i) => voices.findIndex((o) => (o.piece ?? o.id) === (v.piece ?? v.id)) === i)
   const needsLips = !!voice && (!voice.lips || !voice.face)
   const changeRef = useRef(onChange)
   useEffect(() => {
@@ -186,6 +211,20 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
     </label>
   )
 
+  const motion = motionOf(layer)
+  const walkPick = (which: 'enter' | 'exit', side: Side, label: string) => {
+    const on = isWalk(layer, motion[which]) && (motion[which]?.side ?? 'left') === side
+    const move: Move | null = on ? null : { kind: 'slide', seconds: 2.5, side }
+    return (
+      <Pick
+        label={label}
+        help={t('His legs step along with the ground. Click again to stop.')}
+        on={on}
+        onPick={() => onChange(t('Change what he does'), (d) => ({ ...d, layers: d.layers.map((l) => (l.id === layer.id ? withMotion(l, { [which]: move }) : l)) }))}
+      />
+    )
+  }
+
   return (
     <section aria-label={t('Character')} className="mt-3 shrink-0 rounded-card border border-line bg-surface p-4 shadow-card">
       <Tooltip title={t('Character')} description={t('A drawn man or boy whose mouth moves with a voice. Pick his look, then give him a voice from Sound and words.')}>
@@ -203,10 +242,36 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
           className={`${inputClass} h-8 w-full px-2 text-[12px]`}
         >
           <option value="">{t('No voice: he stays quiet')}</option>
-          {voices.map((v) => (
-            <option key={v.id} value={v.id}>{v.name}</option>
+          {pickable.map((v) => (
+            <option key={v.id} value={v.piece ?? v.id}>{v.name}</option>
           ))}
         </select>
+        {lines.length > 1 && (
+          <ul aria-label={t('What he says')} className="mt-2 space-y-0.5">
+            {lines.map((line) => {
+              const on = line.id === voice?.id
+              return (
+                <li key={line.id} className={`flex items-center rounded-lg ${on ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}>
+                  <button type="button" aria-pressed={on} onClick={() => setPickedLine(line.id)} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-start text-[12px]">
+                    <span dir="ltr" className="shrink-0 tabular-nums text-ink-3">{formatTime(line.start)}</span>
+                    <span className="min-w-0 flex-1 truncate" dir="auto">{line.name}</span>
+                  </button>
+                  <Tooltip title={t('Take out this line')} description={t('He won’t say it any more. His other lines stay.')} className="flex">
+                    <button type="button" aria-label={t('Take out “{name}”', { name: line.name })} onClick={() => onChange(t('Take out this line'), (d) => removeSound(d, line.id))} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg hover:text-ink">
+                      <Trash2 size={13} />
+                    </button>
+                  </Tooltip>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {voice && (
+          <div role="group" aria-label={t('The next line')} className="mt-2 flex flex-wrap items-center gap-1.5">
+            <Pick label={t('Say more after')} help={t('What you record or type next is said after everything said in this scene. The scene gets longer to fit.')} on={!instead} onPick={() => setInstead(false)} />
+            <Pick label={t('Say it instead')} help={t('What you record or type next takes the place of the line he says now.')} on={instead} onPick={() => setInstead(true)} />
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap gap-1.5">
           {recording ? (
             <Button variant="primary" className="h-9 px-2 text-[12px]" onClick={() => recording.recorder.stop()} tip={{ title: t('Stop recording'), description: t('Ends the recording, and he says it.') }}>
@@ -245,6 +310,15 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
               onChange={(e) => setWords(e.target.value)}
               className={`${inputClass} mt-2 w-full resize-y px-2 py-1.5 text-[13px]`}
             />
+            <label className="mt-2 flex items-center gap-2 text-[12px] text-ink-2">
+              <span className="w-20 shrink-0">{t('He says it')}</span>
+              <select aria-label={t('He says it')} value={feeling ?? ''} onChange={(e) => setFeeling((e.target.value || null) as Feeling | null)} className={`${inputClass} h-8 min-w-0 flex-1 px-2 text-[12px]`}>
+                <option value="">{t('As the words sound')}</option>
+                {FEELINGS.map((f) => (
+                  <option key={f} value={f}>{feelingName(f)}</option>
+                ))}
+              </select>
+            </label>
             <div className="mt-2 flex flex-wrap gap-1.5">
               <Button variant="primary" className="h-9 px-2 text-[12px]" disabled={!!busy || !words.trim() || !man} onClick={() => void speak()} tip={{ title: t('Say it'), description: t('He says these words in the voice picked. The words also show on the video, exactly in time.') }}>
                 <Wand2 size={14} />
@@ -290,6 +364,20 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
         <div className="mt-2 flex flex-wrap gap-1.5">
           <Pick label={t('Peyos')} help={t('Curled side locks.')} on={look.peyos} onPick={() => set({ peyos: !look.peyos }, t('Change his peyos'))} />
           <Pick label={t('Glasses')} help={t('Round glasses.')} on={look.glasses} onPick={() => set({ glasses: !look.glasses }, t('Change his glasses'))} />
+        </div>
+      </Section>
+
+      <Section title={t('What he does')} help={t('Let him walk into the scene, and move his head now and then while he stands.')}>
+        <div role="group" aria-label={t('Walking')} className="flex flex-wrap gap-1.5">
+          {walkPick('enter', 'left', t('Walks in from the left'))}
+          {walkPick('enter', 'right', t('Walks in from the right'))}
+          {walkPick('exit', 'left', t('Walks out to the left'))}
+          {walkPick('exit', 'right', t('Walks out to the right'))}
+        </div>
+        <div role="group" aria-label={t('His head')} className="mt-2 flex flex-wrap gap-1.5">
+          {HABITS.map((habit) => (
+            <Pick key={habit} label={habitName(habit)} help={t('He does this every few seconds. Click again to stop.')} on={look.habit === habit} onPick={() => set({ habit: look.habit === habit ? undefined : habit }, t('Change what he does'))} />
+          ))}
         </div>
       </Section>
 

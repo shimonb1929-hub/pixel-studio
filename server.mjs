@@ -4,7 +4,7 @@
 //
 // Settings (in Railway, under the service's Variables):
 //   ELEVENLABS_API_KEY   the ElevenLabs key. Without it the app works, and only typed voices are off.
-//   ELEVENLABS_MODEL     the voice model (default eleven_v3).
+//   ELEVENLABS_MODEL     the voice model (default eleven_v4, then eleven_v3 if that is refused).
 //   ELEVENLABS_WORDS_MODEL, ELEVENLABS_MUSIC_MODEL, ELEVENLABS_VOICE_CHANGE_MODEL  other models, if wanted.
 //   VOICE_DAILY_LETTERS  how many letters may be spoken each day, so the credits can't run out (default 20000).
 import { createReadStream } from 'node:fs'
@@ -17,11 +17,12 @@ import { brotliCompressSync, constants } from 'node:zlib'
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'dist')
 const PORT = Number(process.env.PORT) || 8080
 const KEY = process.env.ELEVENLABS_API_KEY?.trim() || ''
-const MODEL = process.env.ELEVENLABS_MODEL?.trim() || 'eleven_v3'
+// The newest model first. If ElevenLabs refuses it, the one before it is tried.
+const MODELS = process.env.ELEVENLABS_MODEL?.trim() ? [process.env.ELEVENLABS_MODEL.trim()] : ['eleven_v4', 'eleven_v3']
 const DAILY_LETTERS = Number(process.env.VOICE_DAILY_LETTERS) || 20000
 const MAX_LETTERS = 1000
-const MUSIC_MODEL = process.env.ELEVENLABS_MUSIC_MODEL?.trim() || 'music_v1'
-const WORDS_MODEL = process.env.ELEVENLABS_WORDS_MODEL?.trim() || 'scribe_v1'
+const MUSIC_MODELS = process.env.ELEVENLABS_MUSIC_MODEL?.trim() ? [process.env.ELEVENLABS_MUSIC_MODEL.trim()] : ['music_v2', 'music_v1']
+const WORDS_MODEL = process.env.ELEVENLABS_WORDS_MODEL?.trim() || 'scribe_v2'
 const STS_MODEL = process.env.ELEVENLABS_VOICE_CHANGE_MODEL?.trim() || 'eleven_multilingual_sts_v2'
 // A recording of a few minutes at most.
 const MAX_RECORDING = 12 * 1024 * 1024
@@ -152,6 +153,20 @@ async function readBody(req, limit = 20_000) {
   return JSON.parse(Buffer.concat(parts).toString('utf8'))
 }
 
+// Asks with each model in turn, until one isn't refused as a wrong request.
+async function withModels(models, ask) {
+  let r
+  for (const [i, model] of models.entries()) {
+    r = await ask(model)
+    if (r.ok || i === models.length - 1 || ![400, 403, 404, 422].includes(r.status)) return r
+    console.warn('ElevenLabs refused', model, r.status, (await r.text()).slice(0, 300))
+  }
+  return r
+}
+
+// How a line can be said, as the voice model is told it.
+const FEELINGS = { happy: '[happy]', excited: '[excited]', softly: '[softly]', serious: '[serious]', sad: '[sad]', surprised: '[surprised]' }
+
 // Men's voices from the ElevenLabs account, kept for an hour.
 let voicesKept = null
 async function voices() {
@@ -176,15 +191,19 @@ async function speak(req, res) {
   const text = typeof body?.text === 'string' ? body.text.trim() : ''
   const voice = typeof body?.voice === 'string' ? body.voice : ''
   if (!text || text.length > MAX_LETTERS || !/^[A-Za-z0-9]{8,40}$/.test(voice)) return sendJson(res, 400, { error: 'bad-request' })
+  if (body.feeling !== undefined && !Object.hasOwn(FEELINGS, body.feeling)) return sendJson(res, 400, { error: 'bad-request' })
   const list = await voices()
   if (!list.some((v) => v.id === voice)) return sendJson(res, 400, { error: 'bad-voice' })
   const stop = allowed(req, text.length)
   if (stop) return sendJson(res, 429, { error: stop })
-  const r = await fetch(`${API}/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`, {
-    method: 'POST',
-    headers: { 'xi-api-key': KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, model_id: MODEL }),
-  })
+  const r = await withModels(MODELS, (model) =>
+    fetch(`${API}/v1/text-to-speech/${voice}/with-timestamps?output_format=mp3_44100_128`, {
+      method: 'POST',
+      headers: { 'xi-api-key': KEY, 'Content-Type': 'application/json' },
+      // Only the newer models understand feelings; others would read them aloud.
+      body: JSON.stringify({ text: body.feeling && /^eleven_v[3-9]/.test(model) ? `${FEELINGS[body.feeling]} ${text}` : text, model_id: model }),
+    }),
+  )
   if (!r.ok) {
     lettersToday -= text.length
     console.warn('ElevenLabs said', r.status, (await r.text()).slice(0, 300))
@@ -319,15 +338,16 @@ async function music(req, res) {
   const cost = Math.round(seconds * 40)
   const stop = allowed(req, cost)
   if (stop) return sendJson(res, 429, { error: stop })
-  const r = await fetch(`${API}/v1/music?output_format=mp3_44100_128`, {
-    method: 'POST',
-    headers: { 'xi-api-key': KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify(
-      SINGING.test(asked.text)
-        ? { prompt: `${asked.text}. Only male singers and men's voices, a men's choir at most; never a woman's or girl's voice.`, music_length_ms: Math.round(seconds * 1000), force_instrumental: false, model_id: MUSIC_MODEL }
-        : { prompt: `${asked.text}. Instrumental only, no singing, no voices.`, music_length_ms: Math.round(seconds * 1000), force_instrumental: true, model_id: MUSIC_MODEL },
-    ),
-  })
+  const wanted = SINGING.test(asked.text)
+    ? { prompt: `${asked.text}. Only male singers and men's voices, a men's choir at most; never a woman's or girl's voice.`, force_instrumental: false }
+    : { prompt: `${asked.text}. Instrumental only, no singing, no voices.`, force_instrumental: true }
+  const r = await withModels(MUSIC_MODELS, (model) =>
+    fetch(`${API}/v1/music?output_format=mp3_44100_128`, {
+      method: 'POST',
+      headers: { 'xi-api-key': KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...wanted, music_length_ms: Math.round(seconds * 1000), model_id: model }),
+    }),
+  )
   await sendAudio(res, r, cost)
 }
 
