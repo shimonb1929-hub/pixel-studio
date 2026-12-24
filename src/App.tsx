@@ -2608,6 +2608,7 @@ export default function App() {
     if (cropChanged) applyCrop()
     if (adjustChanged) applyAdjust()
     if (edgeChanged) applyEdge()
+    if (straightenPhoto.pending) straightenPhoto.apply()
     if (cleanScan.pending) cleanScan.apply()
     if (corners.pending) corners.apply()
     if (repeat.pending) applyRepeat()
@@ -4607,7 +4608,6 @@ export default function App() {
       if (repeat.pending) return repeat.cancel(), true
       if (steps.pending) return steps.cancel(), true
       if (collage.pending) return collage.cancel(), true
-      if (repeat.pending) return repeat.cancel(), true
       if (picked) return pickOne(''), true
       if (tool === 'crop' && cropChanged) return setCropEdit(null), true
       if (adjustChanged) return cancelAdjust(), true
