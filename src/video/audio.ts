@@ -142,7 +142,7 @@ export async function mixSound(sounds: Sound[], length: number, sampleRate = SAM
       source.stop(end)
     } else source.start(start, sound.from, played)
   })
-  clips.forEach(({ clip, start, seconds, skip, joinStart, joinEnd }, i) => {
+  clips.forEach(({ clip, start, seconds, skip }, i) => {
     const buffer = clipBuffers[i]
     if (!buffer) return
     const source = ctx.createBufferSource()
@@ -150,12 +150,10 @@ export async function mixSound(sounds: Sound[], length: number, sampleRate = SAM
     source.loop = !!clip.again
     const gain = ctx.createGain()
     const soft = Math.min(SOFT, seconds / 4)
-    gain.gain.setValueAtTime(joinStart ? clip.volume : 0, start)
-    if (!joinStart) gain.gain.linearRampToValueAtTime(clip.volume, start + soft)
-    if (!joinEnd) {
-      gain.gain.setValueAtTime(clip.volume, start + seconds - soft)
-      gain.gain.linearRampToValueAtTime(0, start + seconds)
-    }
+    gain.gain.setValueAtTime(0, start)
+    gain.gain.linearRampToValueAtTime(clip.volume, start + soft)
+    gain.gain.setValueAtTime(clip.volume, start + seconds - soft)
+    gain.gain.linearRampToValueAtTime(0, start + seconds)
     source.connect(gain).connect(ctx.destination)
     source.start(start, skip / clip.speed)
     source.stop(start + seconds)

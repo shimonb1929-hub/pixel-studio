@@ -26,9 +26,11 @@ export function ToolHint({ tool, hint, extra, below, panelButtons, lesson }: { t
   return (
     <div className={`pointer-events-none absolute inset-x-3 z-10 flex flex-col items-center gap-2 ${panelButtons === 'above' ? 'top-[60px]' : 'top-3'}`}>
       <div
+        // Each tool says its own again.
+        key={tool}
         role="status"
         // As tall as the buttons beside it, so what comes below is clear of them and can be as wide as it needs.
-        className={`flex w-fit items-center gap-2 rounded-2xl border border-line bg-surface/95 px-3.5 py-1.5 text-xs leading-[18px] shadow-card backdrop-blur ${panelButtons === 'beside' ? 'min-h-12 max-w-[calc(100%-14.25rem)] self-start' : 'max-w-full'}`}
+        className={`hint-leaves flex w-fit items-center gap-2 rounded-2xl border border-line bg-surface/95 px-3.5 py-1.5 text-xs leading-[18px] shadow-card backdrop-blur ${panelButtons === 'beside' ? 'min-h-12 max-w-[calc(100%-14.25rem)] self-start' : 'max-w-full'}`}
       >
         <Icon size={14} className="shrink-0 text-accent" />
         <span className="shrink-0 whitespace-nowrap font-semibold text-ink">{info.name}</span>
@@ -167,7 +169,7 @@ interface ZoomControlsProps {
 export function ZoomControls({ zoom, onZoomIn, onZoomOut, onActualSize, onFit }: ZoomControlsProps) {
   return (
     // On a phone or a tablet it sits at the start side, leaving room for the pages at the other end.
-    <div className={`${PILL} bottom-3 start-3 flex gap-0.5 rounded-xl p-1 lg:start-auto lg:left-1/2 lg:-translate-x-1/2`}>
+    <div className={`${PILL} bottom-3 start-3 low:bottom-2 low:start-2 flex gap-0.5 rounded-xl p-1 lg:start-auto lg:left-1/2 lg:-translate-x-1/2`}>
       <PillButton
         onClick={onZoomOut}
         className="w-8 text-ink-2"
@@ -212,7 +214,7 @@ export function ZoomControls({ zoom, onZoomIn, onZoomOut, onActualSize, onFit }:
         }}
       >
         <Maximize2 size={14} />
-        <span className="hidden md:inline">{t('Fit')}</span>
+        <span className="hidden md:inline low:hidden">{t('Fit')}</span>
       </PillButton>
     </div>
   )

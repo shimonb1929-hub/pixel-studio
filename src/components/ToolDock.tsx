@@ -6,7 +6,7 @@ import { Tooltip } from './Tooltip.tsx'
 import { t } from '../i18n/i18n.ts'
 import { shortcut } from '../keys.ts'
 import { useRememberedChoice } from '../hooks/useRememberedChoice.ts'
-import { PHONE_SCREEN, useMediaQuery } from '../hooks/useMediaQuery.ts'
+import { PHONE_SCREEN, SHORT_SCREEN, useMediaQuery } from '../hooks/useMediaQuery.ts'
 import { useElementSize } from '../hooks/useElementSize.ts'
 
 interface ToolDockProps {
@@ -42,10 +42,13 @@ const CAPTION = 28
 const LINE = 9
 const PADDING = 14
 
-function dockLayout(height: number, buttons: number, groups: number): DockLayout {
-  if (height === 0 || height >= PADDING + buttons * ROW + groups * CAPTION) return 'captions'
-  if (height >= PADDING + buttons * ROW + (groups - 1) * LINE) return 'column'
-  if (height >= PADDING + Math.ceil(buttons / 2) * ROW) return 'two'
+const LOW_ROW = 36 // the same on a phone on its side, where the buttons are less tall
+
+function dockLayout(height: number, buttons: number, groups: number, row: number): DockLayout {
+  if (height === 0 || height >= PADDING + buttons * row + groups * CAPTION) return 'captions'
+  if (height >= PADDING + buttons * row + (groups - 1) * LINE) return 'column'
+  // On a phone on its side the design needs the width more than the last tool needs to be in view.
+  if (row === LOW_ROW || height >= PADDING + Math.ceil(buttons / 2) * row) return 'two'
   return 'three'
 }
 
@@ -57,7 +60,7 @@ const LAYOUT_CLASS: Record<DockLayout, string> = {
 }
 
 const BUTTON =
-  'flex h-11 w-[60px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl text-[12px] font-medium leading-none transition-colors'
+  'flex h-11 low:h-[34px] low:gap-0.5 w-[60px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl text-[12px] font-medium leading-none transition-colors'
 
 export function ToolDock({ tool, onToolChange, onAddPhoto }: ToolDockProps) {
   // The few tools nobody needs to make something wait under "More tools", so the column stays short
@@ -67,12 +70,13 @@ export function ToolDock({ tool, onToolChange, onAddPhoto }: ToolDockProps) {
   const tucked = TOOLS.filter((info) => info.extra).map((info) => info.name)
   // In the row along the bottom of a phone, tips open above the buttons.
   const phone = useMediaQuery(PHONE_SCREEN)
+  const low = useMediaQuery(SHORT_SCREEN)
   const side = phone ? 'top' : 'right'
   const navRef = useRef<HTMLElement>(null)
   const { height } = useElementSize(navRef)
   const buttons = shown.length + (onAddPhoto ? 1 : 0) + 1
   const groups = new Set(shown.map((info) => info.group)).size
-  const layout = phone ? 'column' : dockLayout(height, buttons, groups)
+  const layout = phone ? 'column' : dockLayout(height, buttons, groups, low ? LOW_ROW : ROW)
   return (
     <nav
       ref={navRef}

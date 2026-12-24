@@ -253,6 +253,19 @@ function noteRoom(doc: EditorDocument, page: DesignPage, texts: TextLayer[]): { 
   return { x, width: Math.max(page.width * 0.1, right - x), bottom }
 }
 
+// Where the words these notes belong to stop on a page. The last box of a story holds all that is left,
+// so its words can go on past where the notes would be: then the notes go under them.
+function wordsEnd(page: DesignPage, texts: TextLayer[]): number {
+  const ends = page.layers.flatMap((l) => {
+    if (l.kind !== 'text' || l.noteOf || l.box.rotation !== 0) return []
+    if (!texts.some((t) => t.id === l.id || (!!t.flow && t.flow.story === l.flow?.story))) return []
+    // A box that runs on into another one already leaves room for the notes.
+    if (l.flow && l.flow.end < l.flow.full.length) return []
+    return [topOf(l) + Math.abs(fitText(l).box.height)]
+  })
+  return Math.max(0, ...ends)
+}
+
 const near = (a: number, b: number) => Math.abs(a - b) < 0.05
 
 // Every note on its page, one under the other. `later` holds the notes that go on a page after their
@@ -273,7 +286,7 @@ function placeNotes(doc: EditorDocument, later: Map<string, number>): EditorDocu
     const placed = here.map((m) => notes.get(m.id)!.note)
     const texts = here.map((m) => (m.page === i ? m.text : (page.layers.find((l): l is TextLayer => l.kind === 'text' && !!l.flow && l.flow.story === m.text.flow?.story) ?? m.text)))
     const room = noteRoom(doc, page, texts.filter((t) => page.layers.includes(t)).length ? texts : page.layers.filter((l): l is TextLayer => l.kind === 'text' && !l.noteOf))
-    let bottom = room.bottom
+    let bottom = Math.max(room.bottom, Math.min(page.height, wordsEnd(page, texts) + notesHeight(placed)))
     const stacked = [...placed].reverse().map((note) => {
       const line = note.style.size * note.style.lineHeight
       const sized = near(Math.abs(note.box.width), room.width) && note.wrap ? note : fitText({ ...note, wrap: true, box: { ...note.box, width: room.width, rotation: 0 } })

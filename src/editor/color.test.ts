@@ -64,4 +64,22 @@ describe('print inks', () => {
     const was = hexToRgb('#336699')
     for (const part of ['r', 'g', 'b'] as const) expect(Math.abs(back[part] - was[part])).toBeLessThanOrEqual(2)
   })
+
+  it('prints blues as blue and purples as purple', () => {
+    // A screen mix of all cyan and all magenta prints as a dark purple, so blue gets less magenta.
+    expect(hexToCmyk('#0000ff')).toEqual({ c: 100, m: 83, y: 0, k: 0 })
+    const purple = hexToCmyk('#8b5cf6')
+    expect(purple.c).toBeGreaterThan(purple.m * 0.8)
+    // Colors away from blue, and grays, are as they were.
+    expect(hexToCmyk('#00ffff')).toEqual({ c: 100, m: 0, y: 0, k: 0 })
+    expect(hexToCmyk('#ff00ff')).toEqual({ c: 0, m: 100, y: 0, k: 0 })
+    expect(hexToCmyk('#808080')).toEqual({ c: 0, m: 0, y: 0, k: 50 })
+  })
+
+  it('gives back the inks that were typed', () => {
+    for (const [c, m, y, k] of [[100, 100, 0, 0], [100, 70, 0, 0], [80, 100, 0, 0], [90, 60, 0, 20], [40, 20, 0, 0], [0, 90, 80, 0]]) {
+      const back = hexToCmyk(cmykToHex({ c, m, y, k }))
+      expect(Math.max(Math.abs(back.c - c), Math.abs(back.m - m), Math.abs(back.y - y), Math.abs(back.k - k)), `${c} ${m} ${y} ${k}`).toBeLessThanOrEqual(1)
+    }
+  })
 })

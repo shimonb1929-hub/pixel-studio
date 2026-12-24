@@ -1,6 +1,6 @@
-import { msg, t } from './i18n/i18n.ts'
+import { language, LANGUAGES, msg, setLanguage, t } from './i18n/i18n.ts'
 
-export type ActionGroup = 'Design' | 'Add' | 'Video' | 'Edit' | 'Select' | 'Layers' | 'Photo' | 'Line up' | 'Whole design' | 'Pages' | 'View' | 'Tools' | 'Brush' | 'Looks'
+export type ActionGroup = 'Design' | 'Add' | 'Video' | 'Edit' | 'Select' | 'Layers' | 'Photo' | 'Line up' | 'Whole design' | 'Pages' | 'View' | 'Tools' | 'Brush' | 'Looks' | 'Language'
 
 const GROUP_NAMES: Record<ActionGroup, string> = {
   Design: msg('Design'),
@@ -17,6 +17,7 @@ const GROUP_NAMES: Record<ActionGroup, string> = {
   Tools: msg('Tools'),
   Brush: msg('Brush'),
   Looks: msg('Looks'),
+  Language: msg('Language'),
 }
 
 // A group's name in the current language.
@@ -113,8 +114,24 @@ const MOST_GOALS = 4
 // that only leads to an action already in the list is left out.
 export function searchEverything(actions: Action[], goals: Action[], query: string): Action[] {
   if (!query.trim()) return actions
-  const found = searchActions([...actions, ...goals], query)
+  const found = searchActions([...actions, ...languageActions(), ...goals], query)
   const there = new Set(found.map((action) => action.id))
   let shown = 0
   return found.filter((action) => !action.goal || (!there.has(action.leadsTo ?? '') && shown++ < MOST_GOALS))
+}
+
+const LANGUAGE_WORDS = ['language', 'change language', 'switch', 'translate', 'translation', 'שפה', 'שפת', 'לשון', 'שפראך', 'idioma', 'lengua', 'langue']
+const LANGUAGE_NAMES = { en: ['english', 'אנגלית', 'ענגליש'], he: ['hebrew', 'עברית', 'העברעאיש', 'ivrit'], yi: ['yiddish', 'יידיש', 'אידיש'], es: ['spanish', 'ספרדית', 'שפאניש'], fr: ['french', 'צרפתית', 'פראנצויזיש'] }
+
+// The other languages the app speaks, for the search box only (they have their own button at the
+// top). They're found by words in any of them, so nobody is stuck in a language they can't read.
+export function languageActions(): Action[] {
+  return LANGUAGES.filter((l) => l.id !== language()).map((l) => ({
+    id: `language-${l.id}`,
+    group: 'Language',
+    title: `${t('Language')}: ${l.name}`,
+    description: t('Choose the language of Pixel Studio: its buttons, menus and help.'),
+    keywords: [...LANGUAGE_WORDS, ...LANGUAGE_NAMES[l.id]],
+    run: () => void setLanguage(l.id),
+  }))
 }
