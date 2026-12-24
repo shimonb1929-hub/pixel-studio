@@ -5411,7 +5411,7 @@ export default function App() {
     <CharacterPanel
       doc={doc}
       layer={characterNow}
-      at={videoScene.start}
+      pageId={videoScene.page.id}
       onCharacter={(change, label, mergeKey) => {
         const id = characterNow.id
         editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id && l.kind === 'raster' ? withCharacter(l, change) : l)) }), mergeKey ? { mergeKey } : undefined)
@@ -6204,7 +6204,10 @@ export default function App() {
             setTool('move')
             const d = current()
             if (!d) return
-            const voice = d.video?.sounds?.find((s) => s.kind === 'voice')?.id ?? null
+            // He takes a voice nobody on the page speaks with yet.
+            const taken = new Set(d.layers.map((l) => (l.kind === 'raster' ? l.character?.voice : null)))
+            const free = d.video?.sounds?.find((s) => s.kind === 'voice' && !taken.has(s.piece ?? s.id))
+            const voice = free ? (free.piece ?? free.id) : null
             const name = presetName(preset)
             const layer = characterLayer(CHARACTER_PRESETS[preset], name, { width: d.width, height: d.height }, voice)
             editor.change(t('Add {name}', { name }), (doc) => ({ ...insertLayerAboveActive(doc, layer), selection: null }))

@@ -4,10 +4,20 @@
 //
 // A character is drawn on a frame 200 units wide and 500 tall, feet at the bottom.
 
-import type { Mood } from './lips.ts'
+import type { Habit, Mood } from './lips.ts'
 
 export const CHARACTER_WIDTH = 200
 export const CHARACTER_HEIGHT = 500
+
+// How wide his picture has to be for his arms in each pose, in the same units, with him in the middle.
+export function pictureWidth(pose: ArmPose): number {
+  switch (pose) {
+    case 'point': return 400
+    case 'wave':
+    case 'open': return 310
+    default: return 260
+  }
+}
 
 export type HatKind = 'black-hat' | 'shtreimel' | 'kippah' | 'cap' | 'kippah-knit'
 export type BeardKind = 'none' | 'short' | 'full' | 'long'
@@ -38,6 +48,8 @@ export interface CharacterLook {
   pose: ArmPose
   // How his face looks when he isn't speaking; speaking moves it from there.
   mood?: Mood
+  // What he does with his head now and then. Missing: he just stands.
+  habit?: Habit
 }
 
 export const SKIN_TONES = ['#f3d2b3', '#e8b98f', '#d39a6a', '#a8734a', '#7a4f32']
@@ -71,7 +83,16 @@ export interface CharacterMoment {
   // -1 frowning to 1 raised, and -1 a frown of the mouth to 1 a big smile.
   brows?: number
   smile?: number
+  // The head turned to a side, -1 to 1 (to the right of the picture), and lowered, 0 to 1.
+  turn?: number
+  dip?: number
+  // While he walks: where he is in his steps, in radians, and how big they are, 0 to 1.
+  step?: number
+  walk?: number
 }
+
+// How far he gets in one round of two steps, in the units of his frame.
+export const WALK_ROUND = 150
 
 export const RESTING: CharacterMoment = { mouth: 'rest', blink: 0, nod: 0, gesture: 0 }
 
@@ -149,22 +170,30 @@ function armAngles(pose: ArmPose, gesture: number, t: number): { left: [number, 
   }
 }
 
-function drawLegs(ctx: CanvasRenderingContext2D, look: CharacterLook, top: number) {
+// How far each leg swings while walking, in radians: one forward while the other is back.
+const swing = (moment: CharacterMoment) => Math.sin(moment.step ?? 0) * 0.27 * (moment.walk ?? 0)
+
+function drawLegs(ctx: CanvasRenderingContext2D, look: CharacterLook, top: number, moment: CharacterMoment) {
   const trousers = look.coat === 'long-coat' ? '#15171c' : shade(look.coatColor, -0.35)
-  round(ctx, 66, top, 30, 470 - top, 10, trousers)
-  round(ctx, 104, top, 30, 470 - top, 10, trousers)
-  // Shoes.
-  ellipse(ctx, 76, 480, 26, 12, '#101114')
-  ellipse(ctx, 124, 480, 26, 12, '#101114')
-  ellipse(ctx, 70, 476, 9, 3, '#3a3d45')
-  ellipse(ctx, 118, 476, 9, 3, '#3a3d45')
+  const angle = swing(moment)
+  // Each leg turns at the hip, with its shoe.
+  for (const [x, shoe, a] of [[66, 76, angle], [104, 124, -angle]]) {
+    ctx.save()
+    ctx.translate(x + 15, 330)
+    ctx.rotate(a)
+    ctx.translate(-x - 15, -330)
+    round(ctx, x, top, 30, 470 - top, 10, trousers)
+    ellipse(ctx, shoe, 480, 26, 12, '#101114')
+    ellipse(ctx, shoe - 6, 476, 9, 3, '#3a3d45')
+    ctx.restore()
+  }
 }
 
-function drawBody(ctx: CanvasRenderingContext2D, look: CharacterLook) {
+function drawBody(ctx: CanvasRenderingContext2D, look: CharacterLook, moment: CharacterMoment) {
   const coat = look.coatColor
   const shirt = '#f4f4f1'
   if (look.coat === 'long-coat') {
-    drawLegs(ctx, look, 400)
+    drawLegs(ctx, look, 400, moment)
     // A long coat to below the knees, with its shine and the line where it closes.
     ctx.beginPath()
     ctx.moveTo(48, 172)
@@ -201,7 +230,7 @@ function drawBody(ctx: CanvasRenderingContext2D, look: CharacterLook) {
     ctx.fillRect(40, 265, 120, 2)
     return
   }
-  drawLegs(ctx, look, 340)
+  drawLegs(ctx, look, 340, moment)
   if (look.coat === 'suit') {
     ctx.beginPath()
     ctx.moveTo(50, 172)
@@ -389,6 +418,10 @@ function drawHead(ctx: CanvasRenderingContext2D, look: CharacterLook, moment: Ch
     }
     ctx.restore()
   }
+  // The face moves a little to the side when the head turns, and down in a nod.
+  const turn = moment.turn ?? 0
+  ctx.save()
+  ctx.translate(turn * 7, (moment.dip ?? 0) * 5)
   // The mouth, then the mustache over its top edge.
   drawMouth(ctx, moment.mouth, 100, 118, look, moment.smile ?? 0)
   if (look.age !== 'boy' && look.age !== 'young' && look.beard !== 'none') {
@@ -421,8 +454,9 @@ function drawHead(ctx: CanvasRenderingContext2D, look: CharacterLook, moment: Ch
     } else {
       // A big smile narrows the eyes a little; raised eyebrows open them wide.
       const open = (1 - moment.blink) * (1 - Math.max(0, (moment.smile ?? 0) - 0.5) * 0.4 + Math.max(0, (moment.brows ?? 0) - 0.4) * 0.45)
-      ellipse(ctx, x, 87, 4.6, 5.6 * open, '#2a211c')
-      ellipse(ctx, x + 1.6, 85, 1.5, 1.5, '#ffffff')
+      // The eyes look the way the head turns.
+      ellipse(ctx, x + turn * 2, 87, 4.6, 5.6 * open, '#2a211c')
+      ellipse(ctx, x + turn * 3 + 1.6, 85, 1.5, 1.5, '#ffffff')
     }
     // Eyebrows go up together, and come down toward the nose in a frown.
     // Raised eyebrows lift only a little (a hat brim sits just above) and arch more instead.
@@ -451,6 +485,7 @@ function drawHead(ctx: CanvasRenderingContext2D, look: CharacterLook, moment: Ch
     ctx.lineTo(140, 84)
     ctx.stroke()
   }
+  ctx.restore()
   drawHat(ctx, look)
 }
 
@@ -555,12 +590,16 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, look: CharacterLook
   ctx.scale(1, breath)
   ctx.translate(-100, -480)
   const arms = armAngles(look.pose, moment.gesture, seconds)
-  drawBody(ctx, look)
-  arm(ctx, look, 54, 182, arms.right[0], arms.right[1], 1)
-  arm(ctx, look, 146, 182, arms.left[0], arms.left[1], -1)
+  // Walking lifts him a little with every step, and his arms swing against his legs.
+  ctx.translate(0, -Math.abs(Math.cos(moment.step ?? 0)) * 4 * (moment.walk ?? 0))
+  const armSwing = swing(moment)
+  const free = (pose: ArmPose[]) => (pose.includes(look.pose) ? armSwing : 0)
+  drawBody(ctx, look, moment)
+  arm(ctx, look, 54, 182, arms.right[0] - free(['down']), arms.right[1], 1)
+  arm(ctx, look, 146, 182, arms.left[0] + free(['down', 'wave', 'point']), arms.left[1], -1)
   ctx.save()
-  ctx.translate(100, 150)
-  ctx.rotate(moment.nod)
+  ctx.translate(100, 150 + (moment.dip ?? 0) * 5)
+  ctx.rotate(moment.nod + (moment.turn ?? 0) * 0.03)
   ctx.scale(head, head)
   ctx.translate(-100, -150)
   drawHead(ctx, look, moment)

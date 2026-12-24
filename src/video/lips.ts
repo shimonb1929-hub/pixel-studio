@@ -79,6 +79,39 @@ export function lipTrack(samples: Float32Array, rate: number): string {
   return shapes.map((s) => LETTERS[s]).join('')
 }
 
+// Letters whose mouth shape is always the same, in English and in Hebrew letters. Other letters keep
+// the shape heard in the sound, which knows the vowels Hebrew leaves out.
+const LETTER_SHAPES: [RegExp, MouthShape][] = [
+  [/[mbpמםבפ]/i, 'closed'],
+  [/[fvף]/i, 'teeth'],
+  [/[ouwqוױ]/i, 'round'],
+  [/[eiyיײ]/i, 'wide'],
+  [/a/i, 'open'],
+]
+// Lips have to be seen touching for at least this many moments.
+const CLOSED_FRAMES = 2
+
+// The mouth shapes of typed words, where it is known exactly when each letter is said: the shapes
+// heard in the sound, made right by the letters (pro: Forced alignment).
+export function lipsWithLetters(lips: string, letters: { chars: string[]; starts: number[]; ends: number[] }): string {
+  const shapes = [...lips]
+  const closed: number[] = []
+  letters.chars.forEach((c, i) => {
+    const shape = LETTER_SHAPES.find(([which]) => which.test(c))?.[1]
+    if (!shape) return
+    const from = Math.max(0, Math.round(letters.starts[i] * LIP_RATE))
+    if (shape === 'closed') {
+      closed.push(from)
+      return
+    }
+    const to = Math.min(shapes.length, Math.round(letters.ends[i] * LIP_RATE))
+    // A quiet moment stays quiet, so a silent letter doesn't open the mouth.
+    for (let f = from; f < to; f++) if (shapes[f] !== LETTERS.rest) shapes[f] = LETTERS[shape]
+  })
+  for (const from of closed) for (let f = from; f < Math.min(shapes.length, from + CLOSED_FRAMES); f++) shapes[f] = LETTERS.closed
+  return shapes.join('')
+}
+
 export function lipShapeAt(lips: string, seconds: number): MouthShape {
   const i = Math.floor(seconds * LIP_RATE)
   return i >= 0 && i < lips.length ? SHAPES[lips[i]] : 'rest'
@@ -205,13 +238,35 @@ function faceAt(face: string | undefined, seconds: number): { brows: number; smi
   }
 }
 
+// What he does with his head while he stands there, every few seconds.
+export type Habit = 'nod' | 'shake' | 'around'
+export const HABITS: Habit[] = ['nod', 'shake', 'around']
+
+// How far his head is turned (-1 to his right, 1 to his left) and lowered (0 to 1) by a habit.
+export function habitAt(habit: Habit | undefined, time: number, seed: number): { turn: number; dip: number } {
+  if (!habit) return { turn: 0, dip: 0 }
+  const every = habit === 'around' ? 4.8 : 3.4
+  const lasts = habit === 'around' ? 3.6 : 1.4
+  const at = (time + seed * 0.8) % every
+  if (at >= lasts) return { turn: 0, dip: 0 }
+  const p = at / lasts
+  // Starts and ends softly.
+  const soft = Math.sin(p * Math.PI)
+  if (habit === 'nod') return { turn: 0, dip: Math.sin(p * Math.PI * 2) ** 2 * soft }
+  if (habit === 'shake') return { turn: Math.sin(p * Math.PI * 5) * soft, dip: 0 }
+  // Looks to one side, stays a moment, then to the other.
+  const side = Math.sin(p * Math.PI * 2)
+  return { turn: Math.sign(side) * Math.min(1, Math.abs(side) * 1.8), dip: 0 }
+}
+
 const clampFace = (v: number) => Math.max(-1, Math.min(1, v))
 
 export function characterMomentAt(settings: CharacterSettings, sounds: Sound[] | undefined, time: number, id: string): CharacterMoment {
   const seed = seedOf(id)
   const blink = blinkAt(time, seed)
   const mood = MOOD_FACE[settings.look.mood ?? 'calm']
-  const still: CharacterMoment = { mouth: 'rest', blink, nod: 0, gesture: 0, brows: mood.brows, smile: mood.smile }
+  const { turn, dip } = habitAt(settings.look.habit, time, seed)
+  const still: CharacterMoment = { mouth: 'rest', blink, nod: 0, gesture: 0, turn, dip, brows: mood.brows, smile: mood.smile }
   // A voice cut in pieces goes on with whichever piece is playing.
   const pieces = settings.voice ? (sounds ?? []).filter((s) => s.kind === 'voice' && (s.id === settings.voice || s.piece === settings.voice)) : []
   const voice = pieces.find((s) => time >= s.start && time <= s.start + (s.length ?? s.duration - s.from)) ?? pieces[0]
@@ -228,6 +283,8 @@ export function characterMomentAt(settings: CharacterSettings, sounds: Sound[] |
     blink,
     nod: Math.sin(time * 2.3 + seed * 6) * 0.035 * talking,
     gesture: talking,
+    turn,
+    dip,
     brows: clampFace(mood.brows + face.brows),
     smile: clampFace(mood.smile + face.smile),
   }
