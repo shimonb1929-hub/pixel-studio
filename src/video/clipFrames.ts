@@ -5,7 +5,7 @@ import { neverSharp } from '../editor/sharp.ts'
 import type { DesignPage, EditorDocument } from '../editor/types.ts'
 import { wholePhoto } from '../editor/wholePhoto.ts'
 import { t } from '../i18n/i18n.ts'
-import { clipData, clipMoment, isClip, type ClipLayer } from './clips.ts'
+import { clipData, clipMoment, insideScene, isClip, type ClipLayer } from './clips.ts'
 import { changeInto, sceneAt, shownSpan, motionOf, timeline, type TimedScene } from './motion.ts'
 
 // Reading video clips: the frames to draw, and the sound. All of it happens in the browser, straight
@@ -148,7 +148,7 @@ async function step(reader: Reader): Promise<WrappedCanvas | null> {
 
 async function follow(reader: Reader): Promise<void> {
   const sink = await reader.sink
-  if (!sink) return
+  if (!sink) return done(reader)
   for (;;) {
     const at = reader.wanted
     const ahead = reader.next && at >= reader.next.timestamp - HAIR
@@ -162,22 +162,25 @@ async function follow(reader: Reader): Promise<void> {
       reader.now = reader.next
       reader.next = await step(reader)
     }
-    if (reader.wanted === at) return
+    if (reader.wanted === at) return done(reader)
   }
+}
+
+// Said in the same breath as the last look at `wanted`, so an ask made a moment later is never taken
+// for one that this reading still sees to.
+function done(reader: Reader): void {
+  reader.working = null
 }
 
 // Asks for a moment of the clip. While reading is still going on, the newest ask is the one kept.
 function want(reader: Reader, at: number): Promise<void> {
   reader.wanted = at
-  reader.working ??= follow(reader)
-    .catch((error: unknown) => {
-      // Closed while reading, or a damaged spot in the file: the last good frame stays.
-      if (reader.now) console.warn('Video frame not read', error)
-      reader.frames = null
-    })
-    .finally(() => {
-      reader.working = null
-    })
+  reader.working ??= follow(reader).catch((error: unknown) => {
+    // Closed while reading, or a damaged spot in the file: the last good frame stays.
+    if (reader.now) console.warn('Video frame not read', error)
+    reader.frames = null
+    done(reader)
+  })
   return reader.working
 }
 
@@ -217,7 +220,7 @@ function clipsShowing(page: DesignPage, local: number, length: number): { layer:
   return page.layers.flatMap((layer) => {
     if (!isClip(layer) || !layer.visible) return []
     const { start, end } = shownSpan(motionOf(layer), length)
-    return local >= start - HAIR && local <= end + HAIR ? [{ layer, shown: local - start }] : []
+    return local >= start - HAIR && local <= end + HAIR ? [{ layer, shown: insideScene(local, length) - start }] : []
   })
 }
 

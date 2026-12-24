@@ -69,7 +69,7 @@ import { VideoPanel } from './components/video/VideoPanel.tsx'
 import { VideoTabs } from './components/video/VideoTabs.tsx'
 import { ClipPanel } from './components/video/ClipPanel.tsx'
 import { readVideo } from './video/clipFrames.ts'
-import { hasOwnPixels, isClip, isVideoFile, MAX_CLIP_FILE, sceneForClip, VIDEO_FILES, withClip, type ClipLayer } from './video/clips.ts'
+import { clipSeconds, hasOwnPixels, isClip, isVideoFile, MAX_CLIP_FILE, sceneForClip, VIDEO_FILES, withClip, type ClipLayer } from './video/clips.ts'
 import { changeEverywhere, copyScene, cutScene, mediaLayer, scenesFromMedia, type SceneMedia } from './video/scenes.ts'
 import { SoundPanel } from './components/video/SoundPanel.tsx'
 import { ObjectLibrary } from './components/ObjectLibrary.tsx'
@@ -2783,7 +2783,10 @@ export default function App() {
       const span = shownSpan(motionOf(layer), scene.scene.seconds)
       const sound = await soundFromFile(data, layer.name, 'voice', createDesignId(), scene.start + span.start)
       const room = span.end - span.start
-      const made = sound.duration > room + 0.05 ? { ...sound, length: room } : sound
+      // A clip that plays again and again sounds again and again, from the same moment.
+      const { again } = layer.clip
+      const before = layer.motion?.cut?.before ?? 0
+      const made = again ? { ...sound, again, until: sound.start + room, skip: before % clipSeconds(layer.clip) } : sound.duration > room + 0.05 ? { ...sound, length: room } : sound
       editor.change(t('Take its sound apart'), (doc) => {
         const quiet = { ...doc, layers: doc.layers.map((l) => (l.id === layer.id && isClip(l) ? withClip(l, { volume: 0 }) : l)) }
         return addSound(quiet, made)
@@ -4846,10 +4849,10 @@ export default function App() {
   // A layout effect updates them together with the screen, so a key pressed right after a drag
   // acts on what is shown, not on the step before.
   const commandsRef = useRef(commands)
-  const stateRef = useRef({ hasDoc: !!doc, dialogOpen: dialog !== null || pictureHelper !== null, tool })
+  const stateRef = useRef({ hasDoc: !!doc, dialogOpen: dialog !== null || pictureHelper !== null || player !== null || characters || objects, tool })
   useLayoutEffect(() => {
     commandsRef.current = commands
-    stateRef.current = { hasDoc: !!doc, dialogOpen: dialog !== null || pictureHelper !== null, tool }
+    stateRef.current = { hasDoc: !!doc, dialogOpen: dialog !== null || pictureHelper !== null || player !== null || characters || objects, tool }
   })
 
   useEffect(() => {
@@ -5353,6 +5356,7 @@ export default function App() {
       doc={doc}
       layer={activeNow ?? null}
       scene={videoScene}
+      resting={!!player}
       onMotion={(change, label, mergeKey) => {
         const id = activeNow?.id
         if (!id) return
@@ -5361,8 +5365,9 @@ export default function App() {
       onScene={(change, label, mergeKey) => editor.change(label, (d) => withScene(d, videoScene.page.id, change), mergeKey ? { mergeKey } : undefined)}
       onCut={(at) => {
         settle()
+        const before = current()
         editor.change(t('Cut the scene in two'), (d) => cutScene(d, at))
-        inform(t('There are two scenes now. The second one is open.'))
+        if (current() !== before) inform(t('There are two scenes now. The second one is open.'))
       }}
       onEverywhere={() => {
         const change = videoScene.scene.change ?? null
@@ -6204,7 +6209,8 @@ export default function App() {
             setTool('move')
             const d = current()
             if (!d) return
-            const voice = d.video?.sounds?.find((s) => s.kind === 'voice')?.id ?? null
+            const first = d.video?.sounds?.find((s) => s.kind === 'voice')
+            const voice = first ? (first.piece ?? first.id) : null
             const name = presetName(preset)
             const layer = characterLayer(CHARACTER_PRESETS[preset], name, { width: d.width, height: d.height }, voice)
             editor.change(t('Add {name}', { name }), (doc) => ({ ...insertLayerAboveActive(doc, layer), selection: null }))

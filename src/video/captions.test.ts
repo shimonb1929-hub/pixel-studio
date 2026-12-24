@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { captionLines, lineAt, srtOf } from './captions.ts'
-import { readCaptions, readSound } from './read.ts'
+import { allCaptionLines, captionLines, lineAt, srtOf, wordPlaces } from './captions.ts'
+import { readCaptions, readSound, savedType } from './read.ts'
 import type { Sound } from './types.ts'
 
 const voice = (words: [string, number, number][], change: Partial<Sound> = {}): Sound => ({
@@ -45,6 +45,24 @@ describe('words on the video', () => {
     expect(lineAt(lines, 5)).toBeNull()
   })
 
+  it('a voice cut in two says each word once', () => {
+    const whole = voice([['one', 0, 0.5], ['two', 0.8, 1.4], ['three', 1.5, 2]])
+    const lines = allCaptionLines([{ ...whole, length: 1 }, { ...whole, id: 's2', start: 1, from: 1 }])
+    expect(lines.flatMap((l) => l.words.map((w) => w.text))).toEqual(['one', 'two', 'three'])
+  })
+
+  it('a voice that plays again shows its words each time', () => {
+    const lines = allCaptionLines([voice([['hello', 0.2, 0.8]], { length: 2, again: true })], 5)
+    expect(lines.map((l) => Math.round(l.start * 10) / 10)).toEqual([0.2, 2.2, 4.2])
+  })
+
+  it('English words and numbers inside a Hebrew line keep their own order', () => {
+    const order = (words: string[], rtl: boolean) => wordPlaces(words.map((text) => ({ text, start: 0, end: 1 })), rtl).map((i) => words[i])
+    expect(order(['פתחו', 'Pixel', 'Studio', 'עכשיו'], true)).toEqual(['עכשיו', 'Pixel', 'Studio', 'פתחו'])
+    expect(order(['say', 'שלום', 'לכם', 'now'], false)).toEqual(['say', 'לכם', 'שלום', 'now'])
+    expect(order(['יש', '12', 'ספרים'], true)).toEqual(['ספרים', '12', 'יש'])
+  })
+
   it('makes a subtitles file', () => {
     const srt = srtOf(captionLines(voice([['Hello', 1, 1.5], ['there.', 1.6, 2.25], ['Bye', 3661, 3661.5]], { duration: 4000 })))
     expect(srt).toBe('1\n00:00:01,000 --> 00:00:02,550\nHello there.\n\n2\n01:01:01,000 --> 01:01:01,800\nBye\n')
@@ -59,6 +77,13 @@ describe('saved sounds', () => {
   it('reads a good sound and its words', () => {
     expect(readSound(saved)).toEqual(saved)
     expect(readSound({ ...saved, kind: 'voice', quieter: undefined, words: [{ text: 'hi', start: 1, end: 0.5 }] })?.words).toEqual([{ text: 'hi', start: 1, end: 1 }])
+  })
+
+  it('a sound file of an odd kind, or one far along the video, can be opened again', () => {
+    const { data: _, ...sound } = voice([])
+    expect(savedType('application/ogg')).toBe('')
+    expect(savedType('audio/mpeg')).toBe('audio/mpeg')
+    expect(readSound({ ...sound, start: 8 * 3600, bytes: 5, type: '' })).not.toBeNull()
   })
 
   it('turns away damaged sounds', () => {

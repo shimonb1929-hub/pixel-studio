@@ -2,6 +2,7 @@ import { CircleHelp, Keyboard, Mic, Square, Wand2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createDesignId } from '../../editor/document.ts'
 import type { EditorDocument, PixelLayer } from '../../editor/types.ts'
+import { useRecorder } from '../../hooks/useRecorder.ts'
 import { t } from '../../i18n/i18n.ts'
 import { soundFromFile, voiceMoves } from '../../video/audio.ts'
 import { MOODS, type Mood } from '../../video/lips.ts'
@@ -49,23 +50,10 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
   const set = (change: Partial<CharacterLook>, label: string, mergeKey?: string) => onCharacter({ look: change }, label, mergeKey)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState<'speak' | 'change' | 'add' | null>(null)
-  const [recording, setRecording] = useState<{ recorder: MediaRecorder; started: number } | null>(null)
-  const [recordTime, setRecordTime] = useState(0)
   const [typing, setTyping] = useState(false)
   const [men, setMen] = useState<ManVoice[] | null>(null)
   const [man, setMan] = useState('')
   const [words, setWords] = useState('')
-
-  useEffect(() => {
-    if (!recording) return
-    const timer = window.setInterval(() => setRecordTime((performance.now() - recording.started) / 1000), 200)
-    return () => window.clearInterval(timer)
-  }, [recording])
-  const recordingRef = useRef(recording)
-  useEffect(() => {
-    recordingRef.current = recording
-  }, [recording])
-  useEffect(() => () => recordingRef.current?.recorder.stop(), [])
 
   function failed(error: unknown) {
     console.warn('Voice failed', error)
@@ -82,32 +70,16 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
     })
   }
 
+  const recorder = useRecorder((data) => {
+    setBusy('add')
+    addVoice(data, t('My voice'), t('Record his voice'))
+      .catch(() => setProblem(t('The recording can’t be read. Try again.')))
+      .finally(() => setBusy(null))
+  })
+
   async function record() {
     setProblem(null)
-    let stream: MediaStream
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-    } catch {
-      setProblem(t('Pixel Studio can’t hear the microphone. Allow the microphone for this site, then try again.'))
-      return
-    }
-    const recorder = new MediaRecorder(stream)
-    const parts: Blob[] = []
-    recorder.ondataavailable = (event) => {
-      if (event.data.size) parts.push(event.data)
-    }
-    recorder.onstop = () => {
-      stream.getTracks().forEach((track) => track.stop())
-      setRecording(null)
-      if (!parts.length) return
-      setBusy('add')
-      addVoice(new Blob(parts, { type: recorder.mimeType || parts[0].type }), t('My voice'), t('Record his voice'))
-        .catch(() => setProblem(t('The recording can’t be read. Try again.')))
-        .finally(() => setBusy(null))
-    }
-    recorder.start()
-    setRecordTime(0)
-    setRecording({ recorder, started: performance.now() })
+    if (!(await recorder.start())) setProblem(t('Pixel Studio can’t hear the microphone. Allow the microphone for this site, then try again.'))
   }
 
   function openTyping() {
@@ -145,9 +117,11 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
     try {
       const data = await changeVoice(voice.data, man)
       const made = await soundFromFile(data, voice.name, 'voice', voice.id, voice.start)
+      // The same part of it plays as before, and its words stay in their places.
+      const cutShort = voice.length !== null && voice.from + voice.length < made.duration
       const manName = men?.find((m) => m.id === man)?.name ?? ''
       onChange(t('Change his voice'), (d) =>
-        withSound(d, voice.id, { data: made.data, duration: made.duration, from: 0, length: null, lips: made.lips, face: made.face, name: manName ? `${voice.name} (${manName})` : voice.name }),
+        withSound(d, voice.id, { data: made.data, duration: made.duration, from: Math.min(voice.from, made.duration), length: cutShort ? voice.length : null, lips: made.lips, face: made.face, name: manName ? `${voice.name} (${manName})` : voice.name }),
       )
     } catch (error) {
       failed(error)
@@ -157,7 +131,10 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
   }
 
   // A voice added before mouths were worked out gets them now.
-  const voice = voices.find((v) => v.id === character.voice)
+  // A voice that was cut in pieces is still one voice, also when its first piece was taken out.
+  const voice = voices.find((v) => v.id === character.voice) ?? voices.find((v) => v.piece === character.voice)
+  const whole = (v: { id: string; piece?: string }) => v.piece ?? v.id
+  const choices = voices.filter((v, i) => voices.findIndex((other) => whole(other) === whole(v)) === i)
   const needsLips = !!voice && (!voice.lips || !voice.face)
   const changeRef = useRef(onChange)
   useEffect(() => {
@@ -198,20 +175,20 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
       <Section title={t('His voice')} help={t('The voice he speaks with. His mouth follows it, and he moves a little while he talks.')}>
         <select
           aria-label={t('His voice')}
-          value={character.voice ?? ''}
+          value={voice ? whole(voice) : ''}
           onChange={(e) => onCharacter({ voice: e.target.value || null }, t('Change his voice'))}
           className={`${inputClass} h-8 w-full px-2 text-[12px]`}
         >
           <option value="">{t('No voice: he stays quiet')}</option>
-          {voices.map((v) => (
-            <option key={v.id} value={v.id}>{v.name}</option>
+          {choices.map((v) => (
+            <option key={v.id} value={whole(v)}>{v.name}</option>
           ))}
         </select>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {recording ? (
-            <Button variant="primary" className="h-9 px-2 text-[12px]" onClick={() => recording.recorder.stop()} tip={{ title: t('Stop recording'), description: t('Ends the recording, and he says it.') }}>
+          {recorder.on ? (
+            <Button variant="primary" className="h-9 px-2 text-[12px]" onClick={() => recorder.stop()} tip={{ title: t('Stop recording'), description: t('Ends the recording, and he says it.') }}>
               <Square size={12} fill="currentColor" />
-              <span dir="ltr" className="tabular-nums">{formatTime(recordTime)}</span>
+              <span dir="ltr" className="tabular-nums">{formatTime(recorder.seconds)}</span>
             </Button>
           ) : (
             <Button className="h-9 px-2 text-[12px]" disabled={!!busy} onClick={() => void record()} tip={{ title: t('Record his voice'), description: t('Speak into the microphone. He says it with your voice, his mouth and face moving with it.') }}>
@@ -219,7 +196,7 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
               {t('Record his voice')}
             </Button>
           )}
-          <Button className="h-9 px-2 text-[12px]" aria-expanded={typing} disabled={!!recording} onClick={() => (typing ? setTyping(false) : openTyping())} tip={{ title: t('Men’s voices'), description: t('Type words for him to say in a natural man’s voice, or change your recording into another man’s voice.') }}>
+          <Button className="h-9 px-2 text-[12px]" aria-expanded={typing} disabled={recorder.on} onClick={() => (typing ? setTyping(false) : openTyping())} tip={{ title: t('Men’s voices'), description: t('Type words for him to say in a natural man’s voice, or change your recording into another man’s voice.') }}>
             <Keyboard size={14} />
             {t('Men’s voices')}
           </Button>
@@ -259,7 +236,7 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
           </div>
         )}
         {voices.length === 0 && !typing && <p className="mt-1.5 text-[11px] leading-snug text-ink-3">{t('Record his voice, type his words, or add a voice in Sound and words.')}</p>}
-        {voice && !recording && <VoiceChangerToggle key={voice.id} sound={voice} onChange={onChange} />}
+        {voice && !recorder.on && <VoiceChangerToggle key={voice.id} sound={voice} onChange={onChange} />}
         {(needsLips || busy === 'add') && <p role="status" className="mt-1.5 text-[11px] text-ink-3">{t('Matching his mouth to the voice…')}</p>}
         {problem && <p role="alert" className="mt-2 rounded-lg bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-300">{problem}</p>}
       </Section>
@@ -313,8 +290,8 @@ export function CharacterPanel({ doc, layer, at, onCharacter, onChange }: Charac
           ))}
         </div>
         <div className="mt-3 flex flex-wrap gap-4">
-          <ColorPick label={t('Clothes')} help={t('The color of his coat, suit, sweater or vest.')} value={look.coatColor} onPick={(coatColor) => set({ coatColor }, t('Change his clothes color'), 'character-coat')} />
-          <ColorPick label={t('Hat')} help={t('The color of his hat or kippah.')} value={look.hatColor} onPick={(hatColor) => set({ hatColor }, t('Change his hat color'), 'character-hat')} />
+          <ColorPick label={t('Clothes')} help={t('The color of his coat, suit, sweater or vest.')} value={look.coatColor} onPick={(coatColor) => set({ coatColor }, t('Change his clothes color'), `character-coat-${layer.id}`)} />
+          <ColorPick label={t('Hat')} help={t('The color of his hat or kippah.')} value={look.hatColor} onPick={(hatColor) => set({ hatColor }, t('Change his hat color'), `character-hat-${layer.id}`)} />
         </div>
       </Section>
     </section>
