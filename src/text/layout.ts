@@ -67,6 +67,8 @@ export interface LayoutSettings {
   // and whether its last paragraph goes on after it.
   lead?: Direction
   goesOn?: boolean
+  // Which way the longer text reads as a whole, for paragraphs with no letters.
+  whole?: Direction
   // Whether its first paragraph began before this part, so its first line isn't the paragraph's.
   continued?: boolean
 }
@@ -533,6 +535,8 @@ function listGap(size: number): number {
 export interface ListCount {
   points: { kind: ListKind; number: number }[]
   ended: boolean
+  // For a list that goes on from an earlier part of the text: the side its markers are on.
+  side?: Direction
 }
 
 // Counts the next paragraph, which has words. Gives the number of its point, or null for plain words.
@@ -580,7 +584,7 @@ export function layoutText(
   rows?: RowSlots,
   looks?: LineLooks,
 ): TextLayout {
-  const direction = mainDirection(text, settings.direction)
+  const direction = settings.direction === 'auto' && settings.whole ? settings.whole : mainDirection(text, settings.direction)
   const lineHeight = (rows && settings.rowHeight) || settings.size * settings.lineHeight
   // Room after each paragraph. Text that flows around things keeps even rows, so it has none.
   const gap = rows ? 0 : Math.max(0, settings.paragraphSpace ?? 0) * settings.size
@@ -622,7 +626,7 @@ export function layoutText(
     if (!wants[i].list) continue
     let end = i + 1
     while (end < wants.length && wants[end].list) end++
-    const side = settings.direction !== 'auto' ? settings.direction : (firstStrongDirection(paragraphs.slice(i, end).join('\n')) ?? direction)
+    const side = settings.direction !== 'auto' ? settings.direction : ((i === 0 && listCount?.side) || (firstStrongDirection(paragraphs.slice(i, end).join('\n')) ?? direction))
     sides.fill(side, i, end)
     i = end
   }

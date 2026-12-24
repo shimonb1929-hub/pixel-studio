@@ -76,6 +76,14 @@ describe('reading a Word document', () => {
     expect(looks).toEqual([['number', false], [null, false], ['number', true], [null, false], ['bullet', false], ['letter', false]])
   })
 
+  it('keeps the line after a note at the end of a paragraph apart from its number', async () => {
+    const file = await word(`<w:p><w:r><w:t>First.</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>` + p('Second.'), { 'footnotes.xml': `<w:footnotes ${W}><w:footnote w:id="1">${p('Source')}</w:footnote></w:footnotes>` })
+    expect(words(file.blocks[0])).toBe('First.1\nSecond.')
+    const runs = file.blocks[0].kind === 'text' ? file.blocks[0].runs : []
+    expect(runs.filter((r) => r.look.note).map((r) => r.text)).toEqual(['1'])
+    expect(runs.find((r) => r.text.includes('Second'))!.look.raise).toBeNull()
+  })
+
   it('keeps tables in their place, with joined cells, colors and a heading row', async () => {
     const cell = (text: string, about = '', look = '') => `<w:tc><w:tcPr>${about}</w:tcPr>${p(text, '', look)}</w:tc>`
     const table = `<w:tbl><w:tblPr><w:bidiVisual/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid>

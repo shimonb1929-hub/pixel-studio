@@ -3,8 +3,8 @@ import { createId } from '../editor/document.ts'
 import { hebrewNumber } from './layout.ts'
 import { allPages, mapPages, pageIndex, replacePages } from '../editor/pages.ts'
 import type { DesignPage, EditorDocument, Layer, NoteOf, ShapeLayer, TextLayer, TextSpan } from '../editor/types.ts'
-import { replaceSpans } from './spans.ts'
-import { changeStories, editFlowPart } from './textFlow.ts'
+import { lookAt, PARAGRAPH_KEYS, replaceSpans, wholeParagraphs } from './spans.ts'
+import { changeStories } from './textFlow.ts'
 import { changeText, fitText, textName } from './textLayer.ts'
 import { readsRtl } from './fillPages.ts'
 
@@ -221,6 +221,17 @@ function numberedNote(layer: TextLayer & { noteOf: NoteOf }, number: string): Te
   return changeText(layer, { text: `${number} ${words}`, spans }) as TextLayer & { noteOf: NoteOf }
 }
 
+// A copy of a note without the text its number is in: ordinary words, as a note can't be without its
+// number. `others` are the things copied with it.
+export function loneNote(layer: Layer, others: Layer[]): Layer {
+  if (!isNote(layer) || others.some((l) => hasMarks(l) && noteRuns(l.spans).some((run) => run.id === layer.noteOf.id))) return layer
+  const { noteOf: _, ...plain } = layer
+  const from = layer.text.length - layer.text.replace(/^\S* /, '').length
+  const at = noteRuns(layer.spans)[0]?.start === 0 ? from : 0
+  const spans = (layer.spans ?? []).flatMap((s) => (s.end > at ? [{ ...s, start: Math.max(0, s.start - at), end: s.end - at }] : []))
+  return changeText(plain, { text: layer.text.slice(at), spans })
+}
+
 // The words of a note without its number.
 export function noteWords(layer: TextLayer): string {
   const run = noteRuns(layer.spans)[0]
@@ -340,13 +351,13 @@ export function settleNotes(doc: EditorDocument, settle: (doc: EditorDocument) =
 }
 
 // A number after the letters before `at`, and its empty note. The design then counts it and puts it
-// in its place.
-export function addNote(doc: EditorDocument, layerId: string, at: number, name: string): { doc: EditorDocument; noteId: string } | null {
+// in its place. In a story, the letters are counted from `from` (where this box's words start): the
+// number can belong in the next box, when words just typed ran on into it.
+export function addNote(doc: EditorDocument, layerId: string, at: number, name: string, from?: number): { doc: EditorDocument; noteId: string } | null {
   const layer = doc.layers.find((l) => l.id === layerId)
   if (layer?.kind !== 'text' || !canHaveNotes(layer)) return null
   const like = allPages(doc).flatMap((p) => p.layers).find(isNote)
   const id = createId('note')
-  const marked = withMark(layer, at, id)
   const rtl = readsRtl(layer.flow?.full ?? layer.text, layer.style.direction)
   const { style } = layer
   const note: TextLayer = fitText({
@@ -364,7 +375,10 @@ export function addNote(doc: EditorDocument, layerId: string, at: number, name: 
     wrap: true,
     noteOf: { ...like?.noteOf, id },
   })
-  const told = layer.flow ? editFlowPart(doc, layerId, marked.text, marked.spans) : { ...doc, layers: doc.layers.map((l) => (l.id === layerId ? fitText(marked) : l)) }
+  const { flow } = layer
+  const told = flow
+    ? changeStories(doc, (text, spans, boxes) => (boxes[0].flow!.story === flow.story ? withMark({ text, spans }, (from ?? flow.start) + at, id) : null))
+    : { ...doc, layers: doc.layers.map((l) => (l.id === layerId ? fitText({ ...layer, ...withMark(layer, at, id) }) : l)) }
   return { doc: { ...told, layers: told.layers.flatMap((l): Layer[] => (l.id === layerId ? [l, note] : [l])) }, noteId: note.id }
 }
 
@@ -373,7 +387,7 @@ export function canHaveNotes(layer: TextLayer): boolean {
 }
 
 // The text with a number in it, which is counted right after.
-function withMark(layer: TextLayer, at: number, id: string): TextLayer {
+function withMark(layer: Pick<TextLayer, 'text' | 'spans'>, at: number, id: string): { text: string; spans: TextSpan[] } {
   const { text } = layer
   const spans = (layer.spans ?? []).flatMap((s): TextSpan[] => {
     if (s.end <= at) return [s]
@@ -381,10 +395,14 @@ function withMark(layer: TextLayer, at: number, id: string): TextLayer {
     return [{ ...s, end: at }, { ...s, start: at + 1, end: s.end + 1 }]
   })
   const where = spans.findIndex((s) => s.start > at)
-  const before = layer.spans?.find((s) => at > s.start && at <= s.end)?.style ?? {}
-  const { highlight: _, underline: __, strike: ___, scale: ____, note: _____, ...look } = before
+  const line = wholeParagraphs(text, at, at).start
+  const before = at > line ? lookAt(layer.spans, at - 1) : {}
+  const { highlight: _, underline: __, strike: ___, scale: ____, note: _____, ...own } = before
+  // It lines up like the paragraph it goes into, also at its very start.
+  const paragraph = lookAt(layer.spans, line)
+  const look = { ...own, ...Object.fromEntries(PARAGRAPH_KEYS.map((key) => [key, paragraph[key]])) }
   spans.splice(where < 0 ? spans.length : where, 0, { start: at, end: at + 1, style: { ...look, raise: 'up', note: id } })
-  return { ...layer, text: `${text.slice(0, at)}0${text.slice(at)}`, spans }
+  return { text: `${text.slice(0, at)}0${text.slice(at)}`, spans }
 }
 
 export function allNotes(doc: EditorDocument): TextLayer[] {

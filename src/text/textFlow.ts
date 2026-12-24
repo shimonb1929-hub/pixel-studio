@@ -2,7 +2,7 @@ import { createId } from '../editor/document.ts'
 import type { EditorDocument, Layer, TextFlow, TextLayer, TextSpan } from '../editor/types.ts'
 import { allPages, mapPages } from '../editor/pages.ts'
 import { fontsVersion } from './fonts.ts'
-import { countPoint, hasRtlLetters, type LayoutLine, type ListCount } from './layout.ts'
+import { countPoint, firstStrongDirection, hasRtlLetters, type LayoutLine, type ListCount } from './layout.ts'
 import { paragraphLook, tidySpans } from './spans.ts'
 import { fitText, textLayout, textName } from './textLayer.ts'
 
@@ -110,7 +110,13 @@ function countOver(count: ListCount, full: string, looks: TextSpan[], style: Tex
   while (at < end && (at > 0 || start === 0)) {
     const close = full.indexOf('\n', at)
     const stop = close < 0 ? full.length : close
-    if (full.slice(at, stop).trim()) countPoint(next, paragraphLook(looks, style, full, at))
+    const words = full.slice(at, stop)
+    const look = paragraphLook(looks, style, full, at)
+    if (words.trim()) countPoint(next, look)
+    // The first letter of a list says which side all of its markers are on.
+    const side = look.list ? (next.side ?? firstStrongDirection(words)) : null
+    if (side) next.side = side
+    else delete next.side
     if (close < 0) break
     at = stop + 1
   }
@@ -153,7 +159,7 @@ export function reflowText(doc: EditorDocument): EditorDocument {
     const now = boxes.map((layer, i): FlowBox => {
       const last = i === boxes.length - 1
       // The first line that reaches past the box's height starts the next box.
-      const end = last ? full.length : fitInBox({ ...layer, style }, full, looks, start, layer.flow.height - (layer.flow.notes ?? 0)).end
+      const end = last ? full.length : fitInBox({ ...layer, style, flow: { ...layer.flow, count: lists && start > 0 ? count : undefined } }, full, looks, start, layer.flow.height - (layer.flow.notes ?? 0)).end
       const text = shownPart(full, start, end)
       const flow: TextFlow = { ...layer.flow, index: i, full, start, end }
       if (kept.length) flow.looks = kept

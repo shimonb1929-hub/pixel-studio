@@ -107,6 +107,15 @@ export function editSpans(spans: TextSpan[] | undefined, base: TextStyle, before
   return fromLetters(next, base)
 }
 
+// The text with a sign no one types in the place of each note's number, for looking at its words:
+// "word¹" is the word "word".
+export const NOTE_SIGN = '\ufffc'
+export function hideNotes(text: string, spans: TextSpan[] | undefined): string {
+  let shown = text
+  for (const { start, end, style } of spans ?? []) if (style.note) shown = shown.slice(0, start) + NOTE_SIGN.repeat(end - start) + shown.slice(end)
+  return shown
+}
+
 // How one letter differs from the rest of its text.
 export function lookAt(spans: TextSpan[] | undefined, index: number): SpanStyle {
   return spans?.find((span) => index >= span.start && index < span.end)?.style ?? {}
@@ -160,7 +169,8 @@ export function paragraphLook(spans: TextSpan[] | undefined, base: TextStyle, te
 // The whole paragraphs that the letters from `start` to `end` are in, with their line breaks.
 export function wholeParagraphs(text: string, start: number, end: number): { start: number; end: number } {
   const close = text.indexOf('\n', Math.max(start, end - 1))
-  return { start: text.lastIndexOf('\n', start - 1) + 1, end: close === -1 ? text.length : close + 1 }
+  // (Nothing is before the first letter; asked for a place before it, lastIndexOf looks at the first.)
+  return { start: start > 0 ? text.lastIndexOf('\n', start - 1) + 1 : 0, end: close === -1 ? text.length : close + 1 }
 }
 
 // How much bigger or smaller than the text's own size letters with this look are.

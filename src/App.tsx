@@ -133,7 +133,7 @@ import { intersectRect, polygonBounds, type Rect } from './editor/geometry.ts'
 import { EXPORT_FORMATS, nextNumberedName, uniqueName, type ExportFormat } from './editor/fileNames.ts'
 import { MAX_PDF_PAGES } from './editor/pdfImport.ts'
 import { downloadBlob, exportDocument, imageFileToCanvas, openDesignFileWithNote } from './editor/io.ts'
-import { addNote, allNotes, canHaveNotes, changeNotes, noteWords } from './text/notes.ts'
+import { addNote, allNotes, canHaveNotes, changeNotes, loneNote, noteWords } from './text/notes.ts'
 import { fixRedEye } from './editor/redEye.ts'
 import { isHeic } from './editor/heic.ts'
 import { isSvg, isSvgCode, placeShapes, svgToShapes } from './editor/svgImport.ts'
@@ -550,8 +550,8 @@ function keepTyping({ layer: typed, original, isNew, cell, inside }: TextEditSta
       update: (d) => {
         const next = editFlowPart(d, layer.id, layer.text, layer.spans)
         // A look chosen for all of the text while typing goes to every box of it.
-        if (layer.style === original.style) return next
-        return changeTexts(next, storyBoxes(next, layer).map((l) => l.id), (box) => ({ ...box, style: layer.style }))
+        if (layer.style === original.style && layer.styleId === original.styleId) return next
+        return changeTexts(next, storyBoxes(next, layer).map((l) => l.id), (box) => ({ ...box, style: layer.style, styleId: layer.styleId }))
       },
     }
   }
@@ -1522,7 +1522,7 @@ export default function App() {
     if (!d) return
     const copies: string[] = []
     const copy = (layer: Layer) => {
-      const made = layerInFrame(duplicateLayer(layer), from, to)
+      const made = layerInFrame(duplicateLayer(loneNote(layer, d.layers.filter((l) => ids.includes(l.id)))), from, to)
       copies.push(made.id)
       return made
     }
@@ -2003,7 +2003,7 @@ export default function App() {
     const at = Math.min(from.text.length, (edit && textPickRef.current?.end) ?? from.text.length)
     finishText()
     const d = current()
-    const made = d && addNote(d, from.id, at, t('Note'))
+    const made = d && addNote(d, from.id, at, t('Note'), from.flow?.start)
     if (!made) return
     editor.change(t('Add a note'), () => made.doc)
     const page = allPages(current()!).findIndex((p) => p.layers.some((l) => l.id === made.noteId))
@@ -3956,7 +3956,7 @@ export default function App() {
       if (!d || ids.length === 0) return
       const copies: string[] = []
       const copy = (layer: Layer) => {
-        const made = duplicateLayer(layer)
+        const made = duplicateLayer(loneNote(layer, d.layers.filter((l) => ids.includes(l.id))))
         copies.push(made.id)
         return made
       }
