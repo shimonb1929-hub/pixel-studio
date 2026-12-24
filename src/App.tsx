@@ -364,6 +364,16 @@ function canSwapPhoto(layer: Layer): boolean {
   return layer.kind === 'raster' ? hasOwnPixels(layer) && !isBlank(layer.canvas) : layerPhoto(layer) !== null
 }
 
+// True while any window is open over the design, also those that keep track of themselves.
+function windowOpen(): boolean {
+  return document.querySelector('dialog[open], [aria-modal="true"]') !== null
+}
+
+// True for keys pressed in an open menu, which moves through its choices with them.
+function inMenu(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[role="menu"]') !== null
+}
+
 function cropRatio(shape: CropShape, doc: { width: number; height: number }): number | null {
   if (shape === 'original') return doc.width / doc.height
   if (shape === 'square') return 1
@@ -1489,6 +1499,13 @@ export default function App() {
     if (!d || !pickedState || tool !== 'move' || d.selection) return null
     const ids = d.layers.filter((l) => pickedState.includes(l.id)).map((l) => l.id)
     return ids.length >= 2 && ids.includes(d.activeLayerId) ? ids : null
+  }
+  // Something locked among several picked things keeps them all where they are; says so.
+  function lockedAmongMany(d: EditorDocument | null): boolean {
+    const many = manyIn(d)
+    if (!d || !many || !d.layers.some((l) => l.locked && many.includes(l.id))) return false
+    problem(t('Something picked is locked. Unlock it first.'))
+    return true
   }
   const picked = manyIn(doc)
   // Forget them once they no longer count, so they don't come back later by surprise.
@@ -2618,7 +2635,10 @@ export default function App() {
         applyCrop()
         setCropEdit(null)
       }
-      if (tool === 'adjust') applyAdjust()
+      if (tool === 'adjust') {
+        applyAdjust()
+        setAdjustFocus(null)
+      }
       if (tool === 'select') applyEdge()
       if (tool === 'pen') pen.finish()
       // Adjusting an empty layer does nothing, so start on the top layer that has something on it.
@@ -4156,6 +4176,11 @@ export default function App() {
     cancelPending: () => boolean
   }
 
+  // On a narrow screen the panels are put away, so a choice made in one of them opens them.
+  const openSettings = () => {
+    if (!wide) setOpenPanel('settings')
+  }
+
   const commands: AppCommands & ExtraCommands = {
     newDesign: () => {
       settle()
@@ -4192,6 +4217,7 @@ export default function App() {
       if (!current()) return
       if (!textEditRef.current && !pickedText) setTool('text')
       setSignsOpen(true)
+      openSettings()
     },
     writeInside: () => writeInside(),
     addNote: addNoteHere,
@@ -4203,7 +4229,9 @@ export default function App() {
       if (current()) addTable()
     },
     colorPage: () => {
-      if (current()) layers.pickPage()
+      if (!current()) return
+      layers.pickPage()
+      openSettings()
     },
     print: () => {
       settle()
@@ -4326,6 +4354,8 @@ export default function App() {
       const typed = textEditRef.current?.steps?.future.at(-1)
       if (typed) textEditRef.current = { ...textEditRef.current!, layer: typed.layer, cell: typed.cell }
       finishText()
+      if (smart.preview) return smart.cancel()
+      if (blurBackground.cancel()) return
       if (transformChanged) return cancelTransform()
       if (cropChanged) return setCropEdit(null)
       if (adjustChanged) return cancelAdjust()
@@ -4341,7 +4371,7 @@ export default function App() {
     redo: () => {
       if (pen.drawing) return
       if (stepTyping(stepForward)) return
-      if (busyRef.current() || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending) return
+      if (busyRef.current() || smart.preview || blurBackground.controls || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending) return
       finishText()
       editor.redo()
     },
@@ -4530,6 +4560,7 @@ export default function App() {
     },
     nudge: (dx, dy) => {
       const many = manyIn(current())
+      if (lockedAmongMany(current())) return
       if (many) editor.change(t('Move'), (d) => moveTogether(d, many, dx, dy), { mergeKey: 'nudge' })
       else moveBy(dx, dy, 'nudge')
     },
@@ -4541,6 +4572,7 @@ export default function App() {
     isTyping: () => textEditRef.current !== null,
     markWords,
     deleteObject: () => {
+      if (lockedAmongMany(current())) return
       if (manyIn(current())) return layers.remove()
       const layer = usableLayer(t('delete it'))
       if (!layer) return
@@ -4551,8 +4583,10 @@ export default function App() {
       layers.remove()
     },
     applyPending: () => {
+      if (smart.preview) return smart.apply(), true
       if (tool === 'pen' && pen.finish()) return true
       if (transformChanged) return applyTransform(), true
+      if (repeat.pending) return applyRepeat(), true
       if (pickedText && tool === 'move' && !doc?.selection && !picked) return editText(pickedText.id, 'all'), true
       if (tool === 'crop' && cropChanged) return finishCrop(), true
       if (adjustChanged) return applyAdjust(), true
@@ -4560,7 +4594,6 @@ export default function App() {
       if (straightenPhoto.pending) return straightenPhoto.apply(), true
       if (cleanScan.pending) return cleanScan.apply(), true
       if (corners.pending) return corners.apply(), true
-      if (repeat.pending) return applyRepeat(), true
       if (steps.pending) return applySteps(), true
       if (collage.pending) return applyCollage(), true
       if (edgeShown) return applyEdge(), true
@@ -4568,9 +4601,11 @@ export default function App() {
     },
     cancelPending: () => {
       if (textEditRef.current) return finishText(), true
+      if (smart.preview) return smart.cancel(), true
       if (tool === 'pen' && pen.finish()) return true
       if (transformChanged) return cancelTransform(), true
       if (photoMoving) return setPhotoMoving(false), true
+      if (repeat.pending) return repeat.cancel(), true
       if (steps.pending) return steps.cancel(), true
       if (collage.pending) return collage.cancel(), true
       if (repeat.pending) return repeat.cancel(), true
@@ -4662,7 +4697,7 @@ export default function App() {
         // Already there: it's picked, with how it counts beside the design.
         setTool('move')
         pickOne(there.id)
-        if (!wide) setOpenPanel('settings')
+        openSettings()
         return
       }
       const style: TextStyle = { ...newTextStyle(d), size: textSizeFor(d.width, d.height, 0.03), align: 'center' }
@@ -4763,12 +4798,16 @@ export default function App() {
       if (!current()) return
       setTool('adjust')
       setAdjustFocus({ part, at: Date.now() })
+      openSettings()
     },
     showEffects: () => {
       finishText()
       if (!current()) return
       if (tool !== 'move' && tool !== 'shape' && tool !== 'text') setTool('move')
       setEffectsOpen(true)
+      openSettings()
+      // Below the other panels it can be out of sight.
+      requestAnimationFrame(() => document.querySelector('[data-tour="effects"]')?.scrollIntoView({ block: 'start' }))
     },
     removeBackground: () => {
       const layer = current() && activeLayer(current()!)
@@ -4836,11 +4875,28 @@ export default function App() {
   }
 
   const typingLabel = textEdit?.cell ? t('Edit table') : t('Edit text')
+  // Undo first takes back what is being tried out and not kept yet; until then there is nothing to redo.
+  const pendingLabel = pen.drawing ? t('Draw curve')
+    : smart.preview ? smart.preview.label
+    : blurBackground.controls ? t('Blur the background')
+    : transformChanged ? t('Resize changes')
+    : cropChanged ? t('Crop frame')
+    : adjustChanged ? t('Adjustments')
+    : edgeChanged ? t('Change selection edge')
+    : straightenPhoto.pending ? t('Straighten')
+    : cleanScan.pending ? t('Clean up a scan')
+    : corners.pending ? t('Move the corners')
+    : repeat.pending ? t('Make copies')
+    : steps.pending ? t('Steps between')
+    : collage.pending ? t('Photo collage')
+    : null
+  const undoLabel = pendingLabel ?? (textEdit?.steps?.past.length ? typingLabel : editor.undoLabel)
+  const redoLabel = pendingLabel ? null : textEdit?.steps?.future.length ? typingLabel : editor.redoLabel
   const actions = buildActions(
     {
       doc,
-      undoLabel: textEdit?.steps?.past.length ? typingLabel : editor.undoLabel,
-      redoLabel: textEdit?.steps?.future.length ? typingLabel : editor.redoLabel,
+      undoLabel,
+      redoLabel,
       view: { grid: showGrid, rulers: showRulers },
       organize: { keepTogether: keepTogetherBlocker(doc), alongShape: alongPair(doc) ? null : t('Pick one text and one shape together first: click one, then hold Shift and click the other.'), takeApart: pickedGroups(doc).length === 0 ? t('Pick something kept together first.') : null, picked },
     },
@@ -4946,7 +5002,8 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const { hasDoc, dialogOpen, tool: currentTool } = stateRef.current
+      const { hasDoc, tool: currentTool } = stateRef.current
+      const dialogOpen = stateRef.current.dialogOpen || windowOpen()
       if (event.key === 'Alt') {
         setAltHeld(true)
         // Stops some browsers from jumping to their own menu bar when Alt is let go (but never
@@ -4959,6 +5016,8 @@ export default function App() {
         if (mod && !event.altKey && hasDoc && (event.code === 'KeyS' || event.code === 'KeyP')) event.preventDefault()
         return
       }
+      // Letters, arrows, Enter, Space and Delete in an open menu never change the design behind it.
+      if (!mod && !event.altKey && event.key !== 'F1' && event.key !== 'Escape' && inMenu(event.target)) return
       if (isTypingTarget(event.target)) {
         // Bold, slanted and underlined words work while typing them too.
         if (!worksWhileTyping(event) && !(commandsRef.current.isTyping() && isMark(event))) return
@@ -5044,11 +5103,13 @@ export default function App() {
 
       if (action) {
         event.preventDefault()
+        closeContextMenu()
         action()
       }
     }
     const onKeyUp = (event: KeyboardEvent) => {
-      const { hasDoc, dialogOpen } = stateRef.current
+      const { hasDoc } = stateRef.current
+      const dialogOpen = stateRef.current.dialogOpen || windowOpen()
       if (event.key === 'Alt') {
         setAltHeld(false)
         if (hasDoc && !dialogOpen) event.preventDefault()
@@ -5056,12 +5117,12 @@ export default function App() {
       if (event.code === 'Space') {
         setSpaceHeld(false)
         // Stop Space from also pressing whichever button has focus.
-        if (hasDoc && !dialogOpen && !isTypingTarget(event.target) && !isFocusedTick(event.target)) event.preventDefault()
+        if (hasDoc && !dialogOpen && !isTypingTarget(event.target) && !isFocusedTick(event.target) && !inMenu(event.target)) event.preventDefault()
       }
     }
     // Ctrl+V arrives as a paste event, which also carries what was copied in other programs.
     const onPaste = (event: ClipboardEvent) => {
-      if (stateRef.current.dialogOpen || isTypingTarget(event.target)) return
+      if (stateRef.current.dialogOpen || windowOpen() || isTypingTarget(event.target)) return
       event.preventDefault()
       const { clipboardData } = event
       commandsRef.current.pasteIncoming({
@@ -5084,7 +5145,7 @@ export default function App() {
       window.removeEventListener('paste', onPaste)
       window.removeEventListener('blur', reset)
     }
-  }, [])
+  }, [closeContextMenu])
 
   // The installed app can open pictures and projects double-clicked on the computer.
   useEffect(() => {
@@ -5337,17 +5398,46 @@ export default function App() {
     }
   }
 
+  function keepShown() {
+    if (repeat.pending) applyRepeat()
+    if (steps.pending) applySteps()
+  }
+  const allThere = (ids: string[]) => ids.every((id) => doc?.layers.some((l) => l.id === id))
+  // What was dragged, when shown copies were dragged along: they and their original, now kept.
+  function keepShownOf(ids: string[]): string[] {
+    const there = allThere(ids)
+    keepShown()
+    const d = current()
+    return there || !d ? ids : pickedWith(d, d.activeLayerId)
+  }
+
   const arrangeControls: ArrangeControls | null =
     tool === 'move' && doc && !doc.selection && !collage.pending
       ? {
           keepProportions,
           picked,
-          onPick: pickOne,
-          onPickMany: pickMany,
-          onToggle: togglePicked,
-          onPlace: placeLayer,
-          onPlaceMany: placeMany,
-          onCopy: copyPlaced,
+          // Copies or steps being shown are kept before something else is picked or moved. A press on
+          // one of the shown copies, which aren't in the design yet, leaves them as they are.
+          onPick: (id) => {
+            keepShown()
+            pickOne(id)
+          },
+          onPickMany: (ids) => {
+            if (!allThere(ids)) return
+            keepShown()
+            pickMany(ids)
+          },
+          onToggle: (id) => {
+            if (!allThere([id])) return
+            keepShown()
+            togglePicked(id)
+          },
+          onPlace: (id, to, label) => {
+            keepShown()
+            placeLayer(id, to, label)
+          },
+          onPlaceMany: (ids, from, to, label) => placeMany(keepShownOf(ids), from, to, label),
+          onCopy: (ids, from, to) => copyPlaced(keepShownOf(ids), from, to),
         }
       : null
 
@@ -5591,12 +5681,11 @@ export default function App() {
             }
           : setColor
   panelColorRef.current = onPanelColor
-  // The Color panel steps aside where a color would do nothing: with a photo picked, or a tool that
-  // doesn't use one. On a narrow screen panels only open when asked for, so there it stays.
-  const colorUseful = panelColor !== null || !!recolor || !(pickedPhoto || (wide && COLORLESS_TOOLS.has(tool)))
-
   // Changing a color everywhere: the Color panel shows it, and every pick changes it in the whole design.
   const recolorOn = recolor && doc && doc.id === recolor.before.id && doc.activeLayerId === recolor.activeLayerId && tool === recolor.tool && !textEdit ? recolor : null
+  // The Color panel steps aside where a color would do nothing: with photos picked, or a tool that
+  // doesn't use one. On a narrow screen panels only open when asked for, so there it stays.
+  const colorUseful = panelColor !== null || !!recolorOn || !(pickedPhoto || (wide && (COLORLESS_TOOLS.has(tool) || (tool === 'move' && !!picked))))
   const recolorLabel = t('Change color everywhere')
   function recolorTo(hex: string) {
     if (!recolorOn) return
@@ -5631,8 +5720,8 @@ export default function App() {
         saveStatus={autosave.status}
         saveProblem={autosave.problem}
         onRename={commands.renameDesign}
-        undoLabel={transformChanged ? t('Resize changes') : cropChanged ? t('Crop frame') : adjustChanged ? t('Adjustments') : edgeChanged ? t('Change selection edge') : textEdit?.steps?.past.length ? typingLabel : editor.undoLabel}
-        redoLabel={transformChanged || cropChanged || adjustChanged || edgeChanged ? null : textEdit?.steps?.future.length ? typingLabel : editor.redoLabel}
+        undoLabel={undoLabel}
+        redoLabel={redoLabel}
         onUndo={commands.undo}
         onRedo={commands.redo}
         onSearch={commands.search}
@@ -6253,8 +6342,8 @@ export default function App() {
                 onRenameGroup={layers.renameGroup}
                 onToggleVisibility={layers.toggleVisibility}
                 onToggleLock={layers.toggleLock}
-                onEditAdjust={layers.editAdjust}
-                onEditFade={layers.editFade}
+                onEditAdjust={(id) => (layers.editAdjust(id), openSettings())}
+                onEditFade={(id) => (layers.editFade(id), openSettings())}
                 onOnlyThisPage={(id) => editor.change(t('Only on this page'), (d) => setOnEveryPage(d, [id], false))}
                 onUnlink={(id) => editor.change(t('Stop changing together'), (d) => unlink(d, [id]))}
                 onRename={layers.rename}
