@@ -206,7 +206,7 @@ function placeIn(doc: EditorDocument, layer: Layer): [number, number, number, nu
 }
 
 // Turn something with the round handle above it.
-export function turn(name: string, say: Say): LessonStep {
+export function turn(name: string, say: Say, by = 0.7): LessonStep {
   // The handle sits a little above the thing, however far the page is zoomed.
   const handle = (run: LessonRun): PagePoint => {
     const p = run.place(run.thing(name)) ?? [0.4, 0.4, 0.6, 0.6]
@@ -216,7 +216,7 @@ export function turn(name: string, say: Say): LessonStep {
     const [cx, cy] = run.middle(run.thing(name))
     const doc = size(run)
     const far = (cy - handle(run)[1]) * doc.height
-    return [cx + (far * Math.sin(0.7)) / doc.width, cy - (far * Math.cos(0.7)) / doc.height]
+    return [cx + (far * Math.sin(by)) / doc.width, cy - (far * Math.cos(by)) / doc.height]
   }
   const angle = (layer: Layer | null) => (layer && 'box' in layer && layer.box ? layer.box.rotation : 0)
   return {
@@ -245,6 +245,19 @@ export function pick(name: string, say: Say, at?: PagePoint): LessonStep {
     skipIfDone: true,
     needs: [needTool('move')],
     show: (h, run) => h.drag(size(run), [spot(run)], { ms: 100 }),
+  }
+}
+
+// Pick several things at once by dragging a box around them, starting on empty paper.
+export function pickAround(id: string, say: Say, from: PagePoint, to: PagePoint, least = 2): LessonStep {
+  return {
+    id: `around-${id}`,
+    say,
+    at: () => ({ page: box(from, to) }),
+    motion: () => ({ kind: 'drag', from, to, outline: 'box' }),
+    done: (run) => run.host.pickedIds().length >= least,
+    needs: [needTool('move')],
+    show: (h, run) => h.drag(size(run), [from, to], { ms: 1100 }),
   }
 }
 
@@ -278,6 +291,7 @@ function look(run: LessonRun, name: string, doc: EditorDocument | null): string 
   const id = run.thing(name)?.id
   const layer = doc.layers.find((l) => l.id === id)
   if (layer?.kind === 'text') return JSON.stringify([layer.style.color, layer.style.gradient, layer.spans?.map((s) => s.style.color), !!layer.photo])
+  if (layer?.kind === 'table') return JSON.stringify([layer.style.color, layer.header, layer.stripes, layer.background, layer.lines, layer.cellColors])
   if (layer?.kind === 'shape') return layer.fill.kind === 'photo' ? 'photo' : JSON.stringify([layer.fill, layer.outline])
   return ''
 }
@@ -388,6 +402,42 @@ export function type(keep: string, say: Say, sample: () => string, spot: PagePoi
   }
 }
 
+// Type into words that are already open, like right after Write inside. Done after a couple of letters
+// and a little pause.
+export function typeHere(id: string, say: Say, sample: () => string, open?: Need): LessonStep {
+  return {
+    id,
+    say,
+    done: (run) => {
+      const words = run.host.typing()
+      if (words === null) return run.added().some((l) => l.kind === 'text')
+      const now = performance.now()
+      if (run.notes.words !== words) {
+        run.notes.words = words
+        run.notes.since = now
+      }
+      return words.trim().length >= 2 && now - (run.notes.since as number) > 1500
+    },
+    needs: open && [(run) => (run.host.typing() === null && !run.added().length ? open : null)],
+    show: async (h, run) => {
+      await h.wait(200)
+      if (!run.host.typing()) await h.type(sample(), 90)
+      await h.wait(400)
+    },
+  }
+}
+
+// Words on a shape, that stay with it: press Write inside, type, and put them down.
+export function writeInside(name: string, press: Say, typing: Say, sample: () => string, ...before: LessonStep[]): LessonStep[] {
+  const css = () => `[data-quickbar] ${named(t('Write inside'))}`
+  return [
+    button(`inside-${name}`, press, css, { done: (run) => run.host.typing() !== null, picked: name }),
+    typeHere(`words-${name}`, typing, sample, { say: t('Press *Write inside*.'), at: { css: css() }, show: (h) => h.click(css()) }),
+    ...before,
+    finishTyping(`${name}-words`, () => t('All done typing? Press *Arrange*.')),
+  ]
+}
+
 // Put the finished words down by going back to Arrange.
 export function finishTyping(keep: string, say: Say): LessonStep {
   return { ...press('move', say, `finish-${keep}`), keep, skipIfDone: false }
@@ -412,6 +462,12 @@ export function font(name: string, say: Say): LessonStep {
       if (other) await h.press(other)
     },
   }
+}
+
+// Open the finer settings of the Text panel.
+export function openMore(id: string, say: Say, name: string): LessonStep {
+  const css = () => `section${named(t('Text'))} button[aria-expanded]`
+  return button(id, say, css, { text: () => t('More'), panel: 'settings', picked: name, skipIfDone: true, done: () => findOnScreen(css(), t('More'))?.getAttribute('aria-expanded') === 'true' })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -528,17 +584,22 @@ export function lookInside(id: string, say: Say, css: () => string, inside: () =
   })
 }
 
+// Look at how to save it, then close the window again.
+export const download = (say: Say) => lookInside('download', say, () => '[data-tour="download"]', () => 'dialog[open]')
+
+// Where a point of a shape made with Curve is on the page.
+function nodeAt(run: LessonRun, name: string, node: number): PagePoint {
+  const layer = run.thing(name)
+  const doc = size(run)
+  const point = layer?.kind === 'shape' ? layer.geometry.path?.nodes[node] : undefined
+  if (layer?.kind !== 'shape' || !point) return [0.5, 0.5]
+  return [(layer.box.cx + point.x * layer.box.width) / doc.width, (layer.box.cy + point.y * layer.box.height) / doc.height]
+}
 
 // Double-click a point of a shape made with Curve, to make its corner round.
 export function curveCorner(id: string, say: Say, name: string, node: number): LessonStep {
   const smooth = (layer: Layer | null) => (layer?.kind === 'shape' ? layer.geometry.path?.nodes[node]?.smooth === true : false)
-  const at = (run: LessonRun): PagePoint => {
-    const layer = run.thing(name)
-    const doc = size(run)
-    const point = layer?.kind === 'shape' ? layer.geometry.path?.nodes[node] : undefined
-    if (layer?.kind !== 'shape' || !point) return [0.5, 0.5]
-    return [(layer.box.cx + point.x * layer.box.width) / doc.width, (layer.box.cy + point.y * layer.box.height) / doc.height]
-  }
+  const at = (run: LessonRun) => nodeAt(run, name, node)
   return {
     id: `corner-${id}`,
     say,
@@ -551,6 +612,23 @@ export function curveCorner(id: string, say: Say, name: string, node: number): L
     skipIfDone: true,
     needs: [needTool('pen')],
     show: (h, run) => h.doubleClick(size(run), at(run)),
+  }
+}
+
+// Drag one point of a shape made with Curve to another place.
+export function movePoint(id: string, say: Say, name: string, node: number, to: PagePoint): LessonStep {
+  const path = (layer: Layer | null) => (layer?.kind === 'shape' ? JSON.stringify([layer.geometry.path, layer.box]) : '')
+  return {
+    id: `point-${id}`,
+    say,
+    at: (run) => {
+      const [x, y] = nodeAt(run, name, node)
+      return { page: [x - 0.03, y - 0.045, x + 0.03, y + 0.045] }
+    },
+    motion: (run) => ({ kind: 'drag', from: nodeAt(run, name, node), to }),
+    done: (run) => path(run.thing(name)) !== path(run.was(name)),
+    needs: [needTool('pen')],
+    show: (h, run) => h.drag(size(run), [nodeAt(run, name, node), to], { ms: 900 }),
   }
 }
 
@@ -567,10 +645,23 @@ export function selectArea(id: string, say: Say, from: PagePoint, to: PagePoint)
   }
 }
 
-// Press Fill in the little bar under the hint, while a part is selected.
-export function fillArea(id: string, say: Say): LessonStep {
-  const css = () => `[role="group"]${named(t('What to do with it'))} button`
-  return button(id, say, css, { text: () => t('Fill'), done: (run) => run.strokes() > 0 || run.added().length > 0, needs: [needTool('select')] })
+// Click what Select should find, like one color.
+export function selectAt(id: string, say: Say, at: PagePoint): LessonStep {
+  return {
+    id: `select-${id}`,
+    say,
+    at: () => ({ page: [at[0] - 0.06, at[1] - 0.08, at[0] + 0.06, at[1] + 0.08] }),
+    motion: () => ({ kind: 'click', at }),
+    done: (run) => !!run.doc()?.selection && run.doc()?.selection !== run.before?.selection,
+    needs: [needTool('select')],
+    show: (h, run) => h.drag(size(run), [at], { ms: 100 }),
+  }
+}
+
+// Press what to do with the selected part, in the little bar under the hint (Fill, Delete…).
+export function withPart(id: string, say: Say, what: () => string): LessonStep {
+  const css = () => `[role="group"]${named(t('What to do with it'))} ${named(what())}`
+  return button(id, say, css, { done: (run) => run.strokes() > 0 || run.added().length > 0, needs: [needTool('select')] })
 }
 
 // Pick a ready-made fade for something.
@@ -620,13 +711,13 @@ export function scribble(keep: string, say: Say, points: PagePoint[]): LessonSte
 }
 
 // Click a color on the page with the Color picker. The tool before it comes back by itself.
-export function takeColor(name: string, say: Say): LessonStep {
+export function takeColor(id: string, say: Say, at: PagePoint): LessonStep {
   const now = () => (findOnScreen('[data-tour="color"] input') as HTMLInputElement | null)?.value
   return {
-    id: `take-${name}`,
+    id: `take-${id}`,
     say,
-    at: (run) => ({ page: run.place(run.thing(name)) ?? [0.4, 0.4, 0.6, 0.6] }),
-    motion: (run) => ({ kind: 'click', at: run.middle(run.thing(name)) }),
+    at: () => ({ page: [at[0] - 0.06, at[1] - 0.08, at[0] + 0.06, at[1] + 0.08] }),
+    motion: () => ({ kind: 'click', at }),
     done: (run) => {
       run.notes.color ??= now()
       // The picker puts itself away once it has a color.
@@ -638,7 +729,7 @@ export function takeColor(name: string, say: Say): LessonStep {
         return run.notes.held ? null : needTool('picker')(run)
       },
     ],
-    show: (h, run) => h.drag(size(run), [run.middle(run.thing(name))], { ms: 100 }),
+    show: (h, run) => h.drag(size(run), [at], { ms: 100 }),
   }
 }
 

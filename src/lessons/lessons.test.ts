@@ -2,8 +2,10 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { setLanguage } from '../i18n/i18n.ts'
-import { nextLesson, lessonAfter, CHAPTERS, LESSONS } from './lessons.ts'
+import { TOOLS } from '../tools.ts'
+import { lessonFor, nextLesson, lessonAfter, CHAPTERS, LESSONS } from './lessons.ts'
 import { plainWords } from './lesson.ts'
+import { toolName } from './steps.ts'
 import { spokenLines } from './spoken.ts'
 import { hasRecording, recordingName } from './voice.ts'
 
@@ -19,6 +21,15 @@ describe('lessons', () => {
       expect(lesson.end(), lesson.id).toBeTruthy()
       expect(lesson.learn().length, lesson.id).toBeGreaterThan(1)
       expect(CHAPTERS.map((c) => c.id)).toContain(lesson.chapter)
+    }
+  })
+
+  // Watching all the lessons once means knowing every tool.
+  it('explain every tool, each in one lesson of its own', () => {
+    for (const tool of TOOLS) {
+      expect(LESSONS.filter((l) => l.tools.includes(tool.id)).map((l) => l.id), tool.id).toHaveLength(1)
+      const asks = lessonFor(tool.id)!.steps().some((step) => step.say().includes(`*${toolName(tool.id)}*`))
+      expect(asks, `${lessonFor(tool.id)!.id} never says to press ${tool.name}`).toBe(true)
     }
   })
 

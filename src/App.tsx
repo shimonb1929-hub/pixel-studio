@@ -255,7 +255,9 @@ type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'r
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
 // Room around a fitted page. On a phone the page may go nearly to the sides: every bit of it counts.
-const fitRoom = (width: number) => ({ padding: FIT_PADDING, paddingX: width < 560 ? 20 : FIT_PADDING })
+const roomAround = (width: number) => ({ padding: FIT_PADDING, paddingX: width < 560 ? 20 : FIT_PADDING })
+// A lesson's bar sits at the top, taller on a phone; the page starts under it.
+const lessonRoom = (width: number) => (width < 640 ? 130 : 36)
 const MAX_RECENT_COLORS = 9
 const NOTICE_MS = 3500
 
@@ -730,6 +732,7 @@ export default function App() {
   const [lessonOn, setLesson] = useState<{ lesson: Lesson; watch: boolean; go: number; docId: string } | null>(null)
   // Opening another design, or closing this one, ends it.
   const lesson = lessonOn && lessonOn.docId === doc?.id ? lessonOn : null
+  const fitRoom = (width: number) => ({ ...roomAround(width), top: lesson ? lessonRoom(width) : 0 })
   // Wide screens keep the panels beside the design; narrower ones open one over it when asked.
   const wide = useMediaQuery(WIDE_SCREEN)
   const phone = useMediaQuery(PHONE_SCREEN)
@@ -3235,6 +3238,10 @@ export default function App() {
     getDoc: editor.getDoc,
     getTool: () => tool,
     getRevision: () => editor.revision,
+    pickedIds: () => {
+      const d = editor.getDoc()
+      return manyIn(d) ?? (d?.activeLayerId ? [d.activeLayerId] : [])
+    },
     typing: () => textEditRef.current?.layer.text ?? null,
     canRedo: () => editor.redoLabel !== null,
     copying: () => !!copySource,
@@ -6621,7 +6628,7 @@ export default function App() {
         />
       )}
       {dialog === 'lessons' && <LessonsDialog onStart={(next, watch) => void startLesson(next, watch)} onClose={() => setDialog(null)} />}
-      {dialog === 'help' && <HelpGuide actions={actions} hasDocument={!!doc} onPickTool={setTool} onClose={() => setDialog(null)} onLessons={commands.lessons} />}
+      {dialog === 'help' && <HelpGuide actions={actions} hasDocument={!!doc} onPickTool={setTool} onClose={() => setDialog(null)} onLessons={commands.lessons} onLesson={commands.lesson} />}
       {dialog === 'find' && doc && (
         <FindDialog
           doc={doc}

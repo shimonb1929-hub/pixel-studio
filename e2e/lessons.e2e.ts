@@ -5,20 +5,19 @@ import { expect, test } from './setup.ts'
 // waits until it is done, and shows how when asked.
 
 const LESSONS = [
-  'sunny-day',
-  'welcome-sign',
-  'flower-garden',
-  'little-house',
+  'store-sign',
+  'tidy-page',
+  'weekly-sheet',
+  'price-list',
+  'map',
+  'old-photo',
+  'dull-photo',
+  'product-photo',
+  'photo-flyer',
   'mazel-tov',
   'invitation',
-  'photo-star',
-  'photo-shine',
-  'little-book',
-  'night',
-  'leaf',
-  'apple',
-  'paint-tricks',
-  'sunset',
+  'logo',
+  'booklet',
   'moving-words',
 ]
 
@@ -60,16 +59,19 @@ async function showEverything(page: Page) {
   for (let now = await where(); now !== 'end'; now = await where()) {
     // A press that comes just as a step ends does nothing, so press again until it goes on.
     await expect(async () => {
-      if ((await bar(page).getAttribute('data-phase', { timeout: 500 })) === 'do') await bar(page).locator('section button').first().click({ timeout: 500 })
-      await expect.poll(where, { timeout: 6000 }).not.toBe(now)
-    }).toPass({ timeout: 20000 })
+      // Only while a step is on: at the end, the first button starts the next lesson.
+      const showMe = page.locator('[data-lesson][data-phase="do"] section button').first()
+      await showMe.click({ timeout: 500 }).catch(() => {})
+      // Finding the main thing of a photo takes a while on a slow computer.
+      await expect.poll(where, { timeout: now === 'main' ? 60000 : 6000 }).not.toBe(now)
+    }).toPass({ timeout: now === 'main' ? 70000 : 20000 })
   }
   await expect(ended(page)).toHaveCount(1)
 }
 
 for (const id of LESSONS) {
   test(`the lesson "${id}" can be made from start to end with the real tools`, async ({ page }) => {
-    test.setTimeout(30000)
+    test.setTimeout(id === 'product-photo' ? 120000 : 60000)
     const problems = await quickly(page)
     await open(page, id)
     await showEverything(page)
@@ -85,7 +87,7 @@ for (const [language, size] of [
     test.setTimeout(120000)
     await page.setViewportSize(size)
     const problems = await quickly(page, language)
-    for (const id of ['little-house', 'night']) {
+    for (const id of ['weekly-sheet', 'map']) {
       await page.goto('/')
       await open(page, id)
       await showEverything(page)
@@ -94,50 +96,50 @@ for (const [language, size] of [
   })
 }
 
-test('a beginner makes a sun alone: each step waits, then goes on', async ({ page }) => {
-  await page.getByRole('region', { name: 'Lessons' }).getByRole('button', { name: /A sunny day/ }).click()
-  await expect(line(page)).toHaveText('Hi! Let’s draw a sun. Press Shapes.')
+test('a beginner makes a store sign alone: each step waits, then goes on', async ({ page }) => {
+  await page.getByRole('region', { name: 'Lessons' }).getByRole('button', { name: /A sign for a store/ }).click()
+  await expect(line(page)).toHaveText('Let’s make a store sign. Press Shapes. It draws boxes, stars, lines and more.')
   // Nothing happens by itself.
   await page.waitForTimeout(1200)
-  await expect(line(page)).toHaveText('Hi! Let’s draw a sun. Press Shapes.')
+  await expect(line(page)).toHaveText('Let’s make a store sign. Press Shapes. It draws boxes, stars, lines and more.')
   await page.getByRole('button', { name: 'Shapes tool' }).click()
-  await expect(line(page)).toHaveText('Pick Oval.')
+  await expect(line(page)).toHaveText('Now pick Rectangle.')
 
   // Another tool instead: the guide kindly leads back.
   await page.getByRole('button', { name: 'Brush tool' }).click()
   await expect(line(page)).toHaveText('Press Shapes first.')
   await page.getByRole('button', { name: 'Shapes tool' }).click()
-  await page.getByRole('radio', { name: 'Oval', exact: true }).click()
-  await expect(line(page)).toContainText('That’s your sun!')
+  await page.getByRole('radio', { name: 'Rectangle', exact: true }).click()
+  await expect(line(page)).toContainText('That’s your sign.')
 
   const paper = (await page.locator('[data-tour="canvas"]').boundingBox())!
   await page.mouse.move(paper.x + paper.width * 0.4, paper.y + paper.height * 0.4)
   await page.mouse.down()
   await page.mouse.move(paper.x + paper.width * 0.5, paper.y + paper.height * 0.55, { steps: 6 })
   await page.mouse.up()
-  await expect(line(page)).toContainText('Now give it a color.')
-  await expect(page.getByRole('button', { name: 'Layer: Oval 1', exact: true })).toBeVisible()
+  await expect(line(page)).toContainText('Give it a color that people notice.')
+  await expect(page.getByRole('button', { name: 'Layer: Rectangle 1', exact: true })).toBeVisible()
 
   // Stopping keeps what was made.
   await page.getByRole('button', { name: 'Leave the lesson' }).click()
   await expect(bar(page)).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Layer: Oval 1', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Layer: Rectangle 1', exact: true })).toBeVisible()
 })
 
 test('a finished lesson is remembered, and leads to the next one', async ({ page }) => {
   await quickly(page)
-  await open(page, 'sunny-day')
+  await open(page, 'store-sign')
   await showEverything(page)
-  await page.getByRole('button', { name: 'Next: A welcome sign' }).click()
-  await expect(line(page)).toContainText('Let’s write something.')
+  await page.getByRole('button', { name: 'Next: Tidy up a messy page' }).click()
+  await expect(line(page)).toContainText('This page is a mess!')
   await page.goto('/')
-  await expect(page.locator('[data-next-lesson]')).toContainText('A welcome sign')
+  await expect(page.locator('[data-next-lesson]')).toContainText('Tidy up a messy page')
 })
 
 test('"Just watch" plays a whole lesson, and hands over when asked', async ({ page }) => {
   await quickly(page)
   await page.getByRole('button', { name: 'All lessons' }).click()
-  await page.getByRole('button', { name: 'Just watch: Draw a leaf' }).click()
+  await page.getByRole('button', { name: 'Just watch: An invitation' }).click()
   await expect(ended(page)).toHaveCount(1, { timeout: 40000 })
 })
 
@@ -148,6 +150,14 @@ test('Help and the search box lead to the lessons', async ({ page }) => {
   await expect(list.locator('[data-lesson-card]')).toHaveCount(LESSONS.length)
   await page.keyboard.press('Escape')
   await expect(list).toBeHidden()
+})
+
+test('Help starts the lesson of a tool', async ({ page }) => {
+  await page.getByRole('button', { name: 'Help', exact: true }).click()
+  const help = page.getByRole('dialog', { name: 'Help' })
+  await help.getByRole('tab', { name: 'Every tool' }).click()
+  await help.getByRole('button', { name: 'Start: A map to your event' }).first().click()
+  await expect(line(page)).toContainText('A map, so people find you!')
 })
 
 test('the guide speaks: his recorded voice plays from inside the app', async ({ page }) => {
@@ -163,6 +173,7 @@ test('the guide speaks: his recorded voice plays from inside the app', async ({ 
     }
   })
   await page.reload()
-  await page.locator('[data-next-lesson]').click()
+  // The invitation's first words are recorded.
+  await open(page, 'invitation')
   await expect.poll(() => page.evaluate(() => (window as unknown as { played: string[] }).played.length), { timeout: 15000 }).toBeGreaterThan(0)
 })

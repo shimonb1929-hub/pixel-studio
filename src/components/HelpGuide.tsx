@@ -4,6 +4,7 @@ import { actionBlocker, NEEDS_DOCUMENT_HINT, type Action } from '../actions.ts'
 import type { ToolId } from '../editor/types.ts'
 import { goalHow, GOALS, type Goal } from '../help.ts'
 import { t } from '../i18n/i18n.ts'
+import { lessonFor } from '../lessons/lessons.ts'
 import { PRO_NAMES } from '../proNames.ts'
 import { TOOLS, type ToolInfo } from '../tools.ts'
 import { Button } from './ui.tsx'
@@ -17,6 +18,8 @@ interface HelpGuideProps {
   onClose: () => void
   // Opens the list of lessons.
   onLessons?: () => void
+  // Starts one lesson.
+  onLesson?: (id: string) => void
 }
 
 function normalize(text: string): string {
@@ -53,7 +56,7 @@ function wordList(): { plain: string; english: string; pro: string }[] {
 // "Help": what each tool does, when to use it and how, and which tool does what you have in mind.
 // For people who never used a design program, and for those who know the professional ones by
 // their own words.
-export function HelpGuide({ actions, hasDocument, onPickTool, onClose, onLessons }: HelpGuideProps) {
+export function HelpGuide({ actions, hasDocument, onPickTool, onClose, onLessons, onLesson }: HelpGuideProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const pressedBackdropRef = useRef(false)
   const [tab, setTab] = useState<Tab>('goals')
@@ -111,6 +114,7 @@ export function HelpGuide({ actions, hasDocument, onPickTool, onClose, onLessons
 
   function toolCard(tool: ToolInfo) {
     const Icon = tool.icon
+    const lesson = onLesson && lessonFor(tool.id)
     const rows: [string, string][] = [
       [t('What it does'), tool.description],
       [t('When to use it'), tool.when],
@@ -118,12 +122,27 @@ export function HelpGuide({ actions, hasDocument, onPickTool, onClose, onLessons
     ]
     return (
       <li key={tool.id} className="rounded-xl border border-line px-4 py-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Icon size={18} strokeWidth={1.75} className="shrink-0 text-accent" />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-40">
             <h3 className="text-sm font-semibold text-ink">{tool.name}</h3>
             <p className="text-[11px] text-ink-3">{t('Other programs call this {name}.', { name: tool.pro })}</p>
           </div>
+          {lesson && (
+            <Button
+              variant="ghost"
+              className="h-8 shrink-0 px-3 text-[13px]"
+              aria-label={t('Start: {lesson}', { lesson: lesson.title() })}
+              tip={{ title: lesson.title(), description: t('A short lesson where you use this tool for real work, on a new page.'), pro: false }}
+              onClick={() => {
+                onClose()
+                onLesson(lesson.id)
+              }}
+            >
+              <GraduationCap size={15} className="text-accent" />
+              {t('Lesson')}
+            </Button>
+          )}
           <Button
             className="h-8 shrink-0 px-3 text-[13px]"
             disabled={!hasDocument}

@@ -28,6 +28,14 @@ describe('zoomAtPoint', () => {
   })
 })
 
+describe('fitViewport with room on top', () => {
+  it('keeps the page below what covers the top', () => {
+    const view = fitViewport(1000, 1300, 900, 800, { padding: 40, top: 100 })
+    expect(view.panY).toBeGreaterThanOrEqual(139)
+    expect(view.panY + 1300 * view.zoom).toBeLessThanOrEqual(761)
+  })
+})
+
 describe('nextZoomLevel', () => {
   it('steps through the preset levels', () => {
     expect(nextZoomLevel(1, 1)).toBe(2)

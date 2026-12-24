@@ -2204,6 +2204,7 @@ function ModeSwitch<T extends string>({ label, modes, mode, onChange }: { label:
             type="button"
             role="radio"
             aria-checked={mode === m.value}
+            aria-label={m.label()}
             onClick={() => onChange(m.value)}
             className={`h-7 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${mode === m.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink'}`}
           >
