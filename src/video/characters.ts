@@ -1,8 +1,8 @@
 import { createCanvas, getContext2d, layerFromCanvas } from '../editor/document.ts'
 import type { PixelLayer } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
-import { CHARACTER_HEIGHT, CHARACTER_WIDTH, drawCharacter, type AgeKind, type ArmPose, type BeardKind, type CharacterLook, type CharacterPreset, type CoatKind, type HatKind } from './character.ts'
-import type { CharacterSettings, Mood } from './lips.ts'
+import { CHARACTER_HEIGHT, CHARACTER_WIDTH, drawCharacter, pictureWidth, type AgeKind, type ArmPose, type BeardKind, type CharacterLook, type CharacterPreset, type CoatKind, type HatKind } from './character.ts'
+import type { CharacterSettings, Habit, Mood } from './lips.ts'
 
 // Talking characters as things on the page: a picture of him resting, which the video draws again
 // for each moment so his mouth follows his voice.
@@ -11,9 +11,11 @@ import type { CharacterSettings, Mood } from './lips.ts'
 const DETAIL = 3
 
 export function characterPicture(look: CharacterLook): HTMLCanvasElement {
-  const canvas = createCanvas(CHARACTER_WIDTH * DETAIL, CHARACTER_HEIGHT * DETAIL)
+  const wide = pictureWidth(look.pose)
+  const canvas = createCanvas(wide * DETAIL, CHARACTER_HEIGHT * DETAIL)
   const ctx = getContext2d(canvas)
   ctx.scale(DETAIL, DETAIL)
+  ctx.translate((wide - CHARACTER_WIDTH) / 2, 0)
   drawCharacter(ctx, look)
   return canvas
 }
@@ -22,7 +24,7 @@ export function characterPicture(look: CharacterLook): HTMLCanvasElement {
 export function characterLayer(look: CharacterLook, name: string, page: { width: number; height: number }, voice: string | null, at?: { x: number }): PixelLayer {
   const canvas = characterPicture(look)
   const height = page.height * 0.8
-  const width = (height * CHARACTER_WIDTH) / CHARACTER_HEIGHT
+  const width = (height * pictureWidth(look.pose)) / CHARACTER_HEIGHT
   const cx = at?.x ?? page.width / 2
   const cy = page.height * 0.98 - height / 2
   return {
@@ -38,7 +40,11 @@ export function withCharacter(layer: PixelLayer, change: { look?: Partial<Charac
   const look = { ...layer.character.look, ...change.look }
   const character: CharacterSettings = { look, voice: change.voice === undefined ? layer.character.voice : change.voice }
   const canvas = change.look ? characterPicture(look) : layer.canvas
-  return { ...layer, canvas, character }
+  if (canvas === layer.canvas) return { ...layer, character }
+  // Another pose can need a wider or narrower picture: he keeps his size and his place.
+  const wider = canvas.width / canvas.height / (layer.canvas.width / layer.canvas.height)
+  const x = layer.x + (layer.canvas.width - canvas.width) / 2
+  return { ...layer, canvas, x, character, ...(layer.box ? { box: { ...layer.box, width: layer.box.width * wider } } : {}) }
 }
 
 export function presetName(preset: CharacterPreset): string {
@@ -97,6 +103,14 @@ export function ageName(kind: AgeKind): string {
     case 'young': return t('Young man')
     case 'man': return t('Man')
     case 'grandfather': return t('Grandfather')
+  }
+}
+
+export function habitName(habit: Habit): string {
+  switch (habit) {
+    case 'nod': return t('Nods yes')
+    case 'shake': return t('Shakes his head no')
+    case 'around': return t('Looks around')
   }
 }
 

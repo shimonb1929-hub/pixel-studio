@@ -4,11 +4,11 @@ import { paintPage } from '../editor/gradient.ts'
 import { layerBounds } from '../editor/objects.ts'
 import type { TransformBox } from '../editor/transform.ts'
 import type { DesignPage, EditorDocument, Layer, PixelLayer, SpanStyle, TextLayer, TextSpan } from '../editor/types.ts'
-import { changeInto, clamp, ease, lookAt, motionOf, sceneAt, timeline, videoLength, type Look, type TimedScene } from './motion.ts'
+import { changeInto, clamp, ease, isWalk, lookAt, motionOf, sceneAt, timeline, videoLength, type Look, type TimedScene } from './motion.ts'
 import { drawChange } from './changes.ts'
 import { allCaptionLines, drawCaptions, type CaptionLine } from './captions.ts'
 import type { Sound } from './types.ts'
-import { drawCharacter, CHARACTER_HEIGHT, CHARACTER_WIDTH, type CharacterMoment } from './character.ts'
+import { drawCharacter, CHARACTER_HEIGHT, CHARACTER_WIDTH, WALK_ROUND, type CharacterMoment } from './character.ts'
 import { characterMomentAt } from './lips.ts'
 import { markPixelsChanged } from '../editor/pixelVersion.ts'
 import { neverSharp } from '../editor/sharp.ts'
@@ -115,7 +115,10 @@ export function characterAt(layer: PixelLayer, moment: CharacterMoment, time: nu
   const ctx = getContext2d(canvas)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, width, height)
-  ctx.scale(width / CHARACTER_WIDTH, height / CHARACTER_HEIGHT)
+  // He stands in the middle, however wide his picture is.
+  const unit = height / CHARACTER_HEIGHT
+  ctx.scale(unit, unit)
+  ctx.translate((width / unit - CHARACTER_WIDTH) / 2, 0)
   drawCharacter(ctx, layer.character.look, moment, time)
   markPixelsChanged(canvas)
   return { ...layer, canvas }
@@ -127,13 +130,38 @@ function shownScale(ctx: CanvasRenderingContext2D): number {
   return Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1
 }
 
-function drawMoving(ctx: CanvasRenderingContext2D, doc: EditorDocument, layer: Layer, look: Look, time: number, local: number, screen: string) {
+// His steps while he goes from side to side, in or out or along a path: they follow the ground he
+// covers, so his feet never slip. `dx` is how far he is from his place now, `next` a moment later.
+export function stepsOf(dx: number, next: number, seconds: number, height: number): Pick<CharacterMoment, 'step' | 'walk' | 'turn'> {
+  const unit = height / CHARACTER_HEIGHT
+  const speed = (next - dx) / seconds / unit
+  const walk = Math.min(1, Math.abs(speed) / 60)
+  if (walk < 0.02) return {}
+  return { step: (dx / (WALK_ROUND * unit)) * Math.PI * 2, walk, turn: Math.sign(speed) * walk }
+}
+
+// A character's steps at a moment of his scene, or none while he stands.
+function walking(layer: Layer, look: Look, local: number, sceneSeconds: number, page: DesignPage): Pick<CharacterMoment, 'step' | 'walk' | 'turn'> | undefined {
+  const motion = layer.motion
+  if (layer.kind !== 'raster' || !layer.character || !motion) return undefined
+  const travels = !!motion.travel && motion.travel.kind !== 'loop' && (motion.travel.side === 'left' || motion.travel.side === 'right')
+  if (!travels && !isWalk(layer, motion.enter) && !isWalk(layer, motion.exit)) return undefined
+  const bounds = layerBounds(layer)
+  // At the very end of the scene the moment before tells the same.
+  for (const ahead of [0.04, -0.04]) {
+    const near = lookAt(layer, local + ahead, sceneSeconds, bounds, page)
+    if (near) return stepsOf(look.dx, near.dx, ahead, bounds.height)
+  }
+  return undefined
+}
+
+function drawMoving(ctx: CanvasRenderingContext2D, doc: EditorDocument, layer: Layer, look: Look, time: number, local: number, screen: string, steps?: Pick<CharacterMoment, 'step' | 'walk' | 'turn'>) {
   const bounds = layerBounds(layer)
   const shown =
     layer.kind === 'text' && look.letters !== null
       ? partlyTyped(layer, look.letters, look.wordsOnly)
       : layer.kind === 'raster' && layer.character
-        ? characterAt(layer, characterMomentAt(layer.character, doc.video?.sounds, time, layer.id), time, shownScale(ctx) * look.scale)
+        ? characterAt(layer, { ...characterMomentAt(layer.character, doc.video?.sounds, time, layer.id), ...steps }, time, shownScale(ctx) * look.scale)
         : isClip(layer)
           ? clipAt(screen, layer, local - motionOf(layer).start)
           : layer
@@ -271,7 +299,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, doc: EditorDocument, sc
     const layer = pairs?.has(own) ? without(own) : own
     const look = lookAt(layer, local, scene.scene.seconds, layerBounds(layer), page, textCounts(layer))
     if (!look) continue
-    drawMoving(ctx, d, layer, look, scene.start + local, insideScene(local, scene.scene.seconds), screen)
+    drawMoving(ctx, d, layer, look, scene.start + local, insideScene(local, scene.scene.seconds), screen, walking(layer, look, local, scene.scene.seconds, page))
   }
 }
 

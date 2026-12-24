@@ -331,6 +331,17 @@ function combine(a: Look, b: Look): Look {
   }
 }
 
+// A slide this long or longer is slow enough for a character to walk it.
+export const WALK_SECONDS = 1
+
+// Whether a move is a character walking in or out from a side.
+export function isWalk(layer: Layer, move: Move | null | undefined): boolean {
+  return layer.kind === 'raster' && !!layer.character && move?.kind === 'slide' && move.side !== 'top' && move.side !== 'bottom' && move.seconds >= WALK_SECONDS
+}
+
+// People walk at an even pace: they don't rush in and then slow down as sliding things do.
+const pace = (walks: boolean, p: number) => (walks ? 1 - Math.sqrt(1 - clamp(p, 0, 1)) : p)
+
 // How a thing looks `local` seconds into its scene, or null while it isn't showing.
 export function lookAt(layer: Layer, local: number, sceneSeconds: number, bounds: Rect, page: { width: number; height: number }, count = { letters: 0, words: 0 }): Look | null {
   if (!layer.motion) return STILL
@@ -348,13 +359,13 @@ export function lookAt(layer: Layer, local: number, sceneSeconds: number, bounds
     const over = motion.cut?.enterOver
     const seconds = Math.min(motion.enter.seconds, over ? whole : room)
     const into = local - start + (over ? before : 0)
-    if (seconds > 0 && into < seconds) look = combine(look, moveLook(motion.enter, into / seconds, bounds, page, count))
+    if (seconds > 0 && into < seconds) look = combine(look, moveLook(motion.enter, pace(isWalk(layer, motion.enter), into / seconds), bounds, page, count))
   }
   if (motion.exit) {
     const over = motion.cut?.exitOver
     const seconds = Math.min(motion.exit.seconds, over ? whole : room)
     const left = end - local + (over ? after : 0)
-    if (seconds > 0 && left < seconds) look = combine(look, moveLook(motion.exit, left / seconds, bounds, page, count))
+    if (seconds > 0 && left < seconds) look = combine(look, moveLook(motion.exit, pace(isWalk(layer, motion.exit), left / seconds), bounds, page, count))
   }
   if (motion.loop) look = combine(look, loopLook(motion.loop, before + local - start, bounds))
   if (motion.travel) look = combine(look, travelLook(motion.travel, whole > 0 ? (before + local - start) / whole : 1, bounds, page))

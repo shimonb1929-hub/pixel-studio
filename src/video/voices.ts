@@ -47,33 +47,62 @@ export function menVoices(): Promise<ManVoice[]> {
   return kept
 }
 
+// When each letter of typed words is said, in seconds.
+export interface LetterTimes {
+  chars: string[]
+  starts: number[]
+  ends: number[]
+}
+
+// The letters without the notes to the voice in square brackets, like [happy], which aren't said.
+export function saidLetters(letters: LetterTimes): LetterTimes {
+  const said: LetterTimes = { chars: [], starts: [], ends: [] }
+  let note = false
+  letters.chars.forEach((c, i) => {
+    // A bracket that is never closed is just a bracket.
+    if (c === '[' && letters.chars.indexOf(']', i) > 0) note = true
+    if (!note) {
+      said.chars.push(c)
+      said.starts.push(letters.starts[i] ?? 0)
+      said.ends.push(letters.ends[i] ?? letters.starts[i] ?? 0)
+    }
+    if (c === ']') note = false
+  })
+  return said
+}
+
 // Words from the time each letter is said.
-export function wordsFromLetters(letters: { chars: string[]; starts: number[]; ends: number[] } | null): SpokenWord[] {
+export function wordsFromLetters(letters: LetterTimes | null): SpokenWord[] {
   if (!letters) return []
+  const { chars, starts, ends } = saidLetters(letters)
   const words: SpokenWord[] = []
   let text = ''
   let start = 0
   let end = 0
-  letters.chars.forEach((c, i) => {
+  chars.forEach((c, i) => {
     if (/\s/.test(c)) {
       if (text) words.push({ text, start, end })
       text = ''
       return
     }
-    if (!text) start = letters.starts[i] ?? 0
+    if (!text) start = starts[i]
     text += c
-    end = letters.ends[i] ?? start
+    end = ends[i]
   })
   if (text) words.push({ text, start, end })
   return words
 }
 
-// Typed words said in a man's voice: the sound, and each word with when it is said.
-export async function speakWords(text: string, voice: string): Promise<{ audio: Blob; words: SpokenWord[] }> {
-  const r = await ask('/api/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voice }) })
-  const data = (await r.json()) as { audio: string; letters: { chars: string[]; starts: number[]; ends: number[] } | null }
+// How a line is said (pro: Emotion, Delivery).
+export type Feeling = 'happy' | 'excited' | 'softly' | 'serious' | 'sad' | 'surprised'
+export const FEELINGS: Feeling[] = ['happy', 'excited', 'softly', 'serious', 'sad', 'surprised']
+
+// Typed words said in a man's voice: the sound, and each word and letter with when it is said.
+export async function speakWords(text: string, voice: string, feeling: Feeling | null = null): Promise<{ audio: Blob; words: SpokenWord[]; letters: LetterTimes | null }> {
+  const r = await ask('/api/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voice, ...(feeling ? { feeling } : {}) }) })
+  const data = (await r.json()) as { audio: string; letters: LetterTimes | null }
   const bytes = Uint8Array.from(atob(data.audio), (c) => c.charCodeAt(0))
-  return { audio: new Blob([bytes], { type: 'audio/mpeg' }), words: wordsFromLetters(data.letters) }
+  return { audio: new Blob([bytes], { type: 'audio/mpeg' }), words: wordsFromLetters(data.letters), letters: data.letters && saidLetters(data.letters) }
 }
 
 // A recorded voice said again in another man's voice, keeping how it was said.

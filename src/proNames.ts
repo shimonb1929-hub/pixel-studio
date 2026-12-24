@@ -40,6 +40,8 @@ export const PRO_NAMES: Record<string, string> = {
   'Add an object': 'Icons, Clip art, Elements',
   'Travels': 'Motion path',
   'Add a character': 'Animated characters, Avatars',
+  'What he does': 'Character actions, Walk cycle',
+  'He says it': 'Emotion, Delivery',
   'His voice': 'Lip sync',
   'Men’s voices': 'Text to speech, Voice changer',
   'His face': 'Facial expressions',

@@ -7,7 +7,9 @@ import { lookAt, timeline, videoLength, withMotion, withScene } from './motion.t
 import { readClip, readClipFile, readMotion, readSound } from './read.ts'
 import { changeEverywhere, copyScene, cutScene } from './scenes.ts'
 import { soundLength } from './audio.ts'
-import { cutSound, MIN_SOUND_PART, startAt, trimSound } from './sounds.ts'
+import { CHARACTER_PRESETS } from './character.ts'
+import { stepsOf } from './frame.ts'
+import { cutSound, linesOf, MIN_SOUND_PART, startAt, trimSound, withLine } from './sounds.ts'
 import type { Sound, VideoClip } from './types.ts'
 
 const box = { cx: 50, cy: 50, width: 20, height: 20, rotation: 0 }
@@ -182,5 +184,57 @@ describe('sounds', () => {
   it('is read back with its repeats and pieces', () => {
     const { data: _, ...saved } = { ...music, again: true, until: 30, skip: 2, piece: 'k', bytes: 4, type: 'audio/wav', sameAs: 0 }
     expect(readSound(saved)).toEqual(saved)
+  })
+})
+
+describe('what characters say', () => {
+  const person = (id: string, voice: string | null): Layer => ({ id, kind: 'raster', name: id, visible: true, opacity: 1, locked: false, adjust: null, canvas, x: 0, y: 0, box, character: { look: CHARACTER_PRESETS.teacher, voice } })
+  const line = (id: string, duration: number, start = 0, change: Partial<Sound> = {}): Sound => ({ id, name: id, kind: 'voice', data: new Blob(['x']), duration, start, from: 0, length: null, volume: 1, fadeIn: 0, fadeOut: 0, ...change })
+  const pages = (layers: Layer[], sounds: Sound[]): EditorDocument => {
+    const first: DesignPage = { id: 'one', width: 100, height: 100, background: '#ffffff', layers, activeLayerId: '' }
+    return { ...design(layers), pages: [first, { ...first, id: 'two', layers: [] }], pageIndex: 0, video: { scenes: { one: { seconds: 4 }, two: { seconds: 4 } }, sounds } }
+  }
+  const voiceOf = (doc: EditorDocument, id: string) => {
+    const l = doc.layers.find((l) => l.id === id)
+    return l?.kind === 'raster' ? l.character?.voice : undefined
+  }
+  const starts = (doc: EditorDocument) => Object.fromEntries(doc.video!.sounds!.map((s) => [s.id, Math.round(s.start * 100) / 100]))
+
+  it('come one after another, and the scene grows while later scenes keep their sounds', () => {
+    let doc = pages([person('a', null)], [line('later', 1, 5)])
+    doc = withLine(doc, 'a', line('hello', 2), 'one')
+    expect(voiceOf(doc, 'a')).toBe('hello')
+    doc = withLine(doc, 'a', line('more', 3), 'one')
+    expect(linesOf(doc.video!.sounds, 'hello').map((s) => s.id)).toEqual(['hello', 'more'])
+    // 2.35 + 3 + a breath is 5.7: the scene is 1.7 longer, and so the later sound moves by that.
+    expect(starts(doc)).toEqual({ hello: 0, more: 2.35, later: 6.7 })
+    expect(timeline(doc)[0].end).toBeCloseTo(5.7)
+  })
+
+  it('wait for others in the scene, but not for a story told over the whole video', () => {
+    const two = pages([person('a', 'first'), person('b', null)], [line('first', 1.5)])
+    const talked = withLine(two, 'b', line('answer', 1), 'one')
+    expect(starts(talked).answer).toBeCloseTo(1.85)
+    expect(voiceOf(talked, 'b')).toBe('answer')
+    const story = withLine(pages([person('a', null)], [line('story', 7)]), 'a', line('hi', 1), 'one')
+    expect(starts(story).hi).toBe(0)
+    expect(timeline(story)[0].end).toBe(4)
+  })
+
+  it('can take the place of a line, and the lines after it wait', () => {
+    let doc = pages([person('a', 'x')], [line('x', 1), line('y', 1, 1.35, { piece: 'x' })])
+    doc = withLine(doc, 'a', line('new', 2), 'one', 'x')
+    expect(starts(doc)).toEqual({ y: 2.35, new: 0 })
+    expect(linesOf(doc.video!.sounds, voiceOf(doc, 'a')!).map((s) => s.id)).toEqual(['new', 'y'])
+  })
+
+  it('walk in from the side at an even pace, with steps that follow the ground', () => {
+    const walker = withMotion(person('a', null), { enter: { kind: 'slide', seconds: 2, side: 'left' } })
+    const at = (time: number) => lookAt(walker, time, 4, bounds, page)!.dx
+    expect(at(0)).toBeCloseTo(-60)
+    expect(at(1)).toBeCloseTo(-60 * 0.5 ** 1.5)
+    expect(at(3)).toBe(0)
+    expect(stepsOf(-60, -58, 0.04, 100)).toMatchObject({ walk: 1, turn: 1 })
+    expect(stepsOf(0, 0, 0.04, 100)).toEqual({})
   })
 })
