@@ -9,6 +9,7 @@ import { PatternEditor } from './PatternEditor.tsx'
 import type { Pattern } from '../editor/pattern.ts'
 import { isLineShape } from '../editor/objects.ts'
 import type { OutlineCorners, OutlineDash, OutlineEnds, OutlinePlace, ShapeFill, ShapeGeometry, ShapeOutline, ThickThin, ArrowLook } from '../editor/types.ts'
+import { useRememberedChoice } from '../hooks/useRememberedChoice.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Button, Slider } from './ui.tsx'
 import { msg, t } from '../i18n/i18n.ts'
@@ -240,6 +241,8 @@ export function ShapePanel(props: ShapePanelProps) {
   const target = line ? 'outline' : props.colorTarget
   // Ends, corners and where the outline sits wait under "More", so the panel stays calm.
   const [more, setMore] = useState(false)
+  // Bending, points, growing: closed until asked for, and it stays as it was left.
+  const [reshape, setReshape] = useRememberedChoice('pixel-studio-shape-reshape')
   const closed = !line
   const outlineGradient = outline?.gradient ?? null
 
@@ -475,28 +478,6 @@ export function ShapePanel(props: ShapePanelProps) {
 
       {props.editing && !line && (
         <div className="mt-4 border-t border-line pt-3">
-          <BendEditor geometry={geometry} onChange={(warp, mergeKey) => props.onWarp(warp, mergeKey)} />
-        </div>
-      )}
-
-      {props.onEditPoints && (
-        <Button
-          variant="secondary"
-          className="mt-4 h-8 w-full px-3 text-[12px]"
-          onClick={props.onEditPoints}
-          tip={{ title: t('Edit points'), description: t('Show the points of this shape, so you can drag them, bend its sides into curves, or add more points. Any shape can be reshaped this way.') }}
-        >
-          <PenTool size={15} />
-          {t('Edit points')}
-        </Button>
-      )}
-
-      {props.editing && (
-        <ReshapeTools join={props.join ?? null} onJoin={() => props.onJoin?.()} onLineIntoShape={props.onLineIntoShape} onGrow={props.onGrow} side={props.side ?? 100} />
-      )}
-
-      {props.editing && !line && (
-        <div className="mt-4 border-t border-line pt-3">
           {props.photo ? (
             <PhotoControls photo={props.photo} inside="shape" />
           ) : (
@@ -513,6 +494,45 @@ export function ShapePanel(props: ShapePanelProps) {
             )
           )}
         </div>
+      )}
+
+      {(props.editing || props.onEditPoints) && (
+        <div className="mt-3 border-t border-line pt-2">
+          <Tooltip title={t('Change its shape')} description={t('Bend it, move its points, make it grow or shrink, or turn its outline into a shape.')} className="flex self-start">
+            <button
+              type="button"
+              aria-expanded={reshape}
+              onClick={() => setReshape(!reshape)}
+              className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:bg-subtle hover:text-ink"
+            >
+              <ChevronDown size={15} className={`transition-transform ${reshape ? 'rotate-180' : ''}`} aria-hidden />
+              {t('Change its shape')}
+            </button>
+          </Tooltip>
+        </div>
+      )}
+
+      {reshape && props.editing && !line && (
+        <div className="mt-2">
+          <BendEditor geometry={geometry} onChange={(warp, mergeKey) => props.onWarp(warp, mergeKey)} />
+        </div>
+      )}
+
+      {reshape && props.onEditPoints && (
+        <Button
+          variant="secondary"
+          className="mt-4 h-8 w-full px-3 text-[12px]"
+          onClick={props.onEditPoints}
+          tip={{ title: t('Edit points'), description: t('Show the points of this shape, so you can drag them, bend its sides into curves, or add more points. Any shape can be reshaped this way.') }}
+        >
+          <PenTool size={15} />
+          {t('Edit points')}
+        </Button>
+      )}
+
+      {/* Two lines picked can be joined: that is offered right away. */}
+      {props.editing && (reshape || props.join === 'join') && (
+        <ReshapeTools join={props.join ?? null} onJoin={() => props.onJoin?.()} onLineIntoShape={props.onLineIntoShape} onGrow={props.onGrow} side={props.side ?? 100} />
       )}
     </section>
   )

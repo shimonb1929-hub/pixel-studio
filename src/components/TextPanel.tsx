@@ -776,7 +776,7 @@ function TextMarks({ style, words, curved, onStyle }: { style: TextStyle; words:
     <>
     <div role="group" aria-label={t('Lines and small letters')} className="flex gap-1">
       {marks.map((mark) => (
-        <Tooltip key={mark.key} title={mark.label} description={mark.disabled ?? mark.description}>
+        <Tooltip key={mark.key} title={mark.label} description={mark.disabled ?? mark.description} className="flex flex-1">
           <button
             type="button"
             aria-label={mark.label}
@@ -976,6 +976,16 @@ export function TextPanel(props: TextPanelProps) {
         </div>
 
         {!props.table && <TextMarks style={props.style} words={props.scope === 'words'} curved={!!props.along || !!style.bend} onStyle={props.onStyle} />}
+        <ChoiceRow label={t("Line up")} value={alignShown} choices={ALIGNS} sides onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
+        {!props.table && (
+          <ChoiceRow
+            label={t('List')}
+            value={style.list ?? 'none'}
+            choices={listChoices(props.hasRtl)}
+            onChange={(list) => props.onStyle(list === 'none' ? { list: null, level: 0, countOn: false } : { list }, list === 'none' ? t('No list') : t('Make a list'))}
+          />
+        )}
+        {props.points && <PointButtons points={props.points} />}
         {props.signs && <SignsPicker {...props.signs} />}
         {props.onNote && (
           <Tooltip title={t('Add a note')} description={t('Puts a small number where the cursor is, and a note with the same number at the bottom of the page. The numbers count by themselves.')} className="flex">
@@ -990,17 +1000,6 @@ export function TextPanel(props: TextPanelProps) {
             </button>
           </Tooltip>
         )}
-
-        <ChoiceRow label={t("Line up")} value={alignShown} choices={ALIGNS} sides onChange={(align) => props.onStyle({ align }, t('Line up text'))} />
-        {!props.table && (
-          <ChoiceRow
-            label={t('List')}
-            value={style.list ?? 'none'}
-            choices={listChoices(props.hasRtl)}
-            onChange={(list) => props.onStyle(list === 'none' ? { list: null, level: 0, countOn: false } : { list }, list === 'none' ? t('No list') : t('Make a list'))}
-          />
-        )}
-        {props.points && <PointButtons points={props.points} />}
         {props.hasRtl && <ChoiceRow label={t("Reading direction")} value={style.direction} choices={DIRECTIONS} onChange={(direction) => props.onStyle({ direction, align: style.align === 'left' || style.align === 'right' ? 'auto' : style.align }, t('Reading direction'))} />}
 
         {!props.flow && !props.table && (

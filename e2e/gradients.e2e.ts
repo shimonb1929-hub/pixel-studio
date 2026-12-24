@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { clickAt, designPixel, drag, expectDesignSize, newDesign, screenPoint, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectDesignSize, newDesign, screenPoint, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const pagePanel = (page: Page) => page.getByRole('region', { name: 'Page' })
@@ -47,15 +47,13 @@ test('the page can be a gradient, turned with the dots on it, and it comes back 
   await page.keyboard.press('Control+Shift+z')
   await expect(page.getByRole('slider', { name: 'Gradient end' })).toHaveAttribute('aria-valuenow', '0')
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   // The design takes a moment to close; opening the file before then would race it.
   await expect(page.getByRole('main').locator('canvas:not([data-preview])')).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles({ name: 'Faded.pixel', mimeType: '', buffer: bytes })
@@ -191,15 +189,13 @@ test('letters can have a gradient, turned with the dots, kept while typing and i
   expect(await typing.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('linear-gradient')
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   await expect(page.getByRole('main').locator('canvas:not([data-preview])')).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles({ name: 'Letters.pixel', mimeType: '', buffer: bytes })
   await expectDesignSize(page, size.width, size.height)

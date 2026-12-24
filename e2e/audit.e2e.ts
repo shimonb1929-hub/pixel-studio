@@ -92,13 +92,25 @@ for (const lang of LANGS) {
       if (await menu.isVisible()) {
         await menu.click()
         await look('Menu')
-        const items = await page.getByRole('menuitem').allTextContents()
+        // Each topic, with every choice shown. On a phone a topic takes the place of the list.
+        const topics = await page.locator('[data-topic]').evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.topic!))
+        const back = page.getByRole('menuitem', { name: tr('Back to the menu') })
+        const items: [string, string | null][] = (await page.locator('[role=menuitem]:not([data-topic])').allTextContents()).map((item) => [item, null])
+        for (const topic of topics) {
+          if (await back.isVisible()) await back.click()
+          await page.locator(`[data-topic="${topic}"]`).click()
+          const every = page.getByRole('menuitem', { name: tr('Show every choice'), exact: false })
+          if (await every.isVisible().catch(() => false)) await every.click()
+          await look(`Menu: ${topic}`)
+          for (const item of await page.locator('[role=menu] [role=menu] [role=menuitem]').allTextContents()) items.push([item, topic])
+        }
         await page.keyboard.press('Escape')
-        for (const item of items) {
+        for (const [item, topic] of items) {
           const title = item.replace(/[⌘⇧⌥].*$|Ctrl.*$/, '').trim()
           if (!title.endsWith('…')) continue
           if ([tr('Open…'), tr('Add a photo…'), tr('Close design')].includes(title)) continue
           if (!(await menu.click({ timeout: 3000 }).then(() => true, () => false))) { report[`window: ${title}`] = ['could not open Menu (something left open)']; continue }
+          if (topic) await page.locator(`[data-topic="${topic}"]`).click()
           await page.getByRole('menuitem', { name: title }).first().click({ timeout: 3000 }).catch(() => {})
           await page.waitForTimeout(400)
           await look(`window: ${title}`)

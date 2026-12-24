@@ -53,6 +53,7 @@ test('Draw turns a hand-drawn line into a sharp line that can be changed afterwa
   expect(await thicknessAt(page, size, 200)).toBeGreaterThan(pointed)
 
   // Its points can be moved like any curve.
+  await page.getByRole('region', { name: 'Shape' }).getByRole('button', { name: 'Change its shape' }).click()
   await expect(shapePanel(page).getByRole('button', { name: 'Edit points' })).toBeVisible()
 })
 

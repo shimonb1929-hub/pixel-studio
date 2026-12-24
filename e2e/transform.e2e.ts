@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { addPlainPhoto, clickAt, designPixel, drag, expectColor, expectDesignSize, expectPickedAngle, expectPickedSize, INK, newDesign, WHITE, type Size, tinyCorner } from './helpers.ts'
+import { addPlainPhoto, clickAt, designPixel, drag, expectColor, expectDesignSize, expectPickedAngle, expectPickedSize, INK, newDesign, WHITE, type Size, tinyCorner, fromMenu, turnMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -87,12 +87,12 @@ test('flip and quarter turns happen at once, and undo takes them back', async ({
   await block(page, size, 80, 130, 120, 170, 'Red')
   await block(page, size, 180, 130, 220, 170, 'Green')
   await page.keyboard.press('v')
-  await page.getByRole('button', { name: 'Flip left to right' }).click()
+  await turnMenu(page, 'Flip left to right')
   expectColor(await designPixel(page, size, 100, 150), GREEN)
   expectColor(await designPixel(page, size, 200, 150), RED)
   expect(await undoLabel(page)).toContain('Undo flip left to right')
 
-  await page.getByRole('button', { name: 'Turn right' }).click()
+  await turnMenu(page, 'Turn right')
   await expectPickedAngle(page, 90)
   expectColor(await designPixel(page, size, 150, 100), GREEN)
   await page.keyboard.press('Control+z')
@@ -213,9 +213,7 @@ test('crop shapes and crop to selection', async ({ page }) => {
     [50, 50],
     [150, 100],
   ])
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: /^Show every choice/ }).click()
-  await page.getByRole('menuitem', { name: 'Crop to selection' }).click()
+  await fromMenu(page, 'Crop to selection')
   await expectDesignSize(page, 100, 50)
 })
 
@@ -250,17 +248,13 @@ test('resize the whole design', async ({ page }) => {
 
 test('turn and flip the whole design', async ({ page }) => {
   await block(page, await newDesign(page), 330, 130, 370, 170, 'Red')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  // Flipping is tucked under "Show every choice", which stays open for the next time.
-  await page.getByRole('menuitem', { name: /^Show every choice/ }).click()
-  await page.getByRole('menuitem', { name: 'Turn design right' }).click()
+  await fromMenu(page, 'Turn design right')
   await expectDesignSize(page, 300, 400)
   await page.keyboard.press('Control+Alt+0')
   const turned = { width: 300, height: 400 }
   // A point at (350, 150) lands at (300 − 150, 350) after a quarter turn to the right.
   expectColor(await designPixel(page, turned, 150, 350), RED)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Flip design upside down' }).click()
+  await fromMenu(page, 'Flip design upside down')
   expectColor(await designPixel(page, turned, 150, 50), RED)
   expectColor(await designPixel(page, turned, 150, 350), WHITE)
 })

@@ -35,6 +35,7 @@ test('Help finds the right tool by what you want, or by its pro name, and picks 
 
 test('hover tips name the pro word, in every language', async ({ page }) => {
   await newDesign(page)
+  await page.getByRole('button', { name: 'More tools' }).click()
   await page.getByRole('button', { name: 'Curve tool' }).hover()
   await expect(page.getByRole('tooltip')).toContainText('Other programs call this Pen tool (Bézier paths).')
 

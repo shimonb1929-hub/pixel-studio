@@ -34,6 +34,12 @@ function matches(query: string, texts: string[]): boolean {
   return words.every((word) => all.includes(word))
 }
 
+// True when the typed words are a tool's own name, here or in other programs.
+function isNamed(query: string, tool: (typeof TOOLS)[number]): boolean {
+  const typed = normalize(query.trim())
+  return normalize(tool.name) === typed || normalize(tool.pro).split(/\s*[,(]\s*/).includes(typed)
+}
+
 const goalHow = (goal: Goal) => t(goal.how, { alt: ALT_LABEL, undo: shortcut('mod', 'Z') })
 
 // The plain word and the pro word for everything that has one, tools first.
@@ -77,6 +83,8 @@ export function HelpGuide({ actions, hasDocument, onPickTool, onClose, onLessons
   const tools = TOOLS.filter(
     (tool) => !searching || matches(query, [tool.name, tool.label, tool.description, tool.when, tool.pro, ...tool.keywords]),
   )
+  // The tool that has this very name comes before tools that only mention it.
+  if (searching) tools.sort((a, b) => Number(isNamed(query, b)) - Number(isNamed(query, a)))
   const words = wordList().filter((word) => !searching || matches(query, [word.plain, word.english, word.pro]))
   const nothing = goals.length + tools.length + words.length === 0
 

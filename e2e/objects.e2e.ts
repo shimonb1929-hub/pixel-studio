@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { clickAt, designPixel, drag, expectColor, expectPickedSize, INK, newDesign, screenPoint, WHITE, type Size, tinyCorner } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, expectPickedSize, INK, newDesign, screenPoint, WHITE, type Size, tinyCorner, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const BLUE: [number, number, number] = [59, 91, 253]
@@ -37,8 +37,7 @@ async function photo(page: Page): Promise<Buffer> {
 
 async function addPhoto(page: Page, buffer: Buffer) {
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: 'beach.png', mimeType: 'image/png', buffer })
   await expect(page.getByRole('button', { name: 'Layer: beach' })).toBeVisible()
 }
@@ -345,15 +344,13 @@ test('shapes, photos in shapes and resized photos come back from a project file'
   ])
   await expectPickedSize(page, 10, 5)
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   // The design takes a moment to close; opening the file before then would race it.
   await expect(page.getByRole('main').locator('canvas:not([data-preview])')).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles({ name: 'My design 1.pixel', mimeType: '', buffer: bytes })
@@ -639,15 +636,13 @@ test('outlines and lines can be dashed or dotted, and stay that way in a project
   expect(dotted).toBeGreaterThan(0.1)
   expect(dotted).toBeLessThan(0.7)
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   await page.locator('input[type=file]').setInputFiles({ name: 'Dots.pixel', mimeType: '', buffer: bytes })
   await expect(page.locator('header')).toContainText('My design 1')
   await expect.poll(greenAlongTop).toBeCloseTo(dotted, 1)

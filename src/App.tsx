@@ -48,7 +48,7 @@ import { Toast, type Notice } from './components/Toast.tsx'
 import { ToolDock } from './components/ToolDock.tsx'
 import { ToolOptions, type ArrangeBarControls, type CropShape, type HealMode, type TextWrapControls } from './components/ToolOptions.tsx'
 import { canWrapText, defaultTextWrap, wrapTextOn } from './text/wrapAround.ts'
-import { Clapperboard, Eclipse, File, Palette, Shapes, SlidersHorizontal, Table2, Type, type LucideIcon } from 'lucide-react'
+import { Clapperboard, Eclipse, File, Image as ImageIcon, Palette, Shapes, SlidersHorizontal, Table2, Type, type LucideIcon } from 'lucide-react'
 import { OPEN_YOUR_PANELS, PanelButtons, SidePanels, type OpenPanel } from './components/SidePanels.tsx'
 import { PHONE_SCREEN, SHORT_SCREEN, useMediaQuery, WIDE_SCREEN } from './hooks/useMediaQuery.ts'
 import { TopBar } from './components/TopBar.tsx'
@@ -88,6 +88,8 @@ import { motionOf, sceneOf, shownSpan, timeline as videoTimeline, videoLength, w
 import { setPointerSpot } from './hooks/usePointerSpot.ts'
 import { useRememberedChoice } from './hooks/useRememberedChoice.ts'
 import { DesignInfo, SelectionBar, StartHere, ToolHint, ZoomControls } from './components/WorkspaceOverlays.tsx'
+import { PhotoPanel } from './components/PhotoPanel.tsx'
+import { photoToolsFor } from './components/photoToolList.ts'
 import { PagePanel } from './components/PagePanel.tsx'
 import { GradientHandles } from './components/GradientHandles.tsx'
 import { EffectsPanel } from './components/EffectsPanel.tsx'
@@ -348,6 +350,9 @@ function fullFrame(doc: EditorDocument): TransformBox {
 }
 
 // Photos and pictures can be cropped on their own; talking characters are drawn, so they can't be.
+// Tools that never put down a color.
+const COLORLESS_TOOLS = new Set<ToolId>(['crop', 'eraser', 'heal', 'clone', 'push', 'hand', 'zoom', 'cut'])
+
 function canCropPhoto(layer: Layer): layer is PixelLayer {
   return layer.kind === 'raster' && layer.visible && !layer.locked && !layer.character && !isBlank(layer.canvas)
 }
@@ -4386,7 +4391,7 @@ export default function App() {
       const layer = d && activeLayer(d)
       if (!layer) return
       lookRef.current = lookOf(layer)
-      inform(t('Look copied. Pick other things, then press {keys} (or Menu › Paste the look).', { keys: shortcut('mod', 'alt', 'V') }))
+      inform(t('Look copied. Pick other things, then press {keys} (or Menu › Edit › Paste the look).', { keys: shortcut('mod', 'alt', 'V') }))
     },
     pasteLook: () => {
       settle()
@@ -5424,12 +5429,15 @@ export default function App() {
       onChange={(label, fn, mergeKey) => editor.change(label, fn, mergeKey ? { mergeKey } : undefined)}
     />
   )
+  // A picked photo (locked ones too: nothing in its panel moves it by accident).
+  const pickedPhoto = tool === 'move' && !picked && !textEdit && !doc?.selection && !blurBackground.controls && !adjustOn && hasOwnPixels(activeNow) && canSwapPhoto(activeNow) ? activeNow : null
   const [settingsName, settingsIcon]: [string, LucideIcon] =
     videoMode && doc && !videoLook ? [t('Video'), Clapperboard]
     : adjustOn ? [t('Adjust'), SlidersHorizontal]
     : tableTarget ? [t('Table'), Table2]
     : textPanelOn ? [t('Text'), Type]
     : pageColorOn ? [t('Page'), File]
+    : pickedPhoto ? [t('Photo'), ImageIcon]
     : shapeShown ? [t('Shape'), Shapes]
     : tool === 'fade' ? [t('Fade'), Eclipse]
     : [t('Color'), Palette]
@@ -5496,6 +5504,9 @@ export default function App() {
             }
           : setColor
   panelColorRef.current = onPanelColor
+  // The Color panel steps aside where a color would do nothing: with a photo picked, or a tool that
+  // doesn't use one. On a narrow screen panels only open when asked for, so there it stays.
+  const colorUseful = panelColor !== null || !!recolor || !(pickedPhoto || (wide && COLORLESS_TOOLS.has(tool)))
 
   // Changing a color everywhere: the Color panel shows it, and every pick changes it in the whole design.
   const recolorOn = recolor && doc && doc.id === recolor.before.id && doc.activeLayerId === recolor.activeLayerId && tool === recolor.tool && !textEdit ? recolor : null
@@ -6018,6 +6029,15 @@ export default function App() {
                     note={smart.readable && pickedTexts <= 1 && <ReadableNote {...smart.readable} onFix={smart.applyFix} onHover={smart.hoverFix} />}
                   />
                 )}
+                {pickedPhoto && (
+                  <PhotoPanel
+                    name={pickedPhoto.name}
+                    // On a narrow screen the panel lies over the design, so it steps aside to show what happens.
+                    tools={photoToolsFor(arrangeBar, pickedPhoto.name).map((one) => ({ ...one, run: () => (setOpenPanel(null), one.run()) }))}
+                    onAdjust={pickedPhoto.visible ? () => setTool('adjust') : undefined}
+                    colors={!colorUseful && <PhotoColors colors={smart.palette} fromPicked={smart.paletteFromPicked} current={color} onPick={onPanelColor} onMatch={smart.matchDesign} />}
+                  />
+                )}
                 {pageColorOn && !adjustOn && doc && (
                   <PagePanel
                     gradient={pageGradient}
@@ -6097,7 +6117,7 @@ export default function App() {
                 )}
                 </>
               ),
-              color: !adjustOn && !(tool === 'fade' && doc) && (
+              color: !adjustOn && !(tool === 'fade' && doc) && colorUseful && (
                   <ColorPanel
                     color={recolorOn ? recolorOn.now : (panelColor ?? color)}
                     recent={recentColors}
