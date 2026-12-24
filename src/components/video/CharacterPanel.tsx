@@ -4,7 +4,7 @@ import { createDesignId } from '../../editor/document.ts'
 import type { EditorDocument, PixelLayer } from '../../editor/types.ts'
 import { t } from '../../i18n/i18n.ts'
 import { soundFromFile, voiceMoves } from '../../video/audio.ts'
-import { HABITS, lipsWithLetters, MOODS, type Mood } from '../../video/lips.ts'
+import { HABITS, lipsWithLetters, MOODS, restingMoment, type Mood } from '../../video/lips.ts'
 import { formatTime, isWalk, motionOf, withMotion } from '../../video/motion.ts'
 import type { Move, Side } from '../../video/types.ts'
 import { changeVoice, FEELINGS, menVoices, speakWords, voiceProblemText, type Feeling, type LetterTimes, type ManVoice } from '../../video/voices.ts'
@@ -51,7 +51,7 @@ export function CharacterPreview({ look, size = 64 }: { look: CharacterLook; siz
     canvas.height = Math.round(size * scale)
     const unit = canvas.height / CHARACTER_HEIGHT
     ctx.setTransform(unit, 0, 0, unit, ((wide - CHARACTER_WIDTH) / 2) * unit, 0)
-    drawCharacter(ctx, look)
+    drawCharacter(ctx, look, restingMoment(look))
   }, [look, size, wide, width])
   return <canvas ref={ref} aria-hidden style={{ width, height: size }} />
 }

@@ -56,13 +56,16 @@ export const SKIN_TONES = ['#f3d2b3', '#e8b98f', '#d39a6a', '#a8734a', '#7a4f32'
 export const HAIR_COLORS = ['#1f1a17', '#4a3426', '#8a5a33', '#c9a27a', '#b9b6b1', '#eeeeea']
 
 // Ready characters to start from.
-export type CharacterPreset = 'hasid-shtreimel' | 'hasid-hat' | 'grandfather' | 'bochur' | 'boy' | 'teacher' | 'worker'
+export type CharacterPreset = 'hasid-shtreimel' | 'hasid-hat' | 'hasid-older' | 'hasid-vest' | 'hasid-boy' | 'grandfather' | 'bochur' | 'boy' | 'teacher' | 'worker'
 
-export const CHARACTER_PRESET_LIST: CharacterPreset[] = ['hasid-shtreimel', 'hasid-hat', 'grandfather', 'bochur', 'boy', 'teacher', 'worker']
+export const CHARACTER_PRESET_LIST: CharacterPreset[] = ['hasid-shtreimel', 'hasid-hat', 'hasid-older', 'hasid-vest', 'hasid-boy', 'grandfather', 'bochur', 'boy', 'teacher', 'worker']
 
 export const CHARACTER_PRESETS: Record<CharacterPreset, CharacterLook> = {
   'hasid-shtreimel': { age: 'man', hat: 'shtreimel', beard: 'full', peyos: true, glasses: false, coat: 'long-coat', skin: SKIN_TONES[0], hair: HAIR_COLORS[1], coatColor: '#15171c', hatColor: '#6b4527', pose: 'down' },
   'hasid-hat': { age: 'man', hat: 'black-hat', beard: 'full', peyos: true, glasses: true, coat: 'long-coat', skin: SKIN_TONES[1], hair: HAIR_COLORS[0], coatColor: '#15171c', hatColor: '#15171c', pose: 'wave' },
+  'hasid-older': { age: 'grandfather', hat: 'shtreimel', beard: 'long', peyos: true, glasses: false, coat: 'long-coat', skin: SKIN_TONES[0], hair: HAIR_COLORS[5], coatColor: '#15171c', hatColor: '#5a3a22', pose: 'calm' },
+  'hasid-vest': { age: 'man', hat: 'kippah', beard: 'full', peyos: true, glasses: false, coat: 'vest', skin: SKIN_TONES[0], hair: HAIR_COLORS[2], coatColor: '#15171c', hatColor: '#15171c', pose: 'open' },
+  'hasid-boy': { age: 'boy', hat: 'black-hat', beard: 'none', peyos: true, glasses: false, coat: 'long-coat', skin: SKIN_TONES[0], hair: HAIR_COLORS[3], coatColor: '#15171c', hatColor: '#15171c', pose: 'down' },
   grandfather: { age: 'grandfather', hat: 'black-hat', beard: 'long', peyos: true, glasses: true, coat: 'long-coat', skin: SKIN_TONES[0], hair: HAIR_COLORS[5], coatColor: '#1d2330', hatColor: '#15171c', pose: 'open' },
   bochur: { age: 'young', hat: 'black-hat', beard: 'none', peyos: true, glasses: false, coat: 'suit', skin: SKIN_TONES[0], hair: HAIR_COLORS[0], coatColor: '#1b1e26', hatColor: '#15171c', pose: 'point' },
   boy: { age: 'boy', hat: 'kippah', beard: 'none', peyos: true, glasses: false, coat: 'vest', skin: SKIN_TONES[1], hair: HAIR_COLORS[2], coatColor: '#2b4a7a', hatColor: '#15171c', pose: 'wave' },
@@ -361,8 +364,18 @@ function drawHead(ctx: CanvasRenderingContext2D, look: CharacterLook, moment: Ch
   const skin = look.skin
   const hair = look.hair
   const beardColor = look.age === 'grandfather' ? '#eeeeea' : hair
-  // Neck and ears.
-  round(ctx, 88, 128, 24, 30, 8, shade(skin, -0.08))
+  // A buttoned shirt collar closes right under the chin, so no neck shows. Then the ears.
+  round(ctx, 85, 126, 30, 40, 6, '#f4f4f1')
+  ctx.strokeStyle = '#c9cbd0'
+  ctx.lineWidth = 1.5
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(87, 146)
+  ctx.lineTo(100, 153)
+  ctx.lineTo(113, 146)
+  ctx.moveTo(100, 153)
+  ctx.lineTo(100, 164)
+  ctx.stroke()
   ellipse(ctx, 58, 96, 8, 12, shade(skin, -0.05))
   ellipse(ctx, 142, 96, 8, 12, shade(skin, -0.05))
   // Hair at the back and sides, under the head covering.
