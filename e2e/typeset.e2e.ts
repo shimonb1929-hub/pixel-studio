@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { drag, newDesign, screenPoint, type Size } from './helpers.ts'
+import { drag, newDesign, screenPoint, type Size, typedWords } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // Finer typesetting: Tabs with dots to the far edge (menus, price lists), long words breaking with
@@ -260,7 +260,7 @@ test('a title, a list with points under points and plain words after it, in one 
     await expect(markers).toHaveText(['1.', '2.', 'a.', 'b.', '3.', '1.', '2.'])
     await panel.getByRole('button', { name: 'Keep counting' }).click()
     await expect(markers).toHaveText(['1.', '2.', 'a.', 'b.', '3.', '4.', '5.'])
-    await expect.poll(() => typingBox(page).evaluate((el) => el.textContent)).toBe(
+    await expect.poll(() => typedWords(typingBox(page))).toBe(
       'To buy\nMilk from the small shop near the old wooden bridge\nBread\nRye\nWheat\nEggs\nAnd for the table:\nכוסות ל-12 איש\nצלחות',
     )
   })

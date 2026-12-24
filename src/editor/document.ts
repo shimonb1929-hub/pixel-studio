@@ -15,9 +15,12 @@ const BACKGROUND_COLORS: Record<Exclude<BackgroundFill, 'transparent'>, string> 
 }
 
 let nextId = 1
+// Stories, notes, linked copies and things on every page keep their ids in saved designs, so ids made
+// in another visit must not come up again.
+const visit = Math.random().toString(36).slice(2, 10)
 
 export function createId(prefix: string): string {
-  return `${prefix}-${nextId++}`
+  return `${prefix}-${visit}-${nextId++}`
 }
 
 // Designs are kept in the browser between visits, so their ids must never repeat.
