@@ -1,4 +1,5 @@
-import { closeLine, cutAt, designPaths, eraseShape, grownArea, joinLines, knife, nearestLine, outlineArea, shapeWithPaths } from './cutPaths.ts'
+import { designPaths } from './combine.ts'
+import { closeLine, cutAt, eraseShape, grownArea, joinLines, knife, nearestLine, outlineArea, shapeWithPaths } from './cutPaths.ts'
 import { createId } from './document.ts'
 import { canFill, isLineShape } from './objects.ts'
 import type { ShapePath } from './path.ts'
@@ -106,7 +107,7 @@ export function outlineToShape(doc: EditorDocument, layerId: string): CutResult 
   if (!area) return { problem: t('The outline is too thin to make into a shape.') }
   const filled = canFill(layer.geometry) && layer.fill.kind !== 'none'
   const group = layer.group ?? (filled ? { id: createId('group'), name: layer.name } : undefined)
-  const made: ShapeLayer = { ...piece(layer, area), fill: { kind: 'color', color: layer.outline.color }, outline: null, ...(group ? { group } : {}) }
+  const made: ShapeLayer = { ...piece(layer, area), fill: layer.outline.gradient ? { kind: 'gradient', gradient: layer.outline.gradient } : { kind: 'color', color: layer.outline.color }, outline: null, ...(group ? { group } : {}) }
   {
     const { arrowStart: _s, arrowLook: _l, arrowSize: _z, ...rest } = made.geometry
     made.geometry = { ...rest, arrow: false }

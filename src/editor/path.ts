@@ -102,7 +102,7 @@ export function tracePath(target: Pick<Path2D, 'moveTo' | 'lineTo' | 'bezierCurv
     if (isStraight(s)) target.lineTo(s.p3.x, s.p3.y)
     else target.bezierCurveTo(s.p1.x, s.p1.y, s.p2.x, s.p2.y, s.p3.x, s.p3.y)
   }
-  if (path.closed && nodes.length > 2) target.closePath()
+  if (path.closed && nodes.length > 1) target.closePath()
 }
 
 // Where a curve goes furthest along one direction: the values of t where its slope is flat.
@@ -220,7 +220,9 @@ export function insertNode(path: ShapePath, segment: number, t: number): ShapePa
 
 export function removeNode(path: ShapePath, index: number): ShapePath {
   const nodes = path.nodes.filter((_, i) => i !== index)
-  return { nodes, closed: path.closed && nodes.length > 2 }
+  const left = { nodes, closed: path.closed && nodes.length > 1 }
+  // Two points with only a straight line between them have no inside.
+  return left.closed && nodes.length === 2 && isStraight(segmentAt(left, 0)) && isStraight(segmentAt(left, 1)) ? { ...left, closed: false } : left
 }
 
 // Where on the path is closest to a point: the segment, how far along it, and how far away.

@@ -166,14 +166,15 @@ import {
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
-import { arrowsOf, canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints, settleLayer } from './editor/objects.ts'
+import { arrowsOf, canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, polygonPoints, settleLayer } from './editor/objects.ts'
 import { wholePhoto } from './editor/wholePhoto.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
 import { FadePanel } from './components/FadeOptions.tsx'
 import { fitPathToBox, geometryToPath, type ShapePath } from './editor/path.ts'
 import { freehandPath, type HandSpot } from './editor/freehand.ts'
-import { combinable, combineAreas, combinedShape, type CombineMode } from './editor/combine.ts'
+import { combinable, combinePaths, type CombineMode } from './editor/combine.ts'
+import { shapeWithPaths } from './editor/cutPaths.ts'
 import { cutDesign, eraseOnShape, growShape, joinable, joinEnds, outlineToShape, type CutResult } from './editor/cutActions.ts'
 import { gradientFrom, type Gradient } from './editor/gradient.ts'
 import { onGapFilled, type GapFill } from './editor/gapFill.ts'
@@ -1192,10 +1193,10 @@ export default function App() {
     const reason = combineProblem(d, ids)
     if (reason) return problem(reason)
     const shapes = d.layers.filter((l): l is ShapeLayer => ids.includes(l.id) && l.kind === 'shape')
-    const outlines = combineAreas(shapes, mode)
+    const paths = combinePaths(shapes, mode)
     const bottom = shapes[0]
-    const shape = combinedShape(bottom, outlines, createId('layer'), nextNumberedName(t('Shape'), d.layers.map((l) => l.name)))
-    if (!shape) return problem(mode === 'overlap' ? t('These shapes don’t overlap, so nothing would be left.') : t('Nothing would be left of the shapes.'))
+    if (!paths.length) return problem(mode === 'overlap' ? t('These shapes don’t overlap, so nothing would be left.') : t('Nothing would be left of the shapes.'))
+    const shape = shapeWithPaths(bottom, paths, createId('layer'), nextNumberedName(t('Shape'), d.layers.map((l) => l.name)))
     const label = COMBINE_LABELS[mode]
     editor.change(label, (doc) => {
       const at = doc.layers.findIndex((l) => l.id === bottom.id)
@@ -6338,7 +6339,7 @@ export default function App() {
                     onChoosePhoto={editingShape && pickedShapes < 2 ? () => pickFile({ into: editingShape.id }) : undefined}
                     join={doc && joinable(doc, targets()) ? (targets().length > 1 ? 'join' : 'close') : null}
                     onJoin={() => joinLineEnds(targets())}
-                    onLineIntoShape={editingShape && pickedShapes < 2 && editingShape.outline && editingShape.outline.width > 0 && outlineIsPlain(editingShape.outline) ? () => lineIntoShape(editingShape.id) : undefined}
+                    onLineIntoShape={editingShape && pickedShapes < 2 && editingShape.outline && editingShape.outline.width > 0 ? () => lineIntoShape(editingShape.id) : undefined}
                     onGrow={editingShape && pickedShapes < 2 && canFill(editingShape.geometry) ? (amount, key) => growOrShrink(editingShape.id, amount, key) : undefined}
                     photo={photoControls(editingShape)}
                   />

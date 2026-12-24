@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { closeLine, cutAt, designPaths, eraseShape, grownArea, joinLines, knife, nearestLine, outlineArea, shapeWithPaths, simplify } from './cutPaths.ts'
+import { designPaths } from './combine.ts'
+import { closeLine, cutAt, eraseShape, grownArea, joinLines, knife, nearestLine, outlineArea, shapeWithPaths, simplify } from './cutPaths.ts'
 import { cornerNode, pathBounds, type ShapePath } from './path.ts'
 import { photoPlacement } from './objects.ts'
 import { applyAffine, boxMatrix } from './transform.ts'

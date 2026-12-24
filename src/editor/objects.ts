@@ -9,7 +9,7 @@ import { canvasGradient } from './gradient.ts'
 import { photoPlacement } from './photoFill.ts'
 import { patternPath, type Pattern } from './pattern.ts'
 import { thickThinOutline, thicknessAt, outlineCap, outlineIsPlain, outlineJoin, MITER_LIMIT, sharpestPoint } from './outlineStyle.ts'
-import { cornerNode, endDirection, mapPath, reversePath, segmentCount, trimForArrow, trimPathStart, tracePath, type ShapePath } from './path.ts'
+import { cornerNode, endDirection, isStraight, mapPath, reversePath, segmentAt, segmentCount, trimForArrow, trimPathStart, tracePath, type ShapePath } from './path.ts'
 import { layerVersion } from './pixelVersion.ts'
 import { drawSharp, sharpMisses } from './sharp.ts'
 import { applyAffine, boxCorners, boxMatrix, invertAffine, multiplyAffine, type Affine, type TransformBox } from './transform.ts'
@@ -72,7 +72,10 @@ export function isLineShape(geometry: ShapeGeometry): boolean {
 // Whether a shape has an inside that can be filled.
 export function canFill(geometry: ShapeGeometry): boolean {
   if (isLineShape(geometry)) return false
-  return geometry.type !== 'path' || (geometry.path?.nodes.length ?? 0) > 2
+  if (geometry.type !== 'path') return true
+  // Two points have an inside when a curve joins them, like a leaf or a half moon.
+  const nodes = geometry.path?.nodes.length ?? 0
+  return nodes > 2 || (nodes === 2 && [0, 1].some((i) => !isStraight(segmentAt(geometry.path!, i))))
 }
 
 // A pen path in a w × h shape centered on 0, 0.
