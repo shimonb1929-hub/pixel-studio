@@ -108,7 +108,7 @@ export const LESSONS: Lesson[] = [
     title: () => t('Make a photo shine'),
     about: () => t('Clean up a photo, fix its light, and cut it to a square.'),
     minutes: 2,
-    learn: () => [t('Fixing spots'), t('Better light and colors'), t('Cropping')],
+    learn: () => [t('Fixing spots'), t('Better light and colors'), t('Cropping'), t('Show me ideas')],
     page: WIDE,
     steps: shineSteps,
     end: () => t('What a difference! That photo shines.'),

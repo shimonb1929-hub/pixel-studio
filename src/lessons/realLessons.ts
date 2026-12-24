@@ -169,6 +169,25 @@ export const shineSteps = (): LessonStep[] => [
     done: (run) => run.doc()?.width !== run.before?.width || run.doc()?.height !== run.before?.height,
   }),
   press('move', () => t('All done! Press *Arrange* to see it.'), 'see'),
+  // The window covers the lesson's own bar, so all of it is said at once, before it opens.
+  button('ideas', () => t('Want more? Press *Show me ideas*, tap one you like, then press *Use this one*.'), () => '[data-tour="show-ideas"]', {
+    panel: 'settings',
+    picked: 'photo',
+    needs: [needTool('move')],
+    done: (run) => {
+      const now = run.thing('photo')
+      const was = run.was('photo')
+      if (document.querySelector('dialog[open]') || now?.kind !== 'raster') return false
+      return run.added().length > 0 || (was?.kind === 'raster' && (now.adjust !== was.adjust || now.canvas !== was.canvas))
+    },
+    show: async (h) => {
+      await h.click('[data-tour="show-ideas"]')
+      await h.wait(1500)
+      await h.clickThe(`dialog[open] section${named(t('Give it a look'))} button[aria-pressed="false"]`, undefined)
+      await h.wait(1500)
+      await h.clickThe('dialog[open] button', t('Use this one'))
+    },
+  }),
 ]
 
 // ---------------------------------------------------------------------------------------------
