@@ -145,3 +145,47 @@ test.describe('on a phone on its side', () => {
     await expect.poll(async () => parseFloat((await zoom.textContent())!)).toBeGreaterThanOrEqual(23)
   })
 })
+
+test('browsers that lack letter spacing or blur on a canvas still draw them the same', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path)
+    const { drawBlurred, teachLetterSpacing } = await load('/src/editor/olderBrowsers.ts')
+    const words = () =>
+      ['Hello AVATAR', 'שלום עולם'].flatMap((text, i) =>
+        (['left', 'center', 'right'] as const).map((align) => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 600
+          canvas.height = 80
+          const ctx = canvas.getContext('2d')!
+          ctx.font = '40px Arial, sans-serif'
+          ctx.direction = i ? 'rtl' : 'ltr'
+          ctx.textAlign = align
+          ctx.letterSpacing = '8px'
+          ctx.fillText(text, { left: 20, center: 300, right: 580 }[align], 50)
+          return { width: ctx.measureText(text).width, pixels: ctx.getImageData(0, 0, 600, 80).data }
+        }),
+      )
+    const itself = words()
+    teachLetterSpacing(CanvasRenderingContext2D.prototype, true)
+    const taught = words()
+    const spacing = itself.map((a, i) => Math.max(Math.abs(a.width - taught[i].width), a.pixels.reduce((sum, v, k) => sum + Math.abs(v - taught[i].pixels[k]), 0) / a.pixels.length))
+
+    // Without the browser's own blur, a square's edge is still soft and its middle keeps its color.
+    delete (CanvasRenderingContext2D.prototype as { filter?: string }).filter
+    const square = document.createElement('canvas')
+    square.width = square.height = 200
+    const squareCtx = square.getContext('2d')!
+    squareCtx.fillStyle = '#ff0000'
+    squareCtx.fillRect(50, 50, 100, 100)
+    const out = document.createElement('canvas')
+    out.width = out.height = 200
+    const ctx = out.getContext('2d')!
+    drawBlurred(ctx, square, 0, 0, 200, 200, 8)
+    return { spacing, alpha: [100, 50, 10].map((x) => ctx.getImageData(x, 100, 1, 1).data[3]) }
+  })
+  for (const apart of result.spacing) expect(apart).toBeLessThan(1)
+  expect(result.alpha[0]).toBeGreaterThan(245)
+  expect(result.alpha[1]).toBeGreaterThan(90)
+  expect(result.alpha[1]).toBeLessThan(165)
+  expect(result.alpha[2]).toBeLessThan(5)
+})

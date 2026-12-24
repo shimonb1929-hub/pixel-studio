@@ -1041,7 +1041,7 @@ function arrowThrough(event: ReactKeyboardEvent, menu: HTMLElement | null) {
 // Where the menu goes. What doesn't fit above the bottom of a small screen is reached by scrolling.
 function menuPlace(position: { left: number; top: number } | null): CSSProperties {
   if (!position) return { left: 0, top: 0, visibility: 'hidden' }
-  return { ...position, maxHeight: `calc(100vh - ${position.top + 8}px)` }
+  return { ...position, maxHeight: `calc(100dvh - ${position.top + 8}px)` }
 }
 
 const COMBINES: { mode: CombineMode; label: string; description: string; icon: LucideIcon }[] = live([
@@ -1741,7 +1741,7 @@ function ReadyShapesMenu({ value, asked, onOpened, onChange }: { value: string |
               event.stopPropagation()
               choices[(index + step + choices.length) % choices.length]?.focus()
             }}
-            className="fixed z-40 max-h-[calc(100vh-10rem)] w-[21rem] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-line bg-surface p-3 shadow-float"
+            className="fixed z-40 max-h-[calc(100dvh-10rem)] w-[21rem] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-line bg-surface p-3 shadow-float"
             style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
           >
             {READY_SHAPES.map((group) => (

@@ -147,9 +147,9 @@ export function LayoutsDialog({ kind: startKind = 'all', layoutId, onUse, onUseM
       onClick={(event) => {
         if (pressedBackdropRef.current && event.target === event.currentTarget) onClose()
       }}
-      className="m-auto max-h-[calc(100vh-2rem)] w-[min(62rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-line bg-surface p-0 text-ink shadow-float backdrop:bg-[rgb(16_24_40/0.32)] backdrop:backdrop-blur-[2px]"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(62rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-line bg-surface p-0 text-ink shadow-float backdrop:bg-[rgb(16_24_40/0.32)] backdrop:backdrop-blur-[2px]"
     >
-      <div className="flex max-h-[calc(100vh-2rem)] flex-col">
+      <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
         <div className="flex items-start justify-between gap-4 px-6 pb-3 pt-5">
           <div>
             <h2 id={titleId} className="text-base font-semibold tracking-tight">

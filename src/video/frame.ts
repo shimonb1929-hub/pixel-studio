@@ -5,6 +5,7 @@ import { layerBounds } from '../editor/objects.ts'
 import type { TransformBox } from '../editor/transform.ts'
 import type { DesignPage, EditorDocument, Layer, PixelLayer, SpanStyle, TextLayer, TextSpan } from '../editor/types.ts'
 import { changeInto, clamp, ease, isWalk, lookAt, motionOf, sceneAt, timeline, videoLength, type Look, type TimedScene } from './motion.ts'
+import { drawBlurred } from '../editor/olderBrowsers.ts'
 import { drawChange } from './changes.ts'
 import { allCaptionLines, drawCaptions, type CaptionLine } from './captions.ts'
 import type { Sound } from './types.ts'
@@ -198,9 +199,7 @@ function drawMoving(ctx: CanvasRenderingContext2D, doc: EditorDocument, layer: L
       const octx = getContext2d(off)
       octx.setTransform(scale, 0, 0, scale, (-bounds.x + pad) * scale, (-bounds.y + pad) * scale)
       drawLayer(octx, doc, shown)
-      ctx.filter = `blur(${look.blur * scale}px)`
-      ctx.drawImage(off, bounds.x - pad, bounds.y - pad, bounds.width + pad * 2, bounds.height + pad * 2)
-      ctx.filter = 'none'
+      drawBlurred(ctx, off, bounds.x - pad, bounds.y - pad, bounds.width + pad * 2, bounds.height + pad * 2, look.blur * scale)
     }
   } else {
     drawLayer(ctx, doc, shown)

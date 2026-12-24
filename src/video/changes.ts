@@ -1,3 +1,4 @@
+import { drawBlurred } from '../editor/olderBrowsers.ts'
 import { ease } from './motion.ts'
 import type { SceneChange, Side } from './types.ts'
 
@@ -108,11 +109,10 @@ export function drawChange(ctx: CanvasRenderingContext2D, change: SceneChange, p
     }
     case 'blur': {
       const amount = Math.min(width, height) * 0.03
-      ctx.filter = `blur(${amount * Math.sin(Math.PI * Math.min(1, p))}px)`
-      ctx.drawImage(from, 0, 0)
+      const blur = amount * Math.sin(Math.PI * Math.min(1, p))
+      drawBlurred(ctx, from, 0, 0, width, height, blur)
       ctx.globalAlpha = e
-      ctx.drawImage(to, 0, 0)
-      ctx.filter = 'none'
+      drawBlurred(ctx, to, 0, 0, width, height, blur)
       break
     }
     case 'split': {

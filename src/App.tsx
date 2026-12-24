@@ -3791,9 +3791,9 @@ export default function App() {
     const points = 'point' in target ? [{ x: target.point.x * sx, y: target.point.y * sy, inside: true }] : []
     const box: [number, number, number, number] | undefined =
       'box' in target ? [target.box.x * sx, target.box.y * sy, (target.box.x + target.box.width) * sx, (target.box.y + target.box.height) * sy] : undefined
-    setNotice({ message: t('Finding it…'), tone: 'info' })
+    setNotice({ message: t('Finding it…'), tone: 'info', stays: true })
     const stop = onAiProgress((share) =>
-      setNotice({ message: t('Getting the magic selection ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }), tone: 'info' }),
+      setNotice({ message: share < 1 ? t('Getting the magic selection ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }) : t('Finding it…'), tone: 'info', stays: true }),
     )
     try {
       const found = await findThing(key, picture, points, box)
@@ -3843,9 +3843,9 @@ export default function App() {
       return ctx.getImageData(0, 0, width, height)
     }
     const key = `layer:${canvasKey(source)}:${layerVersion(layer)}:${width}x${height}`
-    setNotice({ message: t('Removing the background…'), tone: 'info' })
+    setNotice({ message: t('Removing the background…'), tone: 'info', stays: true })
     const stop = onAiProgress((share) =>
-      setNotice({ message: t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }), tone: 'info' }),
+      setNotice({ message: share < 1 ? t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }) : t('Removing the background…'), tone: 'info', stays: true }),
     )
     try {
       const found = await findMainThingIn(key, picture, width, height)

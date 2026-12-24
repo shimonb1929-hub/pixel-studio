@@ -81,7 +81,7 @@ export function ContextMenu({ x, y, sections, hasDocument, onClose }: ContextMen
       onKeyDown={handleKeyDown}
       onContextMenu={(event) => event.preventDefault()}
       style={{ left: place.left, top: place.top }}
-      className="fixed z-50 flex max-h-[calc(100vh-1rem)] w-64 flex-col overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-float"
+      className="fixed z-50 flex max-h-[calc(100dvh-1rem)] w-64 flex-col overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-float"
     >
       {shown.map((section, sectionIndex) => (
         <div key={sectionIndex} role="group">

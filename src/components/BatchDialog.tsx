@@ -2,6 +2,7 @@ import { Images } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { changePhoto, type BatchRecipe } from '../editor/batch.ts'
 import { getContext2d } from '../editor/document.ts'
+import { canMakeWebp } from '../editor/olderBrowsers.ts'
 import type { Layer } from '../editor/types.ts'
 import { ChoiceGroup, Dialog, Field } from './Dialog.tsx'
 import { Button } from './ui.tsx'
@@ -196,7 +197,7 @@ export function BatchDialog({ lookFrom, designShape, decode, cutOut, onStart, on
       </Field>
 
       <Field label={t('Save as')} help={t('The kind of file each changed photo becomes.')} note={SAVE_AS.find((f) => f.value === format)!.description}>
-        <ChoiceGroup name={t('Save as')} value={format} options={SAVE_AS} onChange={setFormat} />
+        <ChoiceGroup name={t('Save as')} value={format} options={canMakeWebp() ? SAVE_AS : SAVE_AS.filter((f) => f.value !== 'webp')} onChange={setFormat} />
         {format !== 'png' && (
           <div className="mt-3 flex items-center gap-3">
             <span className="text-xs text-ink-2">{t('Quality')}</span>

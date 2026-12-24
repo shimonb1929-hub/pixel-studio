@@ -55,6 +55,8 @@ body,
 body {
   margin: 0;
   overflow: hidden;
+  /* On an Android phone, a finger pulled down never loads the page again. */
+  overscroll-behavior: none;
   background: var(--color-shell);
   color: var(--color-ink);
   font-family: var(--font-sans);

@@ -196,7 +196,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
             </button>
           </Tooltip>
           {menuOpen && (
-            <div role="menu" className="absolute bottom-10 end-0 max-h-[calc(100vh-14rem)] w-56 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-float">
+            <div role="menu" className="absolute bottom-10 end-0 max-h-[calc(100dvh-14rem)] w-56 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-float">
               {items.map((item) => (
                 <button
                   key={item.label}
