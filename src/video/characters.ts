@@ -59,6 +59,12 @@ export function presetName(preset: CharacterPreset): string {
     case 'boy': return t('Boy')
     case 'teacher': return t('Teacher')
     case 'worker': return t('Worker')
+    case 'businessman': return t('Businessman')
+    case 'doctor': return t('Doctor')
+    case 'builder': return t('Builder')
+    case 'baker': return t('Baker')
+    case 'older-man': return t('Older man')
+    case 'schoolboy': return t('Schoolboy')
   }
 }
 
@@ -69,6 +75,9 @@ export function hatName(kind: HatKind): string {
     case 'kippah': return t('Kippah')
     case 'kippah-knit': return t('Knitted kippah')
     case 'cap': return t('Cap')
+    case 'helmet': return t('Helmet')
+    case 'baker': return t('Baker’s hat')
+    case 'none': return t('Just his hair')
   }
 }
 
@@ -85,8 +94,11 @@ export function coatName(kind: CoatKind): string {
   switch (kind) {
     case 'long-coat': return t('Long coat and gartel')
     case 'suit': return t('Suit')
+    case 'suit-tie': return t('Suit and tie')
     case 'sweater': return t('Sweater')
     case 'vest': return t('Vest and tzitzis')
+    case 'doctor': return t('Doctor’s coat')
+    case 'apron': return t('Apron')
   }
 }
 
