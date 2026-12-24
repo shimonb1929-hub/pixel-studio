@@ -1,6 +1,8 @@
+import polygonClipping from 'polygon-clipping'
 import { t } from '../i18n/i18n.ts'
 import { rgbToHex } from './color.ts'
 import { createId } from './document.ts'
+import { flatten } from './combine.ts'
 import { cornerNode, type PathNode, type ShapePath } from './path.ts'
 import { shapeFromPaths } from './traceLayers.ts'
 import type { LayerGroup, Point, ShapeFill, ShapeLayer, ShapeOutline } from './types.ts'
@@ -33,7 +35,7 @@ function number(value: string | null, fallback = 0): number {
 }
 
 // Parts that don't come along as shapes, or not quite the same.
-const LEFT_OUT = 'text, image, foreignObject, use, filter, mask, clipPath, pattern, linearGradient, radialGradient'
+const LEFT_OUT = 'text, image, foreignObject, use, filter, mask, clipPath, marker, pattern, linearGradient, radialGradient'
 
 const OUTSIDE_URL = /url\(\s*["']?(?!#)/i
 const withoutOutsideUrls = (css: string) => css.replace(/url\(\s*["']?(?!#)[^)]*\)/gi, 'none').replace(/@import[^;]*;?/gi, '')
@@ -136,9 +138,15 @@ function arcCurves(from: Point, rx: number, ry: number, angle: number, large: bo
   return curves
 }
 
+const NUMBER = String.raw`([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)`
+// The seven numbers of an arc. Its fourth and fifth are always one digit, 0 or 1, and icons often write
+// them against what comes next: "a2 2 0 012 2".
+const ARC = new RegExp([NUMBER, NUMBER, NUMBER, '([01])', '([01])', NUMBER, NUMBER].join(String.raw`[\s,]*`), 'g')
+
 // Reads SVG path data (M, L, H, V, C, S, Q, T, A, Z, and their small-letter relative forms).
 export function parsePathData(d: string): Outline[] {
-  const tokens = d.match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? []
+  const spaced = d.replace(/[aA](?:[^a-zA-Z]|[eE](?=[-+\d]))*/g, (arcs) => arcs.replace(ARC, ' $1 $2 $3 $4 $5 $6 $7 '))
+  const tokens = spaced.match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? []
   const outlines: Outline[] = []
   let current = null as Outline | null
   let at: Point = { x: 0, y: 0 }
@@ -340,6 +348,67 @@ export function toShapePath(outline: Outline, place: (p: Point) => Point): Shape
   return { nodes, closed: outline.closed }
 }
 
+// Which way round a ring of points goes, and how big it is (below 0 the other way round).
+function turning(ring: Pair[]): number {
+  return ring.reduce((sum, [x, y], i) => {
+    const [nx, ny] = ring[(i + 1) % ring.length]
+    return sum + x * ny - nx * y
+  }, 0)
+}
+
+type Pair = [number, number]
+
+function isInside([x, y]: Pair, ring: Pair[]): boolean {
+  let inside = false
+  ring.forEach(([xi, yi], i) => {
+    const [xj, yj] = ring[(i + 1) % ring.length]
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
+  })
+  return inside
+}
+
+function overlap(a: Pair[], b: Pair[]): boolean {
+  try {
+    return polygonClipping.intersection([a], [b]).length > 0
+  } catch {
+    // Rarely, edges that line up exactly trip it up.
+    return false
+  }
+}
+
+// Shapes here are holes where an even number of their outlines go around, but SVG usually says that
+// outlines going the same way round lie over each other. Those become shapes of their own, so no
+// hole shows where they overlap. Outlines going the other way round stay holes in the one around them.
+export function solidParts(paths: ShapePath[]): ShapePath[][] {
+  if (paths.length < 2) return [paths]
+  const rings = paths.map((path) => {
+    const ring = flatten(path)
+    const area = turning(ring)
+    const [xs, ys] = [ring.map((p) => p[0]), ring.map((p) => p[1])]
+    return { path, ring, area: Math.abs(area), way: Math.sign(area), left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }
+  })
+  type Part = (typeof rings)[number] & { around: number; group: Part[] }
+  const placed: Part[] = []
+  const groups: Part[][] = []
+  // The biggest first, so what is around an outline is placed before it.
+  for (const ring of [...rings].sort((a, b) => b.area - a.area)) {
+    const near = placed.filter((o) => o.left < ring.right && o.right > ring.left && o.top < ring.bottom && o.bottom > ring.top)
+    // The smallest one it is in, and how often the outlines there go around it.
+    const parent = near.filter((o) => isInside(ring.ring[0], o.ring)).at(-1)
+    const around = (parent?.around ?? 0) + ring.way
+    const hole = !!parent && parent.around !== 0 && around === 0
+    const island = !!parent && parent.around === 0
+    const covers = (o: Part) => o.way === ring.way && overlap(o.ring, ring.ring)
+    const group = hole || island ? parent.group : (groups.find((g) => !g.some((o) => near.includes(o) && covers(o))) ?? [])
+    const part: Part = { ...ring, around, group }
+    if (group.length === 0) groups.push(group)
+    group.push(part)
+    placed.push(part)
+  }
+  // In the order they were drawn.
+  return groups.map((group) => paths.filter((path) => group.some((part) => part.path === path)))
+}
+
 // ---- Colors ------------------------------------------------------------------------------------
 
 // A color the browser worked out ("rgb(1, 2, 3)" or "rgba(…)") as a color code and how solid it is.
@@ -365,13 +434,35 @@ function paintOf(svg: SVGSVGElement, css: string): { color: string; alpha: numbe
   return css.startsWith('url(') ? referencedColor(svg, css) : readColor(css)
 }
 
+const ENDS: Record<string, ShapeOutline['ends']> = { butt: 'flat', square: 'square' }
+const CORNERS: Record<string, ShapeOutline['corners']> = { miter: 'sharp', 'miter-clip': 'sharp', arcs: 'sharp', bevel: 'cut' }
+
+// The outline of a part, with its ends, corners and dashes. `grow` is how much bigger than in the SVG it
+// is here. `exact` is false when its dashes are longer or shorter than the ones shapes here can have.
+function readOutline(style: CSSStyleDeclaration, color: string, grow: number): { outline: ShapeOutline; exact: boolean } {
+  const width = number(style.strokeWidth, 1)
+  const outline: ShapeOutline = { color, width: width * grow }
+  const [ends, corners] = [ENDS[style.strokeLinecap], CORNERS[style.strokeLinejoin]]
+  if (corners) outline.corners = corners
+  const dashes = (style.strokeDasharray.match(/[\d.]+/g) ?? []).map(Number)
+  if (dashes.some((d) => d > 0)) {
+    const dotted = dashes[0] === 0 && !ends
+    outline.dash = dotted ? 'dotted' : 'dashed'
+    if (!dotted) outline.ends = ends ?? 'round'
+    const wanted = dotted ? [0, 2] : [3, 2]
+    return { outline, exact: dashes.length === 2 && dashes.every((d, i) => Math.abs(d / width - wanted[i]) < 0.05) }
+  }
+  if (ends) outline.ends = ends
+  return { outline, exact: true }
+}
+
 // ---- Putting it together -----------------------------------------------------------------------
 
 export async function svgToShapes(text: string, group: LayerGroup): Promise<SvgShapes | null> {
   const parsed = new DOMParser().parseFromString(text, 'image/svg+xml')
   const source = parsed.documentElement
   if (source.tagName.toLowerCase() !== 'svg' || parsed.querySelector('parsererror')) return null
-  const whole = !source.querySelector(LEFT_OUT)
+  let whole = !source.querySelector(LEFT_OUT)
   for (const el of [...source.querySelectorAll(UNSAFE)]) el.remove()
   for (const el of [source, ...source.querySelectorAll('*')]) {
     for (const attr of [...el.attributes]) {
@@ -422,30 +513,43 @@ export async function svgToShapes(text: string, group: LayerGroup): Promise<SvgS
       const fillPaint = paintOf(svg, style.fill)
       const fillAlpha = (fillPaint?.alpha ?? 1) * number(style.fillOpacity, 1)
       const strokePaint = paintOf(svg, style.stroke)
-      const strokeWidth = number(style.strokeWidth, 1) * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c))
-      const tag = el.tagName.toLowerCase()
-      // Filled parts are closed, as SVG fills them; lines are only outlined.
-      const closed = tag !== 'line' && tag !== 'polyline' && (outlines.some((o) => o.closed) || (!!fillPaint && fillAlpha > 0))
-      const fill: ShapeFill = fillPaint && closed && fillAlpha > 0 ? { kind: 'color', color: fillPaint.color } : { kind: 'none' }
-      const outline: ShapeOutline | null = strokePaint && strokeWidth > 0 ? { color: strokePaint.color, width: strokeWidth } : null
-      if (fill.kind === 'none' && !outline) continue
-      const paths = outlines.map((o) => toShapePath(closed ? { ...o, closed: true } : o, place))
-      const { box, path, parts } = shapeFromPaths(paths, 0)
-      shapes.push({
-        id: createId('layer'),
-        kind: 'shape',
-        name: t('Part {n}', { n: shapes.length + 1 }),
-        visible: true,
-        // How see-through the fill or outline is comes along as how solid the whole shape is.
-        opacity: Math.max(0, Math.min(1, opacity * (fill.kind === 'color' ? fillAlpha : (strokePaint?.alpha ?? 1) * number(style.strokeOpacity, 1)))),
-        locked: false,
-        adjust: null,
-        group,
-        box,
-        geometry: { type: 'path', corners: 0, sides: 5, arrow: false, path, ...(parts.length ? { parts } : {}) },
-        fill,
-        outline,
-      })
+      const strokeAlpha = (strokePaint?.alpha ?? 1) * number(style.strokeOpacity, 1)
+      const scale = style.vectorEffect === 'non-scaling-stroke' ? grow : Math.sqrt(Math.abs(m.a * m.d - m.b * m.c))
+      const read = strokePaint && strokeAlpha > 0 && number(style.strokeWidth, 1) > 0 ? readOutline(style, strokePaint.color, scale) : null
+      if (read && !read.exact) whole = false
+      const outline = read?.outline ?? null
+      const filled = !!fillPaint && fillAlpha > 0 && el.tagName.toLowerCase() !== 'line'
+      if (!filled && !outline) continue
+      const add = (paths: ShapePath[], look: { fill: ShapeFill; outline: ShapeOutline | null }, alpha: number) => {
+        const { box, path, parts } = shapeFromPaths(paths, 0)
+        shapes.push({
+          id: createId('layer'),
+          kind: 'shape',
+          name: t('Part {n}', { n: shapes.length + 1 }),
+          visible: true,
+          // How see-through the fill or outline is comes along as how solid the whole shape is.
+          opacity: Math.max(0, Math.min(1, opacity * alpha)),
+          locked: false,
+          adjust: null,
+          group,
+          box,
+          geometry: { type: 'path', corners: 0, sides: 5, arrow: false, path, ...(parts.length ? { parts } : {}) },
+          ...look,
+        })
+      }
+      const drawnPaths = outlines.map((o) => toShapePath(o, place))
+      if (!filled) {
+        add(drawnPaths, { fill: { kind: 'none' }, outline }, strokeAlpha)
+        continue
+      }
+      // Filled parts are closed, as SVG fills them.
+      const fill: ShapeFill = { kind: 'color', color: fillPaint.color }
+      const closed = outlines.map((o) => toShapePath({ ...o, closed: true }, place))
+      const solids = style.fillRule === 'evenodd' ? [closed] : solidParts(closed)
+      // The outline goes with the fill when it goes around the same edge and is just as solid.
+      const together = solids.length === 1 && outlines.every((o) => o.closed) && Math.abs(strokeAlpha - fillAlpha) < 0.01
+      for (const solid of solids) add(solid, { fill, outline: together ? outline : null }, fillAlpha)
+      if (outline && !together) add(drawnPaths, { fill: { kind: 'none' }, outline }, strokeAlpha)
     }
     if (shapes.length === 0) return null
     // One part alone isn't kept together with anything.

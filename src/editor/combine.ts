@@ -1,8 +1,9 @@
 import polygonClipping, { type MultiPolygon, type Polygon, type Ring } from 'polygon-clipping'
-import { canFill, photoPlacement, polygonPoints } from './objects.ts'
+import { canFill, layerFrame, photoPlacement, polygonPoints, refitHide } from './objects.ts'
 import { cornerNode, geometryToPath, isStraight, pathInDesign, pointOnSegment, segmentAt, segmentCount, type ShapePath } from './path.ts'
 import type { TransformBox } from './transform.ts'
 import type { PhotoFill, Point, ShapeLayer } from './types.ts'
+import { isWarped, warpedPaths } from './warp.ts'
 
 // Making one shape out of several, as in Illustrator's Pathfinder, in plain words:
 // join (all of them together), cut out (the ones on top cut holes in the bottom one), overlap (only
@@ -13,15 +14,17 @@ export type CombineMode = 'join' | 'cut' | 'overlap' | 'apart'
 const CURVE_STEP = 2
 
 // A closed shape's outlines in the design, as rings of points.
-export function rings(layer: ShapeLayer): Ring[] {
+export function rings(layer: Pick<ShapeLayer, 'geometry' | 'box'>): Ring[] {
   const { geometry, box } = layer
-  const w = Math.abs(box.width)
-  const h = Math.abs(box.height)
-  const main = geometryToPath(geometry, Math.max(w, 1e-6), Math.max(h, 1e-6), polygonPoints(geometry, w, h))
-  return [main, ...(geometry.parts ?? [])].map((path) => flatten(pathInDesign(path, box)))
+  const w = Math.max(Math.abs(box.width), 1e-6)
+  const h = Math.max(Math.abs(box.height), 1e-6)
+  const polygon = polygonPoints(geometry, w, h)
+  const own = isWarped(geometry) ? warpedPaths(geometry, w, h, polygon) : [geometryToPath(geometry, w, h, polygon), ...(geometry.parts ?? [])]
+  return own.map((path) => flatten(pathInDesign(path, box)))
 }
 
-function flatten(path: ShapePath): Ring {
+// A closed path as a ring of points, with its curves followed closely.
+export function flatten(path: ShapePath): Ring {
   const points: Pair[] = []
   for (let i = 0; i < segmentCount(path); i++) {
     const s = segmentAt(path, i)
@@ -117,7 +120,7 @@ export function combinedShape(look: ShapeLayer, outlines: Point[][], id: string,
     (ring): ShapePath => ({ closed: true, nodes: ring.map((p) => cornerNode({ x: (p.x - middle.x) / width, y: (p.y - middle.y) / height })) }),
   )
   const fill = look.fill.kind === 'photo' ? { ...look.fill, ...keepPhoto(look.fill, Math.abs(look.box.width), Math.abs(look.box.height), width, height, middle) } : look.fill
-  return {
+  const shape: ShapeLayer = {
     ...look,
     id,
     name,
@@ -125,6 +128,8 @@ export function combinedShape(look: ShapeLayer, outlines: Point[][], id: string,
     fill,
     geometry: { type: 'path', corners: 0, sides: look.geometry.sides, arrow: false, path: main, ...(parts.length ? { parts } : {}) },
   }
+  // Softly hidden parts stay hidden where they were.
+  return look.hide ? { ...shape, hide: refitHide(look.hide, layerFrame(look), layerFrame(shape)) } : shape
 }
 
 // How a photo inside a w × h shape is placed so it stays where it was once the shape is

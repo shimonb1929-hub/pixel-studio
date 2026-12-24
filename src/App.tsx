@@ -43,7 +43,7 @@ import { ShapePanel, type ColorTarget } from './components/ShapePanel.tsx'
 import type { TextEditing } from './components/TextEditBox.tsx'
 import { TextPanel, type PairControl } from './components/TextPanel.tsx'
 import { TablePanel, type TablePart } from './components/TablePanel.tsx'
-import { addColumn, addRow, cellAt, cellSpan, colorCell, fitTable, joinCell, moveColumn, moveRow, newTable, shareColumns, splitCell, placedCell, removeColumn, removeRow, TABLE_HEADING, TABLE_STRIPES, withCell, withRowHeight } from './editor/table.ts'
+import { addColumn, addRow, cellAt, cellSpan, colorCell, columnAfter, fitTable, joinCell, moveColumn, moveRow, newTable, shareColumns, splitCell, placedCell, removeColumn, removeRow, rowAfter, TABLE_HEADING, TABLE_STRIPES, withCell, withRowHeight } from './editor/table.ts'
 import { Toast, type Notice } from './components/Toast.tsx'
 import { ToolDock } from './components/ToolDock.tsx'
 import { ToolOptions, type ArrangeBarControls, type CropShape, type HealMode, type TextWrapControls } from './components/ToolOptions.tsx'
@@ -214,7 +214,7 @@ import { stepPair } from './editor/blend.ts'
 import { useCorners } from './hooks/useCorners.ts'
 import { CornerHandles, CornersPanel } from './components/CornersPanel.tsx'
 import { asCircle, cropPhoto, fillPageBox, frameInside, photoFrame, smartPhotoFrame, swapPhoto, uncropped, withRound } from './editor/cropPhoto.ts'
-import { photoOnMainThing, smartCropFrame } from './editor/smartPhoto.ts'
+import { photoOnMainThing, photoToPutInside, smartCropFrame } from './editor/smartPhoto.ts'
 import { usePen } from './hooks/usePen.ts'
 import { useInstallApp } from './hooks/useInstallApp.ts'
 import { useElementSize } from './hooks/useElementSize.ts'
@@ -2959,15 +2959,13 @@ export default function App() {
     if (!d || photo?.kind !== 'raster') return
     const target = insideTarget(d, photo)
     if (!target) return
-    // Hidden parts of the photo stay hidden: then it goes in as it looks.
-    const plain = photo.hide ? layerPixels(photo) : photo
-    const shown = plain.box ? { x: plain.box.cx, y: plain.box.cy, width: Math.abs(plain.box.width), height: Math.abs(plain.box.height) } : { x: plain.x + plain.canvas.width / 2, y: plain.y + plain.canvas.height / 2, width: plain.canvas.width, height: plain.canvas.height }
-    const fill = photoWhereItWas(target, plain.canvas, { x: shown.x, y: shown.y }, shown.width, shown.height)
+    const { canvas, middle, width, height } = photoToPutInside(d, photo, target)
+    const fill = photoWhereItWas(target, canvas, middle, width, height)
     const label = target.kind === 'text' ? t('Put photo in letters') : t('Put photo in shape')
     editor.change(label, (doc) => {
       const into = withPhoto(target, fill)
       return { ...doc, layers: doc.layers.filter((l) => l.id !== photoId).map((l) => (l.id === target.id ? into : l)), activeLayerId: target.id }
-    })
+    }, { bytes: canvas === photo.canvas ? 0 : canvasBytes(canvas) })
     pickOne(target.id)
   }
 
@@ -5971,9 +5969,9 @@ export default function App() {
                       setEffectColor(null)
                       setTablePart(part)
                     }}
-                    onAddRow={() => changeTable(t('Add a row'), (table, cell) => addRow(table, cell ? cell.row + 1 : table.cells.length))}
+                    onAddRow={() => changeTable(t('Add a row'), (table, cell) => addRow(table, cell ? rowAfter(table, cell) : table.cells.length))}
                     onRemoveRow={() => changeTable(t('Remove a row'), (table, cell) => removeRow(table, cell ? cell.row : table.cells.length - 1))}
-                    onAddColumn={() => changeTable(t('Add a column'), (table, cell) => addColumn(table, cell ? cell.column + 1 : table.columnWidths.length))}
+                    onAddColumn={() => changeTable(t('Add a column'), (table, cell) => addColumn(table, cell ? columnAfter(table, cell) : table.columnWidths.length))}
                     onRemoveColumn={() => changeTable(t('Remove a column'), (table, cell) => removeColumn(table, cell ? cell.column : table.columnWidths.length - 1))}
                     onMoveRow={(step) => changeCell(t('Move a row'), t('That row can’t go there: it’s at the end already, or cells are joined across it. Split those first.'), (table, row) => moveRow(table, row, step), { row: step, column: 0 })}
                     onMoveColumn={(step) => changeCell(t('Move a column'), t('That column can’t go there: it’s at the end already, or cells are joined across it. Split those first.'), (table, _, column) => moveColumn(table, column, step), { row: 0, column: step })}

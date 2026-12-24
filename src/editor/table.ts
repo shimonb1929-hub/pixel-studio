@@ -365,6 +365,17 @@ function withJoins(table: TableLayer, change: (join: TableJoin) => TableJoin): P
 const stretched = (from: number, count: number, at: number): [number, number] => (at <= from ? [from + 1, count] : at < from + count ? [from, count + 1] : [from, count])
 const shrunk = (from: number, count: number, at: number): [number, number] => (at < from ? [from - 1, count] : at < from + count ? [from, count - 1] : [from, count])
 
+// Where a new row under a cell, or a new column after it, goes: past all the cells joined with it.
+export function rowAfter(table: TableLayer, { row, column }: { row: number; column: number }): number {
+  const span = cellSpan(table, row, column)
+  return span.row + span.rows
+}
+
+export function columnAfter(table: TableLayer, { row, column }: { row: number; column: number }): number {
+  const span = cellSpan(table, row, column)
+  return span.column + span.columns
+}
+
 // A new row before `at` (at the end when `at` is the number of rows).
 export function addRow(table: TableLayer, at: number): TableLayer {
   if (table.cells.length >= MAX_TABLE_ROWS) return table

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { closeLine, cutAt, designPaths, eraseShape, grownArea, joinLines, knife, nearestLine, outlineArea, shapeWithPaths, simplify } from './cutPaths.ts'
 import { cornerNode, pathBounds, type ShapePath } from './path.ts'
+import { photoPlacement } from './objects.ts'
+import { applyAffine, boxMatrix } from './transform.ts'
 import type { ShapeGeometry, ShapeLayer } from './types.ts'
 
 function shape(geometry: Partial<ShapeGeometry>, box = { cx: 50, cy: 50, width: 100, height: 60, rotation: 0 }, outline: ShapeLayer['outline'] = null): ShapeLayer {
@@ -131,5 +133,40 @@ describe('cutting and joining lines', () => {
   it('keeps only the points a line needs', () => {
     const points = Array.from({ length: 50 }, (_, i) => ({ x: i, y: 0 }))
     expect(simplify(points, 0.1)).toHaveLength(2)
+  })
+})
+
+describe('pieces of a shape with a photo inside', () => {
+  const photo = { kind: 'photo' as const, canvas: { width: 200, height: 100 } as HTMLCanvasElement, zoom: 1.4, x: 0.3, y: -0.5 }
+
+  // Where the top left and bottom right of the photo itself are in the design.
+  function photoSpots(layer: ShapeLayer) {
+    const { box, fill } = layer
+    if (fill.kind !== 'photo') throw new Error('no photo')
+    const at = photoPlacement(fill, Math.abs(box.width), Math.abs(box.height))
+    const m = boxMatrix(box, 1, 1)
+    return [[at.x, at.y], [at.x + at.width, at.y + at.height]].map(([x, y]) => applyAffine(m, { x: x / Math.abs(box.width) + 0.5, y: y / Math.abs(box.height) + 0.5 }))
+  }
+
+  it.each([
+    { cx: 50, cy: 50, width: 100, height: 60, rotation: 0 },
+    { cx: 50, cy: 50, width: -100, height: 60, rotation: 0.6 },
+    { cx: 50, cy: 50, width: 100, height: -60, rotation: -1.1 },
+  ])('keeps the photo where it was, turned and mirrored the same (%o)', (box) => {
+    const whole = { ...shape({}, box), fill: photo }
+    const pieces = knife(whole, { x: 45, y: -200 }, { x: 60, y: 300 })!
+    expect(pieces).toHaveLength(2)
+    for (const piece of pieces) {
+      const made = shapeWithPaths(whole, piece, 'n', 'Piece')
+      expect(Math.sign(made.box.width)).toBe(Math.sign(box.width))
+      expect(Math.sign(made.box.height)).toBe(Math.sign(box.height))
+      photoSpots(made).forEach((spot, i) => {
+        expect(spot.x).toBeCloseTo(photoSpots(whole)[i].x, 3)
+        expect(spot.y).toBeCloseTo(photoSpots(whole)[i].y, 3)
+      })
+      const [was, now] = [pathBounds(piece[0])!, bounds(designPaths(made))]
+      expect(now.minX).toBeCloseTo(was.minX, 3)
+      expect(now.maxY).toBeCloseTo(was.maxY, 3)
+    }
   })
 })

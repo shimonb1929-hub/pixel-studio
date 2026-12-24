@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { ShapeLayer, TableLayer, TextLayer, TextStyle } from './types.ts'
+import type { EditorDocument, ShapeLayer, TableLayer, TextLayer, TextStyle } from './types.ts'
 
 // Letters are measured with a canvas, which tests don't have: here every line is as tall as its
 // style says, and words wrap by counting letters.
@@ -11,7 +11,8 @@ vi.mock('../text/textLayer.ts', () => ({
   },
 }))
 
-const { addColumn, addRow, cellAt, colorCell, joinCell, moveColumn, moveColumnLine, moveRow, newTable, removeColumn, removeRow, shareColumns, splitCell, tableInBox, tableParts, tableShape, withRowHeight } = await import('./table.ts')
+const { addColumn, addRow, cellAt, cellSpan, colorCell, columnAfter, joinCell, moveColumn, moveColumnLine, moveRow, newTable, removeColumn, removeRow, rowAfter, shareColumns, splitCell, tableInBox, tableParts, tableShape, withRowHeight } = await import('./table.ts')
+const { resizeDocument } = await import('./documentOps.ts')
 
 const style: TextStyle = { font: 'heebo', size: 20, weight: 400, italic: false, color: '#111111', align: 'auto', direction: 'auto', letterSpacing: 0, lineHeight: 1.2 }
 
@@ -122,5 +123,29 @@ describe('rows taller than their words', () => {
     expect(bigger.rowHeight).toBe(200)
     expect(withRowHeight(t, 0).rowHeight).toBeUndefined()
     expect(tableShape(withRowHeight(t, 0)).height).toBeCloseTo(tableShape(abc()).height)
+  })
+})
+
+describe('adding next to a joined cell', () => {
+  it('puts a new row under all of it, and a new column after all of it', () => {
+    let t = joinCell(abc(), 0, 0, 'below')
+    expect(cellSpan(t, 0, 0)).toMatchObject({ rows: 2, columns: 1 })
+    const more = addRow(t, rowAfter(t, { row: 0, column: 0 }))
+    expect(cellSpan(more, 0, 0)).toMatchObject({ rows: 2, columns: 1 })
+    expect(more.cells[2]).toEqual(['', '', ''])
+    t = joinCell(abc(), 0, 0, 'next')
+    const wider = addColumn(t, columnAfter(t, { row: 0, column: 0 }))
+    expect(cellSpan(wider, 0, 0)).toMatchObject({ rows: 1, columns: 2 })
+    expect(wider.cells[1]).toEqual(['d', 'e', '', 'f'])
+  })
+})
+
+describe('a table with a set row height', () => {
+  it('has rows that shrink with the design, so it still fits its box', () => {
+    const t = withRowHeight(abc(), 60)
+    const doc: EditorDocument = { id: 'd', name: 'd', width: 400, height: 300, background: null, layers: [t], activeLayerId: t.id, selection: null }
+    const [half] = resizeDocument(doc, 200, 150).layers as TableLayer[]
+    expect(half.rowHeight).toBe(30)
+    expect(half.box.height).toBeCloseTo(tableShape(half).height)
   })
 })
