@@ -5,7 +5,7 @@ import { deleteMyLayout, listMyLayouts, type SavedDesign } from '../editor/libra
 import { paintPage } from '../editor/gradient.ts'
 import type { EditorDocument } from '../editor/types.ts'
 import { useFontsVersion } from '../hooks/useFontsVersion.ts'
-import { LAYOUT_COLORS, LAYOUT_KINDS, LAYOUTS, buildLayout, layoutColors, loadLayoutFonts, type LayoutInfo, type LayoutKind } from '../layouts/layouts.ts'
+import { LAYOUT_COLORS, LAYOUT_KINDS, LAYOUTS, buildLayout, loadLayoutFonts, type LayoutColors, type LayoutInfo, type LayoutKind } from '../layouts/layouts.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Button } from './ui.tsx'
 import { t, useLanguage } from '../i18n/i18n.ts'
@@ -37,6 +37,33 @@ export function DesignPreview({ doc, maxWidth, maxHeight, label }: { doc: Editor
   }, [doc, width, height])
 
   return <canvas ref={ref} role="img" data-preview aria-label={label} className="rounded-md shadow-card" style={{ width, height }} />
+}
+
+// Sets of colors to try on a layout, and the name of the one it has.
+export function ColorSets({ sets, picked, onPick }: { sets: LayoutColors[]; picked: string; onPick: (id: string) => void }) {
+  return (
+    <>
+      <div role="radiogroup" aria-label={t('Colors')} className="flex flex-wrap justify-center gap-1.5">
+        {sets.map((set) => (
+          <Tooltip key={set.id} title={set.name} description={t('Try these colors on the layouts. You can change any color later too.')}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={picked === set.id}
+              aria-label={set.name}
+              onClick={() => onPick(set.id)}
+              className={`flex h-8 w-9 overflow-hidden rounded-lg border transition ${picked === set.id ? 'border-accent ring-2 ring-accent/30' : 'border-line hover:scale-105'}`}
+            >
+              {[set.page, set.main, set.accent].map((color, i) => (
+                <span key={i} className="h-full flex-1" style={{ background: color }} />
+              ))}
+            </button>
+          </Tooltip>
+        ))}
+      </div>
+      <p className="text-center text-[12px] text-ink-3">{t('Colors: {name}', { name: (sets.find((set) => set.id === picked) ?? sets[0]).name })}</p>
+    </>
+  )
 }
 
 export type KindChoice = 'all' | LayoutKind | 'mine'
@@ -289,25 +316,7 @@ export function LayoutsDialog({ kind: startKind = 'all', layoutId, onUse, onUseM
                 <p className="text-[14px] font-semibold text-ink">{picked.name}</p>
                 <p className="mt-0.5 text-[12px] text-ink-2">{picked.use}</p>
               </div>
-              <div role="radiogroup" aria-label={t('Colors')} className="flex flex-wrap justify-center gap-1.5">
-                {LAYOUT_COLORS.map((set) => (
-                  <Tooltip key={set.id} title={set.name} description={t('Try these colors on the layouts. You can change any color later too.')}>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={pickedColors === set.id}
-                      aria-label={set.name}
-                      onClick={() => setColors(set.id)}
-                      className={`flex h-8 w-9 overflow-hidden rounded-lg border transition ${pickedColors === set.id ? 'border-accent ring-2 ring-accent/30' : 'border-line hover:scale-105'}`}
-                    >
-                      {[set.page, set.main, set.accent].map((color, i) => (
-                        <span key={i} className="h-full flex-1" style={{ background: color }} />
-                      ))}
-                    </button>
-                  </Tooltip>
-                ))}
-              </div>
-              <p className="text-center text-[12px] text-ink-3">{t('Colors: {name}', { name: layoutColors(pickedColors).name })}</p>
+              <ColorSets sets={LAYOUT_COLORS} picked={pickedColors} onPick={setColors} />
               <Button
                 variant="primary"
                 className="h-10 w-full px-5"

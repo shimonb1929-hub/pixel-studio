@@ -166,6 +166,14 @@ export const GOALS: Goal[] = [
     keywords: ['ideas', 'suggestions', 'possibilities', 'inspiration', 'what to do', 'enhance', 'professional'],
   },
   {
+    id: 'photo-poster',
+    goal: msg('Make a poster, a card or labels from a photo'),
+    how: msg('Click the photo and press Show me ideas. Under Make something with it, tap one, try its colors, then press Use this one.'),
+    action: 'photo-ideas',
+    pro: 'Photo templates',
+    keywords: ['poster', 'flyer', 'card', 'labels', 'stickers', 'price list', 'story', 'post', 'template', 'photo'],
+  },
+  {
     id: 'auto-fix',
     goal: msg('Fix a photo in one click'),
     how: msg('Click the photo, choose Adjust, and press Fix light or Fix colors. Then fine-tune it with the sliders if you like.'),

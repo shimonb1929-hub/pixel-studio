@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NO_ADJUSTMENTS } from '../editor/adjust.ts'
 import type { PixelLayer } from '../editor/types.ts'
-import { fixesFor, looksFor, type BoxedPhoto, type PhotoFacts } from './photoIdeas.ts'
+import { fixesFor, looksFor, makeIdeas, type BoxedPhoto, type PhotoFacts } from './photoIdeas.ts'
 
 const GOOD: PhotoFacts = { light: null, colors: null, haze: null, grain: null, turn: 0, page: false, small: false, feel: { light: 0.5, contrast: 0.7, color: 0.3, warmth: 0 } }
 const photo = { id: 'p', kind: 'raster', adjust: { ...NO_ADJUSTMENTS, grain: 0.2 }, box: { cx: 5, cy: 5, width: 10, height: 10, rotation: 0 } } as unknown as BoxedPhoto
@@ -33,6 +33,13 @@ describe('ideas for a photo', () => {
   it('fixes the light under a look, so a dark photo stays clear', () => {
     const dark = looksFor({ feel: { ...GOOD.feel, light: 0.2 }, light: { brightness: 0.4 } }, null).find((i) => i.id === 'look-dramatic')!
     expect((dark.change(photo, { width: 10, height: 10 })[0] as PixelLayer).adjust!.brightness).toBeCloseTo(0.34)
+  })
+
+  it('fixes a dim photo in the things made with it, but keeps settings of its own', () => {
+    expect(makeIdeas(GOOD, null)[0].adjust).toBeNull()
+    expect(makeIdeas({ ...GOOD, light: { brightness: 0.4 }, colors: { warmth: -0.2 } }, null)[0].adjust).toMatchObject({ brightness: 0.4, warmth: -0.2 })
+    const own = { ...NO_ADJUSTMENTS, saturation: -1 }
+    expect(makeIdeas({ ...GOOD, light: { brightness: 0.4 } }, own)[0].adjust).toBe(own)
   })
 
   it('leaves out looks that would do nothing to a gray photo', () => {

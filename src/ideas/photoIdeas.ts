@@ -6,19 +6,21 @@ import { levelingTurn } from '../editor/straightenBox.ts'
 import type { TransformBox } from '../editor/transform.ts'
 import type { EditorDocument, Layer, PixelLayer } from '../editor/types.ts'
 import { live, msg } from '../i18n/i18n.ts'
+import type { LayoutPlan } from '../layouts/layouts.ts'
+import { CUT_LAYOUTS, PHOTO_LAYOUTS } from '../layouts/photoLayouts.ts'
 import { grainFix, grainIn, hazeFix, hazeIn, isPageIn, photoFeel, type PhotoFeel } from './measure.ts'
 
 // Show me ideas: what one photo could become. Every idea is a small recipe that turns the photo into
 // the things that take its place on the page, so the very same recipe draws the preview on a small
 // copy and does the real thing on the photo itself. All of it stays changeable afterwards.
 
-export type IdeaRow = 'better' | 'look'
+export type IdeaRow = 'better' | 'look' | 'cut' | 'make'
 
 export type BoxedPhoto = PixelLayer & { box: TransformBox }
 
 export interface PhotoIdea {
   id: string
-  row: IdeaRow
+  row: Exclude<IdeaRow, 'make'>
   name: string
   description: string
   // What takes the photo's place.
@@ -26,11 +28,33 @@ export interface PhotoIdea {
   // Work that goes on after "Use this one": the full photo cleaned like a scan in the background, or
   // Bigger and sharper opened for it.
   then?: 'scan' | 'upscale'
+  // Works on the photo standing upright (its quarter turns and mirroring done to its pixels).
+  upright?: boolean
+  // The color behind it in the preview, for an idea that leaves see-through parts.
+  backdrop?: string
 }
+
+// Something to make with the photo: a poster, a card, a sheet of labels. It opens as a new design, so
+// the photo stays as it was.
+export interface MakeIdea {
+  id: string
+  row: 'make'
+  name: string
+  description: string
+  layout: LayoutPlan
+  // The photo's settings in it.
+  adjust: Adjustments | null
+  // Cuts the main thing out of the photo, for a layout where it stands on its own.
+  cut?: (photo: HTMLCanvasElement) => HTMLCanvasElement
+}
+
+export type Idea = PhotoIdea | MakeIdea
 
 export const IDEA_ROWS: { value: IdeaRow; label: string; description: string }[] = live([
   { value: 'better', label: msg('Make it better'), description: msg('Fixes for this photo. The ones it needs most come first.') },
   { value: 'look', label: msg('Give it a look'), description: msg('A new mood for the photo. The ones that suit it come first.') },
+  { value: 'cut', label: msg('Lift the main thing out'), description: msg('The AI finds what your photo is of and takes it off its background. Your photo stays on this computer.') },
+  { value: 'make', label: msg('Make something with it'), description: msg('Opens as a new design, so your photo stays as it is. Every part can be changed.') },
 ])
 
 // How many ideas a row shows before "More".
@@ -180,6 +204,15 @@ export function looksFor({ feel, light: fix }: Pick<PhotoFacts, 'feel' | 'light'
     .map((look) => ({ id: `look-${look.id}`, row: 'look', name: look.name, description: look.description, change: (photo) => [{ ...photo, adjust: tidyAdjustments(onFixedLight(look.settings, light)) }] }))
 }
 
+// Things to make with the photo. A photo nobody has adjusted yet gets the light and color fixes it
+// needs in them, so a dim photo still makes a bright poster; they can be changed in Adjust.
+export function makeIdeas(facts: Pick<PhotoFacts, 'light' | 'colors' | 'haze'>, now: Adjustments | null, cut?: MakeIdea['cut']): MakeIdea[] {
+  const fixes = { ...facts.light, ...facts.colors, ...facts.haze }
+  const adjust = now ?? (Object.keys(fixes).length > 0 ? tidyAdjustments({ ...NO_ADJUSTMENTS, ...fixes }) : null)
+  const idea = (layout: LayoutPlan): MakeIdea => ({ id: layout.id, row: 'make', name: layout.name, description: layout.use, layout, adjust })
+  return [...(cut ? CUT_LAYOUTS.map((layout) => ({ ...idea(layout), cut })) : []), ...PHOTO_LAYOUTS.map(idea)]
+}
+
 // --- Previews ---
 
 // The photo alone on a page its own shape, shrunk to `side`, for drawing ideas quickly.
@@ -195,6 +228,6 @@ export function smallPhoto(layer: PixelLayer, side: number): BoxedPhoto {
   return { id: layer.id, kind: 'raster', name: layer.name, visible: true, opacity: 1, locked: false, adjust: layer.adjust, canvas, x: 0, y: 0, box: { cx: width / 2, cy: height / 2, width, height, rotation: 0 } }
 }
 
-export function photoPage(photo: BoxedPhoto, layers: Layer[]): EditorDocument {
-  return { id: 'idea', name: '', width: photo.canvas.width, height: photo.canvas.height, background: null, layers, activeLayerId: photo.id, selection: null }
+export function photoPage(photo: BoxedPhoto, layers: Layer[], backdrop: string | null = null): EditorDocument {
+  return { id: 'idea', name: '', width: photo.canvas.width, height: photo.canvas.height, background: backdrop, layers, activeLayerId: photo.id, selection: null }
 }

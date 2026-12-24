@@ -10,7 +10,8 @@ import { ColorPanel, type DesignColors } from './components/ColorPanel.tsx'
 import { applyTextStyle, colorUses, designColors, findTextStyle, forgetColor, keepColor, lookPatch, matchesStyle, newStyleId, nextStyleName, recolorEverywhere, removeTextStyle, renameTextStyle, saveTextStyle, textStyles, updateTextStyle } from './editor/designStyles.ts'
 import type { TextStylesProps } from './components/TextStyles.tsx'
 import { LayoutsDialog, type KindChoice } from './components/LayoutsDialog.tsx'
-import { buildLayout, loadLayoutFonts, type LayoutInfo } from './layouts/layouts.ts'
+import { buildLayout, loadLayoutFonts, type LayoutColors, type LayoutInfo } from './layouts/layouts.ts'
+import { buildPhotoLayout, layoutPhoto, uprightPhoto } from './layouts/photoLayouts.ts'
 import { CommandPalette } from './components/CommandPalette.tsx'
 import { HelpGuide } from './components/HelpGuide.tsx'
 import { Dialog } from './components/Dialog.tsx'
@@ -93,7 +94,7 @@ import { PhotoPanel } from './components/PhotoPanel.tsx'
 import { fixedCanvas } from './editor/photoFix.ts'
 import { photoToolsFor } from './components/photoToolList.ts'
 import { IdeasDialog } from './components/IdeasDialog.tsx'
-import type { PhotoIdea } from './ideas/photoIdeas.ts'
+import type { Idea } from './ideas/photoIdeas.ts'
 import { PagePanel } from './components/PagePanel.tsx'
 import { GradientHandles } from './components/GradientHandles.tsx'
 import { EffectsPanel } from './components/EffectsPanel.tsx'
@@ -181,6 +182,7 @@ import { layerVersion, pixelVersion } from './editor/pixelVersion.ts'
 import { combineFound, maskToOps } from './ai/maskSelection.ts'
 import { refineEdge } from './ai/refineEdge.ts'
 import { findSky } from './editor/sky.ts'
+import { findMainThingIn } from './ai/mainThing.ts'
 import { AI_PICTURE_SIDE, aiTrouble, findThing, onAiProgress, prepareThing } from './ai/segment.ts'
 import { useBlurBackground } from './ai/useBlurBackground.ts'
 import { PictureHelper, type PictureHelperKind } from './components/PictureHelpers.tsx'
@@ -2929,12 +2931,28 @@ export default function App() {
     }
   }
 
-  // Does an idea on the photo itself, as one step.
-  async function applyIdea(idea: PhotoIdea, layerId: string) {
+  // Does an idea on the photo itself, as one step, or opens what is made with it as a new design.
+  async function applyIdea(idea: Idea, colors: LayoutColors, layerId: string) {
     setDialog(null)
     const layerNow = () => current()?.layers.find((l) => l.id === layerId)
     const layer = layerNow()
-    const boxed = layer?.kind === 'raster' ? boxedLayer(layer) : null
+    if (idea.row === 'make') {
+      if (layer?.kind !== 'raster') return
+      try {
+        await loadLayoutFonts(idea.layout)
+        const photo = uprightPhoto(layer)
+        const next = buildPhotoLayout(idea.layout, colors, layoutPhoto(photo.canvas, idea.adjust, { cut: idea.cut?.(photo.canvas) }), uniqueName(idea.name, await savedNames()))
+        await leaveDesign(() => {
+          setTool('move')
+          showDocument(next)
+          inform(t('“{name}” is a new design. Click any word to change it. Your photo is still in its own design.', { name: idea.name }))
+        })
+      } catch (e) {
+        problem(errorMessage(e))
+      }
+      return
+    }
+    const boxed = layer?.kind === 'raster' ? boxedLayer(idea.upright ? uprightPhoto(layer) : layer) : null
     if (!layer || !boxed) return
     if (idea.then === 'upscale') return setPictureHelper({ kind: 'upscale', layerId })
     try {
@@ -2950,7 +2968,7 @@ export default function App() {
         const bytes = layers.reduce((sum, l) => (l.kind === 'raster' && l.canvas !== boxed.canvas ? sum + canvasBytes(l.canvas) : sum), 0)
         editor.change(idea.name, (d) => ({ ...d, layers: d.layers.flatMap((l) => (l.id === layerId ? layers : [l])) }), { bytes })
       }
-      inform(t('“{name}” is on your photo. Undo takes it back, and Adjust changes how much.', { name: idea.name }))
+      inform(idea.row === 'cut' ? t('“{name}” is on your photo. Undo takes it back.', { name: idea.name }) : t('“{name}” is on your photo. Undo takes it back, and Adjust changes how much.', { name: idea.name }))
     } catch (e) {
       problem(errorMessage(e))
     }
@@ -3801,9 +3819,7 @@ export default function App() {
       setNotice({ message: t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }), tone: 'info' }),
     )
     try {
-      // A box just inside the edges asks for the main thing in the photo.
-      const inset = Math.max(1, Math.round(Math.min(width, height) * 0.01))
-      const found = await findThing(key, picture, [], [inset, inset, width - inset, height - inset])
+      const found = await findMainThingIn(key, picture, width, height)
       // The photo was cropped, changed or taken away meanwhile: it starts again with the photo as it is now.
       const now = current()?.layers.find((l) => l.id === layerId)
       if (now?.kind !== 'raster') return setNotice(null)
@@ -6513,7 +6529,7 @@ export default function App() {
       )}
       {dialog === 'ideas' && doc && (() => {
         const photo = doc.layers.find((l) => l.id === ideasFor)
-        return photo?.kind === 'raster' ? <IdeasDialog photo={photo} onUse={(idea) => void applyIdea(idea, photo.id)} onClose={() => setDialog(null)} /> : null
+        return photo?.kind === 'raster' ? <IdeasDialog photo={photo} onUse={(idea, colors) => void applyIdea(idea, colors, photo.id)} onClose={() => setDialog(null)} /> : null
       })()}
       {dialog === 'layouts' && (
         <LayoutsDialog

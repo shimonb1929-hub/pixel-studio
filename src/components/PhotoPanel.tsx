@@ -45,6 +45,7 @@ export function PhotoPanel({ name, tools, onIdeas, onAdjust, colors }: PhotoPane
         <Tooltip title={t('Show me ideas')} description={t('See what this photo could become: fixes it needs and looks that suit it.')} className="mb-2 flex">
           <button
             type="button"
+            data-tour="show-ideas"
             onClick={onIdeas}
             className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[13px] font-semibold text-accent transition-colors hover:bg-accent hover:text-white"
           >
