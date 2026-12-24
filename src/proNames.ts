@@ -51,6 +51,7 @@ export const PRO_NAMES: Record<string, string> = {
   'Change how it sounds': 'Voice changer, Pitch shift, Audio effects',
   // Starting designs
   'Ready layouts': 'Templates',
+  'Show me ideas': 'Auto Enhance, Presets, Quick Actions',
   'Keep as my layout': 'Save as Template',
   // Photos and colors
   Adjust: 'Adjustments, Filters',

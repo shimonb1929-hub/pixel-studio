@@ -158,6 +158,14 @@ export const GOALS: Goal[] = [
     keywords: ['bright', 'dark', 'light', 'exposure', 'levels', 'curves'],
   },
   {
+    id: 'photo-ideas',
+    goal: msg('See what I could do with a photo'),
+    how: msg('Click the photo and press Show me ideas. Tap an idea to see it large, then press Use this one.'),
+    action: 'photo-ideas',
+    pro: 'Auto Enhance, Presets, Quick Actions',
+    keywords: ['ideas', 'suggestions', 'possibilities', 'inspiration', 'what to do', 'enhance', 'professional'],
+  },
+  {
     id: 'auto-fix',
     goal: msg('Fix a photo in one click'),
     how: msg('Click the photo, choose Adjust, and press Fix light or Fix colors. Then fine-tune it with the sliders if you like.'),

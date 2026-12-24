@@ -152,6 +152,8 @@ export interface AppCommands {
   showAdjustPart: (part: 'match' | 'denoise' | 'dehaze') => void
   // Opens the Effects panel for what is picked.
   showEffects: () => void
+  // Shows what the picked photo could become, or asks for a photo first.
+  photoIdeas: () => void
   cropPhoto: () => void
   roundPhotos: (round: number | 'circle') => void
   swapPhoto: () => void
@@ -1467,6 +1469,14 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: noLayerPicked,
       run: c.showEffects,
+    },
+    {
+      id: 'photo-ideas',
+      group: 'Photo',
+      title: t('Show me ideas…'),
+      description: t('Shows what your photo could become: fixes it needs and looks that suit it, each one on the photo itself. With no photo picked, you choose one from your computer.'),
+      keywords: ['ideas', 'suggest', 'suggestions', 'possibilities', 'inspire', 'inspiration', 'what can i do', 'options', 'auto', 'enhance', 'improve', 'filters', 'looks', 'professional', 'edit photo', 'magic'],
+      run: c.photoIdeas,
     },
     {
       id: 'crop-photo',

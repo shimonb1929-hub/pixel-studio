@@ -295,6 +295,10 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   every page; changing it on any page changes it on all of them, and new pages get it too. Pages ›
   Add page numbers puts a number at the bottom of every page that counts itself. The Layers panel
   marks these, and one click keeps a thing on its own page again.
+- **Show me ideas.** Give it one photo, from the start screen or the Photo panel, and it shows what the
+  photo could become, each idea drawn on the photo itself: the fixes it needs first (worked out by
+  measuring its light, colors, haze, grain and lean, on this computer), then the looks that suit it.
+  Nothing changes until Use this one, and it all stays changeable afterwards (pro: Auto Enhance).
 - **Ready layouts.** Invitations, flyers and posters to start from, on the start screen and under
   Menu › This design › Ready layouts…. Each is made only of shapes, words and colors (never pictures), so every part
   can be clicked, moved and retyped, and each can be tried in six color sets before it's kept.
