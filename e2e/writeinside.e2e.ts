@@ -70,6 +70,8 @@ test('Hebrew words go inside a circle from the bar under it', async ({ page }) =
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.reload()
   await page.getByRole('button', { name: /My design 1/ }).first().click()
+  // The design has to be open before anything is clicked on it.
+  await expect(page.getByRole('button', { name: 'Zoom level' })).toBeVisible()
   await page.keyboard.press('v')
   await doubleClick(page, size, 200, 90)
   await expect(typing(page)).toHaveText('ברוכים הבאים לחנות שלנו')
