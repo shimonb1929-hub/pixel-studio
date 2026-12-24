@@ -9,7 +9,7 @@ import { findOnScreen, findSlider, type LessonRun, type LessonStep, type Need, t
 
 type Say = () => string
 
-const toolButton = (id: ToolId) => `[data-tour="tool-${id}"]`
+export const toolButton = (id: ToolId) => `[data-tour="tool-${id}"]`
 export const named = (label: string) => `[aria-label="${CSS.escape(label)}"]`
 export const PAGE = '[data-tour="canvas"]'
 const SETTINGS = '[data-tour="settings"]'

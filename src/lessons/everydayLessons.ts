@@ -2,7 +2,7 @@ import type { EditorDocument, TableLayer } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
 import type { HandStep } from './hand.ts'
 import type { LessonRun, LessonStep, Need } from './lesson.ts'
-import { button, choose, color, download, draw, finishTyping, font, move, named, needTool, openMore, paint, pick, pickAround, press, resize, rewrite, slide, takeColor, toolColor, turn, type, writeInside } from './steps.ts'
+import { button, choose, color, download, draw, finishTyping, font, move, named, needTool, openMore, paint, pick, pickAround, press, resize, rewrite, slide, takeColor, toolColor, turn, toolButton, type, writeInside } from './steps.ts'
 
 // Everyday jobs, for someone's first hour: a sign, a tidy page, a weekly sheet, a price list, a map.
 // Each explains one tool (or a few that go together) and shows all of what it does, on real work.
@@ -43,7 +43,8 @@ const together = (doc: EditorDocument | null) => doc?.layers.filter((l) => l.gro
 
 // Arrange: pick, move, resize, turn, bring to the front, copy, delete, and many things at once.
 export const tidySteps = (): LessonStep[] => [
-  press('move', () => t('This page is a mess! Press *Arrange*. It moves and sizes everything.')),
+  // Arrange is on already, so this waits for a real press: nobody should miss what it does.
+  button('press-move', () => t('This page is a mess! Press *Arrange*. It moves and sizes everything.'), () => toolButton('move')),
   pick('leftover', () => t('This empty box is left over. Click it, to pick it.')),
   button('delete', () => t('Press *Delete*, and it’s gone.'), () => quick(t('Delete')), { picked: 'leftover', done: (run) => (run.doc()?.layers.length ?? 0) < (run.before?.layers.length ?? 0) }),
   move('title', () => t('Drag the big words up to the top. A line shows when they are in the middle.'), [0.5, 0.12]),

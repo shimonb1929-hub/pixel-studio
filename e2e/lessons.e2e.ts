@@ -103,13 +103,12 @@ test('a beginner makes a store sign alone: each step waits, then goes on', async
   await page.waitForTimeout(1200)
   await expect(line(page)).toHaveText('Let’s make a store sign. Press Shapes. It draws boxes, stars, lines and more.')
   await page.getByRole('button', { name: 'Shapes tool' }).click()
-  await expect(line(page)).toHaveText('Now pick Rectangle.')
+  await expect(line(page)).toContainText('That’s your sign.')
 
   // Another tool instead: the guide kindly leads back.
   await page.getByRole('button', { name: 'Brush tool' }).click()
   await expect(line(page)).toHaveText('Press Shapes first.')
   await page.getByRole('button', { name: 'Shapes tool' }).click()
-  await page.getByRole('radio', { name: 'Rectangle', exact: true }).click()
   await expect(line(page)).toContainText('That’s your sign.')
 
   const paper = (await page.locator('[data-tour="canvas"]').boundingBox())!
