@@ -31,7 +31,7 @@ describe('ideas for a photo', () => {
   })
 
   it('fixes the light under a look, so a dark photo stays clear', () => {
-    const dark = looksFor({ feel: GOOD.feel, light: { brightness: 0.4 } }, null).find((i) => i.id === 'look-dramatic')!
+    const dark = looksFor({ feel: { ...GOOD.feel, light: 0.2 }, light: { brightness: 0.4 } }, null).find((i) => i.id === 'look-dramatic')!
     expect((dark.change(photo, { width: 10, height: 10 })[0] as PixelLayer).adjust!.brightness).toBeCloseTo(0.34)
   })
 

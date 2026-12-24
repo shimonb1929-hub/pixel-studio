@@ -147,16 +147,18 @@ export function fixesFor(facts: PhotoFacts, now: Adjustments | null): PhotoIdea[
   return [...needed, ...fits.map(([key, settings]) => idea(key, adjusted(settings)))]
 }
 
-// A look on a photo whose light clearly needs fixing gets that fix too, so a dark photo doesn't end up black.
+// A look on a photo that is too dark or washed out gets the light fixed too, so a dark photo doesn't
+// end up black. Any other photo gets just the look.
 function onFixedLight(look: Adjustments, light: Partial<Adjustments> | null): Adjustments {
-  if (!light || biggest(light) < 0.3) return look
+  if (!light) return look
   const out = { ...look }
   for (const key of ['brightness', 'highlights', 'shadows', 'whites', 'blacks'] as const) out[key] = Math.max(-1, Math.min(1, out[key] + (light[key] ?? 0)))
   return out
 }
 
 // The ready looks, the ones that suit the photo first.
-export function looksFor({ feel, light }: Pick<PhotoFacts, 'feel' | 'light'>, now: Adjustments | null): PhotoIdea[] {
+export function looksFor({ feel, light: fix }: Pick<PhotoFacts, 'feel' | 'light'>, now: Adjustments | null): PhotoIdea[] {
+  const light = feel.light < 0.33 || feel.light > 0.78 ? fix : null
   const gray = feel.color < 0.03
   // Higher comes first; looks that suit any photo sit in the middle.
   const suits: Record<string, number> = {
