@@ -19,6 +19,22 @@ export function copyScene(doc: EditorDocument): EditorDocument {
   return scene ? withScene(next, next.pages![pageIndex(next)].id, scene) : next
 }
 
+// How the two pieces of a thing go on over a cut `at` seconds into the scene, or null when nothing of
+// it is still going then.
+function cutOver(layer: Layer, at: number, length: number): { enter: boolean; exit: boolean; needed: boolean } {
+  const motion = motionOf(layer)
+  const { start, end } = shownSpan(motion, length)
+  const earlier = motion.cut?.before ?? 0
+  const later = motion.cut?.after ?? 0
+  const enter = motion.enter ? Math.min(motion.enter.seconds, end - start + (motion.cut?.enterOver ? earlier + later : 0)) : 0
+  const exit = motion.exit ? Math.min(motion.exit.seconds, end - start + (motion.cut?.exitOver ? earlier + later : 0)) : 0
+  const over = {
+    enter: at - start + (motion.cut?.enterOver ? earlier : 0) < enter - 0.001,
+    exit: end - at + (motion.cut?.exitOver ? later : 0) < exit - 0.001,
+  }
+  return { ...over, needed: over.enter || over.exit || !!motion.loop || !!motion.travel || isClip(layer) }
+}
+
 // The part of a thing that shows before a cut `at` seconds into its scene, or null for none.
 function before(layer: Layer, at: number, length: number): Layer | null {
   const motion = motionOf(layer)
@@ -26,8 +42,10 @@ function before(layer: Layer, at: number, length: number): Layer | null {
   if (start >= at - 0.05) return null
   if (end <= at + 0.05) return withMotion(layer, { end: end >= at ? null : end })
   // It goes on after the cut, so it neither leaves here nor starts its long moves over there.
-  const cut = { before: motion.cut?.before ?? 0, after: end - at + (motion.cut?.after ?? 0) }
-  const cutLayer = withMotion(layer, { end: null, exit: null, ...(motion.loop || motion.travel || isClip(layer) ? { cut } : {}) })
+  const over = cutOver(layer, at, length)
+  const enterOver = over.enter || motion.cut?.enterOver
+  const cut = { before: motion.cut?.before ?? 0, after: end - at + (motion.cut?.after ?? 0), ...(enterOver ? { enterOver: true as const } : {}), ...(over.exit ? { exitOver: true as const } : {}) }
+  const cutLayer = withMotion(layer, { end: null, exit: over.exit ? motion.exit : null, cut: over.needed || enterOver ? cut : null })
   if (!isClip(cutLayer) || cutLayer.clip.again) return cutLayer
   const { clip } = cutLayer
   const played = (at - start) * clip.speed
@@ -41,14 +59,19 @@ function after(layer: Layer, at: number, length: number): Layer | null {
   if (end <= at + 0.05) return null
   const until = motion.end === null ? null : end - at
   if (start >= at - 0.05) return withMotion(layer, { start: Math.max(0, start - at), end: until })
-  const cut = { before: at - start + (motion.cut?.before ?? 0), after: motion.cut?.after ?? 0 }
-  const change: Partial<LayerMotion> = { start: 0, end: until, enter: null, ...(motion.loop || motion.travel || isClip(layer) ? { cut } : {}) }
+  const over = cutOver(layer, at, length)
+  const exitOver = over.exit || motion.cut?.exitOver
+  const cut = { before: at - start + (motion.cut?.before ?? 0), after: motion.cut?.after ?? 0, ...(over.enter ? { enterOver: true as const } : {}), ...(exitOver ? { exitOver: true as const } : {}) }
+  const change: Partial<LayerMotion> = { start: 0, end: until, enter: over.enter ? motion.enter : null, cut: over.needed || exitOver ? cut : null }
   const cutLayer = withMotion(layer, change)
   if (!isClip(cutLayer) || cutLayer.clip.again) return cutLayer
   const { clip } = cutLayer
-  // A clip that had already ended keeps its last moment.
-  const played = Math.min((at - start) * clip.speed, clipPart(clip) - MIN_CLIP_SECONDS)
-  return { ...cutLayer, clip: { ...clip, from: clip.from + played, length: clip.length === null ? null : clip.length - played } }
+  const played = (at - start) * clip.speed
+  const most = Math.max(0, clipPart(clip) - MIN_CLIP_SECONDS)
+  // A clip that had already ended keeps its last moment, without its sound starting again.
+  const ended = played >= clipPart(clip) - 0.01
+  const skipped = Math.min(played, most)
+  return { ...cutLayer, clip: { ...clip, from: clip.from + skipped, length: clip.length === null ? null : clip.length - skipped, ...(ended ? { volume: 0 } : {}) } }
 }
 
 // Cuts the scene being worked on in two, `at` seconds into it, and goes to the second one. The
@@ -59,7 +82,7 @@ export function cutScene(doc: EditorDocument, at: number): EditorDocument {
   const page = pages[index]
   const scene = sceneOf(doc.video, page.id)
   const moment = tenth(at)
-  if (moment < MIN_SCENE_SECONDS || scene.seconds - moment < MIN_SCENE_SECONDS) return doc
+  if (moment < MIN_SCENE_SECONDS || tenth(scene.seconds - moment) < MIN_SCENE_SECONDS) return doc
   const kept = (part: (layer: Layer, at: number, length: number) => Layer | null, layers: Layer[]) => layers.flatMap((layer) => part(layer, moment, scene.seconds) ?? [])
   const first: DesignPage = { ...page, layers: kept(before, page.layers) }
   const second: DesignPage = { ...page, id: createId('page'), layers: copyPageLayers(kept(after, page.layers)), activeLayerId: '' }
@@ -111,6 +134,22 @@ function sceneLayer(media: SceneMedia, page: { width: number; height: number }):
   return { ...layer, box: { ...layer.box!, width: width * fit, height: height * fit } }
 }
 
+// Whether a design has been worked on as a video: scenes, sounds, moves, clips or characters.
+export function isVideo(doc: EditorDocument): boolean {
+  return !!doc.video || allPages(doc).some((page) => page.layers.some((l) => !!l.motion || (l.kind === 'raster' && (!!l.clip || !!l.character))))
+}
+
+// New scenes after the one being worked on, going to the first of them. When that one is still empty
+// they take its place, so a video never starts with a blank moment nobody asked for.
+export function addScenes(doc: EditorDocument, added: { page: DesignPage; scene: Scene }[]): EditorDocument {
+  if (!added.length) return doc
+  const empty = doc.layers.every((l) => l.kind === 'raster' && !isClip(l) && isBlank(l.canvas))
+  const at = pageIndex(doc)
+  // The scenes are set while the pages still have these names (a page left alone gets another).
+  const next = added.reduce<EditorDocument>((d, { page, scene }) => withScene(d, page.id, scene), insertPages(doc, added.map(({ page }) => page)))
+  return empty ? goToPage(removePage(goToPage(next, at)), at) : next
+}
+
 // Photos and clips, each as a scene of its own filling the page, in order: photos move slowly,
 // clips play to their end, and each scene melts into the next. An empty scene being worked
 // on is used for the first one.
@@ -123,10 +162,5 @@ export function scenesFromMedia(doc: EditorDocument, media: SceneMedia[]): Edito
     if (isClip(layer)) return { layers: [layer], scene: { seconds: Math.max(MIN_SCENE_SECONDS, sceneForClip(layer)), change: { kind: 'fade', seconds: 0.5 } } }
     return { layers: [withMotion(layer, { loop: { kind: PHOTO_MOVES[photos++ % PHOTO_MOVES.length], seconds: PHOTO_SECONDS } })], scene: { seconds: PHOTO_SECONDS, change: { kind: 'fade', seconds: 0.8 } } }
   })
-  const pages = scenes.map(({ layers }): DesignPage => ({ id: createId('page'), width: size.width, height: size.height, background: '#000000', pageGradient: null, layers, activeLayerId: layers[0].id }))
-  const empty = doc.layers.every((l) => l.kind === 'raster' && !isClip(l) && isBlank(l.canvas))
-  const at = pageIndex(doc)
-  // The scenes are set while the pages still have these names (a page left alone gets another).
-  const next = pages.reduce<EditorDocument>((d, page, i) => withScene(d, page.id, scenes[i].scene), insertPages(doc, pages))
-  return empty ? goToPage(removePage(goToPage(next, at)), at) : next
+  return addScenes(doc, scenes.map(({ layers, scene }) => ({ page: { id: createId('page'), width: size.width, height: size.height, background: '#000000', pageGradient: null, layers, activeLayerId: layers[0].id }, scene })))
 }

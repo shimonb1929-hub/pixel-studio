@@ -104,9 +104,13 @@ export function motionOf(layer: Layer): LayerMotion {
   return layer.motion ?? { start: 0, end: null, enter: null, exit: null, loop: null }
 }
 
+// Something set to come in after its scene is over (as the scene was made shorter) comes in this long
+// before the end, so nothing is ever lost.
+const LATE_SECONDS = 1
+
 // When a thing shows in its scene: from `start` to `end`, both inside the scene.
 export function shownSpan(motion: LayerMotion, sceneSeconds: number): { start: number; end: number } {
-  const start = clamp(motion.start, 0, sceneSeconds)
+  const start = motion.start >= sceneSeconds ? Math.max(0, sceneSeconds - LATE_SECONDS) : Math.max(0, motion.start)
   const end = clamp(motion.end ?? sceneSeconds, start, sceneSeconds)
   return { start, end }
 }
@@ -348,16 +352,21 @@ export function lookAt(layer: Layer, local: number, sceneSeconds: number, bounds
   if (local < start || (local >= end && !last) || end <= start) return null
   let look = STILL
   const room = end - start
+  const before = motion.cut?.before ?? 0
+  const after = motion.cut?.after ?? 0
+  const whole = before + room + after
   if (motion.enter) {
-    const seconds = Math.min(motion.enter.seconds, room)
-    if (seconds > 0 && local < start + seconds) look = combine(look, moveLook(motion.enter, pace(isWalk(layer, motion.enter), (local - start) / seconds), bounds, page, count))
+    const over = motion.cut?.enterOver
+    const seconds = Math.min(motion.enter.seconds, over ? whole : room)
+    const into = local - start + (over ? before : 0)
+    if (seconds > 0 && into < seconds) look = combine(look, moveLook(motion.enter, pace(isWalk(layer, motion.enter), into / seconds), bounds, page, count))
   }
   if (motion.exit) {
-    const seconds = Math.min(motion.exit.seconds, room)
-    if (seconds > 0 && local > end - seconds) look = combine(look, moveLook(motion.exit, pace(isWalk(layer, motion.exit), (end - local) / seconds), bounds, page, count))
+    const over = motion.cut?.exitOver
+    const seconds = Math.min(motion.exit.seconds, over ? whole : room)
+    const left = end - local + (over ? after : 0)
+    if (seconds > 0 && left < seconds) look = combine(look, moveLook(motion.exit, pace(isWalk(layer, motion.exit), left / seconds), bounds, page, count))
   }
-  const before = motion.cut?.before ?? 0
-  const whole = before + room + (motion.cut?.after ?? 0)
   if (motion.loop) look = combine(look, loopLook(motion.loop, before + local - start, bounds))
   if (motion.travel) look = combine(look, travelLook(motion.travel, whole > 0 ? (before + local - start) / whole : 1, bounds, page))
   return look
@@ -365,7 +374,12 @@ export function lookAt(layer: Layer, local: number, sceneSeconds: number, bounds
 
 export function withMotion(layer: Layer, change: Partial<LayerMotion>): Layer {
   const motion = { ...motionOf(layer), ...change }
-  const still = !motion.enter && !motion.exit && !motion.loop && !motion.travel && motion.start <= 0 && motion.end === null
+  // Another way of coming in or going out plays whole, on this side of a cut.
+  if (motion.cut && !change.cut) {
+    const { enterOver, exitOver, ...cut } = motion.cut
+    motion.cut = { ...cut, ...(enterOver && !('enter' in change) ? { enterOver } : {}), ...(exitOver && !('exit' in change) ? { exitOver } : {}) }
+  }
+  const still = !motion.enter && !motion.exit && !motion.loop && !motion.travel && !motion.cut && motion.start <= 0 && motion.end === null
   if (still) {
     const { motion: _, ...rest } = layer
     return rest as Layer
@@ -386,7 +400,8 @@ export function busyUntil(layers: Layer[]): number {
 
 // "0:04" or "1:02:05"; tenths with `tenths`.
 export function formatTime(seconds: number, tenths = false): string {
-  const s = Math.max(0, seconds)
+  // A hair is added, as 2.3 is kept as 2.2999….
+  const s = Math.max(0, seconds) + 1e-6
   const whole = Math.floor(s)
   const m = Math.floor(whole / 60)
   const h = Math.floor(m / 60)

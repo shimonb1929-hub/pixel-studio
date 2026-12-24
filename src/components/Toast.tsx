@@ -6,6 +6,8 @@ export interface Notice {
   message: string
   // Problems stay until dismissed; confirmations like "Copied" fade away on their own.
   tone: 'problem' | 'info'
+  // Steps to follow, there until dismissed.
+  stays?: boolean
 }
 
 const TONES = {

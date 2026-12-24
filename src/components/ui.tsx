@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Tooltip, type TipContent } from './Tooltip.tsx'
 
 type Variant = 'primary' | 'secondary' | 'ghost'
@@ -34,7 +34,8 @@ export function Button({ variant = 'secondary', disabled, tip, tipSide, classNam
     </button>
   )
   return tip ? (
-    <Tooltip side={tipSide} {...tip}>
+    // A button that shares a row evenly does so with its tip around it too.
+    <Tooltip side={tipSide} className={className.split(' ').includes('flex-1') ? 'flex min-w-0 flex-1' : undefined} {...tip}>
       {button}
     </Tooltip>
   ) : (
@@ -135,9 +136,27 @@ export function ScrollRegion({ className = '', style, children }: { className?: 
     }
   })
 
+  // Opening a part near the bottom would show nothing new: what opened is below the edge. The column
+  // moves up just enough to show it, and never so far that the button pressed goes out of sight.
+  const showOpened = (event: MouseEvent<HTMLDivElement>) => {
+    const button = event.target instanceof Element ? event.target.closest<HTMLElement>('button[aria-expanded="false"]:not([aria-haspopup])') : null
+    const panel = button?.closest<HTMLElement>('section')
+    if (!button || !panel) return
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const column = ref.current
+        if (!column || button.getAttribute('aria-expanded') !== 'true') return
+        const view = column.getBoundingClientRect()
+        const by = Math.min(panel.getBoundingClientRect().bottom + 8 - view.bottom, button.getBoundingClientRect().top - 8 - view.top)
+        if (by > 0) column.scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      }),
+    )
+  }
+
   return (
     <div
       ref={ref}
+      onClickCapture={showOpened}
       className={`flex flex-col overflow-y-auto ${className}`}
       style={moreBelow ? { ...style, maskImage: 'linear-gradient(to bottom, black calc(100% - 28px), transparent)' } : style}
     >

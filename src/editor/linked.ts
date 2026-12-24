@@ -16,8 +16,8 @@ export function isLinked(layer: Layer): boolean {
   return !!layer.linked
 }
 
-// Everything each copy keeps for itself; all the rest is shared.
-const OWN = new Set(['id', 'name', 'group', 'box', 'visible', 'locked', 'everyPage', 'linked', 'hide', 'avoid', 'textWrap'])
+// Everything each copy keeps for itself (when and how it moves in a video too); all the rest is shared.
+const OWN = new Set(['id', 'name', 'group', 'box', 'visible', 'locked', 'everyPage', 'linked', 'hide', 'avoid', 'textWrap', 'motion'])
 
 function look(layer: Layer): Record<string, unknown> {
   const out: Record<string, unknown> = {}

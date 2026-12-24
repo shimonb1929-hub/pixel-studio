@@ -49,6 +49,12 @@ export function clipMoment(clip: VideoClip, shown: number, motion?: LayerMotion)
   return clip.from + Math.min(at, Math.max(0, part - 0.001))
 }
 
+// A scene held on its end (while the next one comes in, or at the end of the video) shows the last
+// moment before it, so a clip that plays again and again isn't caught starting over.
+export function insideScene(local: number, sceneSeconds: number): number {
+  return Math.min(local, sceneSeconds - 0.001)
+}
+
 export function withClip(layer: ClipLayer, change: Partial<VideoClip>): ClipLayer {
   const clip = { ...layer.clip, ...change }
   clip.from = Math.min(Math.max(0, clip.from), Math.max(0, clip.duration - MIN_CLIP_SECONDS))
@@ -73,10 +79,27 @@ export interface ClipSound {
   seconds: number
   // Where in the part it starts, for one that plays again and again and was cut.
   skip: number
+  // It goes straight on from the piece before it, or into the one after it, as when a scene was cut in
+  // two: then the sound goes on too, with no dip between them.
+  joinStart?: boolean
+  joinEnd?: boolean
+}
+
+// Whether `next` plays on exactly where `first` stops.
+function goesOn(first: ClipSound, next: ClipSound): boolean {
+  const a = first.clip
+  const b = next.clip
+  if (a.id !== b.id || a.speed !== b.speed || a.volume !== b.volume || !a.again !== !b.again) return false
+  if (Math.abs(first.start + first.seconds - next.start) > 0.002) return false
+  if (!a.again) return Math.abs(a.from + first.seconds * a.speed - b.from) < 0.003
+  const part = clipPart(a)
+  if (a.from !== b.from || part !== clipPart(b) || part <= 0) return false
+  const off = Math.abs(((first.skip + first.seconds * a.speed) % part) - next.skip)
+  return Math.min(off, part - off) < 0.003
 }
 
 export function clipSounds(doc: EditorDocument): ClipSound[] {
-  return timeline(doc).flatMap((scene) =>
+  const sounds = timeline(doc).flatMap((scene) =>
     scene.page.layers.flatMap((layer): ClipSound[] => {
       if (!isClip(layer) || !layer.visible || !layer.clip.sound || layer.clip.volume <= 0) return []
       const { clip } = layer
@@ -89,6 +112,12 @@ export function clipSounds(doc: EditorDocument): ClipSound[] {
       return [{ clip, start: scene.start + span.start, seconds, skip }]
     }),
   )
+  for (const sound of sounds) {
+    const next = sounds.find((other) => other !== sound && !other.joinStart && goesOn(sound, other))
+    // Sped up or slowed down, each piece is made on its own and doesn't match to the last wave.
+    if (next && sound.clip.speed === 1) sound.joinEnd = next.joinStart = true
+  }
+  return sounds
 }
 
 // Every clip file in a design, once each.

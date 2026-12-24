@@ -1,23 +1,25 @@
 import { Search } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { actionBlocker, groupName, searchActions, type Action } from '../actions.ts'
+import { actionBlocker, groupName, searchEverything, type Action } from '../actions.ts'
 import { t, tParts } from '../i18n/i18n.ts'
 
 interface CommandPaletteProps {
   actions: Action[]
+  // How to do what is more than one press, from the Help guide.
+  goals: Action[]
   hasDocument: boolean
   onClose: () => void
 }
 
 // "What do you want to do?" — find any action by typing everyday words.
-export function CommandPalette({ actions, hasDocument, onClose }: CommandPaletteProps) {
+export function CommandPalette({ actions, goals, hasDocument, onClose }: CommandPaletteProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const pressedBackdropRef = useRef(false)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
 
-  const results = searchActions(actions, query)
+  const results = searchEverything(actions, goals, query)
   const active = results[activeIndex]
 
   useEffect(() => {
@@ -101,9 +103,9 @@ export function CommandPalette({ actions, hasDocument, onClose }: CommandPalette
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
                   <span className={`text-sm font-medium ${enabled ? 'text-ink' : 'text-ink-3'}`}>{action.title}</span>
-                  <span className="text-[11px] text-ink-3">{groupName(action.group)}</span>
+                  <span className="text-[11px] text-ink-3">{action.goal ? t('How') : groupName(action.group)}</span>
                 </div>
-                <p className={`mt-0.5 line-clamp-2 text-xs leading-relaxed ${enabled ? 'text-ink-2' : 'text-[#b54708]'}`}>
+                <p className={`mt-0.5 ${action.goal ? 'line-clamp-3' : 'line-clamp-2'} text-xs leading-relaxed ${enabled ? 'text-ink-2' : 'text-[#b54708]'}`}>
                   {blocker ?? action.description}
                 </p>
               </div>
