@@ -19,14 +19,14 @@ export function pictureWidth(pose: ArmPose): number {
   }
 }
 
-export type HatKind = 'black-hat' | 'shtreimel' | 'kippah' | 'cap' | 'kippah-knit'
+export type HatKind = 'black-hat' | 'shtreimel' | 'kippah' | 'cap' | 'kippah-knit' | 'helmet' | 'baker' | 'none'
 export type BeardKind = 'none' | 'short' | 'full' | 'long'
-export type CoatKind = 'long-coat' | 'suit' | 'sweater' | 'vest'
+export type CoatKind = 'long-coat' | 'suit' | 'suit-tie' | 'sweater' | 'vest' | 'doctor' | 'apron'
 export type ArmPose = 'down' | 'wave' | 'point' | 'open' | 'calm'
 export type AgeKind = 'boy' | 'young' | 'man' | 'grandfather'
-export const HAT_KINDS: HatKind[] = ['shtreimel', 'black-hat', 'kippah', 'kippah-knit', 'cap']
+export const HAT_KINDS: HatKind[] = ['shtreimel', 'black-hat', 'kippah', 'kippah-knit', 'cap', 'helmet', 'baker', 'none']
 export const BEARD_KINDS: BeardKind[] = ['none', 'short', 'full', 'long']
-export const COAT_KINDS: CoatKind[] = ['long-coat', 'suit', 'sweater', 'vest']
+export const COAT_KINDS: CoatKind[] = ['long-coat', 'suit', 'suit-tie', 'sweater', 'vest', 'doctor', 'apron']
 export const ARM_POSES: ArmPose[] = ['down', 'wave', 'point', 'open', 'calm']
 export const AGE_KINDS: AgeKind[] = ['boy', 'young', 'man', 'grandfather']
 
@@ -56,9 +56,9 @@ export const SKIN_TONES = ['#f3d2b3', '#e8b98f', '#d39a6a', '#a8734a', '#7a4f32'
 export const HAIR_COLORS = ['#1f1a17', '#4a3426', '#8a5a33', '#c9a27a', '#b9b6b1', '#eeeeea']
 
 // Ready characters to start from.
-export type CharacterPreset = 'hasid-shtreimel' | 'hasid-hat' | 'hasid-older' | 'hasid-vest' | 'hasid-boy' | 'grandfather' | 'bochur' | 'boy' | 'teacher' | 'worker'
+export type CharacterPreset = 'hasid-shtreimel' | 'hasid-hat' | 'hasid-older' | 'hasid-vest' | 'hasid-boy' | 'grandfather' | 'bochur' | 'boy' | 'teacher' | 'worker' | 'businessman' | 'doctor' | 'builder' | 'baker' | 'older-man' | 'schoolboy'
 
-export const CHARACTER_PRESET_LIST: CharacterPreset[] = ['hasid-shtreimel', 'hasid-hat', 'hasid-older', 'hasid-vest', 'hasid-boy', 'grandfather', 'bochur', 'boy', 'teacher', 'worker']
+export const CHARACTER_PRESET_LIST: CharacterPreset[] = ['hasid-shtreimel', 'hasid-hat', 'hasid-older', 'hasid-vest', 'hasid-boy', 'grandfather', 'bochur', 'boy', 'teacher', 'worker', 'businessman', 'doctor', 'builder', 'baker', 'older-man', 'schoolboy']
 
 export const CHARACTER_PRESETS: Record<CharacterPreset, CharacterLook> = {
   'hasid-shtreimel': { age: 'man', hat: 'shtreimel', beard: 'full', peyos: true, glasses: false, coat: 'long-coat', skin: SKIN_TONES[0], hair: HAIR_COLORS[1], coatColor: '#15171c', hatColor: '#6b4527', pose: 'down' },
@@ -71,6 +71,12 @@ export const CHARACTER_PRESETS: Record<CharacterPreset, CharacterLook> = {
   boy: { age: 'boy', hat: 'kippah', beard: 'none', peyos: true, glasses: false, coat: 'vest', skin: SKIN_TONES[1], hair: HAIR_COLORS[2], coatColor: '#2b4a7a', hatColor: '#15171c', pose: 'wave' },
   teacher: { age: 'man', hat: 'kippah-knit', beard: 'short', peyos: false, glasses: true, coat: 'sweater', skin: SKIN_TONES[2], hair: HAIR_COLORS[1], coatColor: '#3f5d4a', hatColor: '#2c4f8a', pose: 'calm' },
   worker: { age: 'man', hat: 'cap', beard: 'short', peyos: false, glasses: false, coat: 'vest', skin: SKIN_TONES[3], hair: HAIR_COLORS[0], coatColor: '#c2621a', hatColor: '#2f3a4a', pose: 'down' },
+  businessman: { age: 'man', hat: 'none', beard: 'none', peyos: false, glasses: false, coat: 'suit-tie', skin: SKIN_TONES[1], hair: HAIR_COLORS[1], coatColor: '#33415c', hatColor: '#2f3a4a', pose: 'point' },
+  doctor: { age: 'man', hat: 'none', beard: 'short', peyos: false, glasses: true, coat: 'doctor', skin: SKIN_TONES[2], hair: HAIR_COLORS[0], coatColor: '#dfe7ef', hatColor: '#2f3a4a', pose: 'calm' },
+  builder: { age: 'man', hat: 'helmet', beard: 'short', peyos: false, glasses: false, coat: 'vest', skin: SKIN_TONES[1], hair: HAIR_COLORS[2], coatColor: '#e07a1f', hatColor: '#f2c230', pose: 'wave' },
+  baker: { age: 'man', hat: 'baker', beard: 'none', peyos: false, glasses: false, coat: 'apron', skin: SKIN_TONES[0], hair: HAIR_COLORS[2], coatColor: '#b9483f', hatColor: '#f4f4f1', pose: 'open' },
+  'older-man': { age: 'grandfather', hat: 'cap', beard: 'short', peyos: false, glasses: true, coat: 'sweater', skin: SKIN_TONES[1], hair: HAIR_COLORS[4], coatColor: '#7a5a3c', hatColor: '#5b6470', pose: 'down' },
+  schoolboy: { age: 'boy', hat: 'none', beard: 'none', peyos: false, glasses: true, coat: 'sweater', skin: SKIN_TONES[3], hair: HAIR_COLORS[0], coatColor: '#2f7f8c', hatColor: '#2f3a4a', pose: 'wave' },
 }
 
 // What the character is doing at a moment: the mouth's shape, how far the eyes are closed, and a
@@ -138,7 +144,7 @@ function round(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
 
 // One arm from the shoulder, turned by `angle` (0 hangs straight down), with the hand at its end.
 function arm(ctx: CanvasRenderingContext2D, look: CharacterLook, sx: number, sy: number, angle: number, bend: number, side: 1 | -1) {
-  const sleeve = look.coat === 'vest' ? '#f4f4f1' : look.coat === 'sweater' ? look.coatColor : shade(look.coatColor, look.coat === 'long-coat' ? 0.06 : 0.04)
+  const sleeve = look.coat === 'vest' || look.coat === 'apron' ? '#f4f4f1' : look.coat === 'sweater' ? look.coatColor : look.coat === 'doctor' ? shade(look.coatColor, -0.05) : shade(look.coatColor, look.coat === 'long-coat' ? 0.06 : 0.04)
   const upper = 62
   const lower = 58
   ctx.save()
@@ -150,7 +156,7 @@ function arm(ctx: CanvasRenderingContext2D, look: CharacterLook, sx: number, sy:
   ctx.rotate(bend * side)
   round(ctx, -12, -6, 24, lower + 4, 12, sleeve)
   // A cuff, and the hand.
-  round(ctx, -12, lower - 8, 24, 8, 3, look.coat === 'vest' || look.coat === 'sweater' ? shade(sleeve, -0.08) : '#f4f4f1')
+  round(ctx, -12, lower - 8, 24, 8, 3, look.coat === 'vest' || look.coat === 'apron' || look.coat === 'sweater' ? shade(sleeve, -0.08) : '#f4f4f1')
   ellipse(ctx, 0, lower + 9, 11, 13, look.skin)
   ellipse(ctx, -side * 8, lower + 4, 4.5, 7, look.skin)
   ctx.restore()
@@ -177,7 +183,7 @@ function armAngles(pose: ArmPose, gesture: number, t: number): { left: [number, 
 const swing = (moment: CharacterMoment) => Math.sin(moment.step ?? 0) * 0.27 * (moment.walk ?? 0)
 
 function drawLegs(ctx: CanvasRenderingContext2D, look: CharacterLook, top: number, moment: CharacterMoment) {
-  const trousers = look.coat === 'long-coat' ? '#15171c' : shade(look.coatColor, -0.35)
+  const trousers = look.coat === 'long-coat' ? '#15171c' : look.coat === 'doctor' || look.coat === 'apron' ? '#2b3444' : shade(look.coatColor, -0.35)
   const angle = swing(moment)
   // Each leg turns at the hip, with its shoe.
   for (const [x, shoe, a] of [[66, 76, angle], [104, 124, -angle]]) {
@@ -190,6 +196,21 @@ function drawLegs(ctx: CanvasRenderingContext2D, look: CharacterLook, top: numbe
     ellipse(ctx, shoe - 6, 476, 9, 3, '#3a3d45')
     ctx.restore()
   }
+}
+
+// A necktie from under the collar down to `bottom`.
+function drawTie(ctx: CanvasRenderingContext2D, color: string, bottom: number) {
+  ctx.beginPath()
+  ctx.moveTo(95, 165)
+  ctx.lineTo(105, 165)
+  ctx.lineTo(103, 174)
+  ctx.lineTo(106, bottom - 14)
+  ctx.lineTo(100, bottom)
+  ctx.lineTo(94, bottom - 14)
+  ctx.lineTo(97, 174)
+  ctx.closePath()
+  ctx.fillStyle = color
+  ctx.fill()
 }
 
 function drawBody(ctx: CanvasRenderingContext2D, look: CharacterLook, moment: CharacterMoment) {
@@ -234,7 +255,41 @@ function drawBody(ctx: CanvasRenderingContext2D, look: CharacterLook, moment: Ch
     return
   }
   drawLegs(ctx, look, 340, moment)
-  if (look.coat === 'suit') {
+  if (look.coat === 'doctor' || look.coat === 'apron') {
+    const doctor = look.coat === 'doctor'
+    // The doctor's coat goes to the knees; the baker wears a white shirt under his apron.
+    ctx.beginPath()
+    ctx.moveTo(50, 172)
+    ctx.quadraticCurveTo(100, 150, 150, 172)
+    ctx.lineTo(doctor ? 160 : 152, doctor ? 392 : 348)
+    ctx.quadraticCurveTo(100, doctor ? 402 : 356, doctor ? 40 : 48, doctor ? 392 : 348)
+    ctx.closePath()
+    ctx.fillStyle = doctor ? coat : shirt
+    ctx.fill()
+    if (!doctor) {
+      // Straps over the shoulders, the bib, the skirt of the apron and its pocket.
+      for (const x of [72, 120]) round(ctx, x, 164, 8, 42, 2, coat)
+      round(ctx, 68, 200, 64, 80, 6, coat)
+      round(ctx, 50, 262, 100, 122, 10, coat)
+      round(ctx, 78, 296, 44, 32, 5, shade(coat, -0.14))
+      return
+    }
+    // A shirt and tie at the neck, the line where the coat closes, buttons and pockets.
+    ctx.beginPath()
+    ctx.moveTo(82, 161)
+    ctx.lineTo(100, 236)
+    ctx.lineTo(118, 161)
+    ctx.closePath()
+    ctx.fillStyle = '#ffffff'
+    ctx.fill()
+    drawTie(ctx, '#2f5d8a', 222)
+    ctx.fillStyle = shade(coat, -0.14)
+    ctx.fillRect(99, 236, 2, 160)
+    for (const y of [256, 286, 316]) ellipse(ctx, 106, y, 3, 3, shade(coat, -0.3))
+    for (const x of [58, 114]) round(ctx, x, 312, 28, 5, 2, shade(coat, -0.16))
+    return
+  }
+  if (look.coat === 'suit' || look.coat === 'suit-tie') {
     ctx.beginPath()
     ctx.moveTo(50, 172)
     ctx.quadraticCurveTo(100, 150, 150, 172)
@@ -250,6 +305,7 @@ function drawBody(ctx: CanvasRenderingContext2D, look: CharacterLook, moment: Ch
     ctx.closePath()
     ctx.fillStyle = shirt
     ctx.fill()
+    if (look.coat === 'suit-tie') drawTie(ctx, '#a83a3a', 240)
     ctx.fillStyle = shade(coat, 0.18)
     for (const [a, b, c] of [[84, 74, 98], [116, 126, 102]]) {
       ctx.beginPath()
@@ -569,6 +625,35 @@ function drawHat(ctx: CanvasRenderingContext2D, look: CharacterLook) {
       }
       return
     }
+    case 'none':
+      // Short hair, parted at the side.
+      ctx.beginPath()
+      ctx.moveTo(57, 84)
+      ctx.quadraticCurveTo(50, 32, 100, 32)
+      ctx.quadraticCurveTo(150, 32, 143, 84)
+      ctx.quadraticCurveTo(138, 62, 122, 60)
+      ctx.quadraticCurveTo(96, 64, 80, 54)
+      ctx.quadraticCurveTo(66, 62, 57, 84)
+      ctx.closePath()
+      ctx.fillStyle = look.hair
+      ctx.fill()
+      return
+    case 'helmet':
+      ctx.beginPath()
+      ctx.moveTo(58, 62)
+      ctx.quadraticCurveTo(58, 20, 100, 20)
+      ctx.quadraticCurveTo(142, 20, 142, 62)
+      ctx.closePath()
+      ctx.fillStyle = color
+      ctx.fill()
+      round(ctx, 93, 15, 14, 46, 6, shade(color, -0.12))
+      round(ctx, 50, 58, 100, 9, 4.5, shade(color, -0.2))
+      return
+    case 'baker':
+      for (const [cx, cy, r] of [[74, 28, 20], [100, 20, 24], [126, 28, 20]]) ellipse(ctx, cx, cy, r, r, color)
+      round(ctx, 64, 32, 72, 34, 5, color)
+      round(ctx, 62, 54, 76, 13, 4, shade(color, -0.1))
+      return
     case 'cap':
       ctx.beginPath()
       ctx.moveTo(58, 66)
