@@ -237,12 +237,13 @@ import { useFontsVersion } from './hooks/useFontsVersion.ts'
 import { canBeOnEveryPage, hasPageNumbers, setOnEveryPage } from './editor/everyPage.ts'
 import { contentsText, findContents, headingsOf, updateContents } from './editor/contents.ts'
 import { canLink, linkCopies, unlink } from './editor/linked.ts'
-import { isWarped, warpedPaths, type Warp } from './editor/warp.ts'
+import { isSliced } from './editor/rounding.ts'
+import { isBent, warpedPaths, type Warp } from './editor/warp.ts'
 import { DEFAULT_PUSH, type PushSettings } from './editor/push.ts'
 import { brushShapeFrom } from './editor/brushPicture.ts'
 import { shapePreset } from './editor/brushShapes.ts'
 import { piecesOf, splitAll, withBuilt } from './editor/pieces.ts'
-import { canBeShapes, placeWordShapes, traceWords, wordPictures, wordShapes } from './editor/wordShapes.ts'
+import { canBeShapes, placeWordShapes, wordShapes } from './editor/wordShapes.ts'
 import { fillPages, runsOffPage } from './text/fillPages.ts'
 import { changeTexts, continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
 import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textLocalPoint, textName } from './text/textLayer.ts'
@@ -1130,7 +1131,7 @@ export default function App() {
       const shape = newPenShape(path, d.layers.map((l) => l.name))
       editor.change(path.closed ? t('Draw shape') : t('Draw curve'), (doc) => ({ ...insertLayerAboveActive(doc, shape), selection: null }))
     },
-    onChange: (layerId, patch, label) => editor.change(label, (d) => updateShape(d, layerId, patch)),
+    onChange: (layerId, patch, label, mergeKey) => editor.change(label, (d) => updateShape(d, layerId, patch), mergeKey ? { mergeKey } : undefined),
     preview: (path) => newPenShape(path, []),
   })
 
@@ -1251,18 +1252,22 @@ export default function App() {
     const d = current()
     const layer = d?.layers.find((l) => l.id === layerId)
     if (layer?.kind !== 'shape') return
-    if (isWarped(layer.geometry)) {
+    // Round corners stay changeable: only a bend, a slice or a hole becomes real points.
+    if (isBent(layer.geometry) || isSliced(layer.geometry)) {
       // A bent shape keeps its bend as real points, so they can be moved one by one.
       const w = Math.max(Math.abs(layer.box.width), 1e-6)
       const h = Math.max(Math.abs(layer.box.height), 1e-6)
       const [path, ...parts] = warpedPaths(layer.geometry, w, h, polygonPoints(layer.geometry, w, h))
-      const { warp: _, ...straight } = layer.geometry
+      const { warp: _w, round: _r, slice: _s, hole: _h, ...straight } = layer.geometry
       editor.change(t('Edit points'), (doc) => updateShape(doc, layer.id, { geometry: { ...straight, type: 'path', path, ...(parts.length ? { parts } : {}) } }))
     } else if (layer.geometry.type !== 'path') {
       const w = Math.abs(layer.box.width)
       const h = Math.abs(layer.box.height)
-      const path = geometryToPath(layer.geometry, Math.max(w, 1e-6), Math.max(h, 1e-6), polygonPoints(layer.geometry, w, h))
-      editor.change(t('Edit points'), (doc) => updateShape(doc, layer.id, { geometry: { ...layer.geometry, type: 'path', path } }))
+      // Its corners stay as round as they were, and can each be changed.
+      const sharp = { ...layer.geometry, corners: 0 }
+      const round = layer.geometry.type === 'rectangle' ? layer.geometry.corners : layer.geometry.round
+      const path = geometryToPath(sharp, Math.max(w, 1e-6), Math.max(h, 1e-6), polygonPoints(layer.geometry, w, h))
+      editor.change(t('Edit points'), (doc) => updateShape(doc, layer.id, { geometry: { ...sharp, type: 'path', path, ...(round ? { round } : {}) } }))
     }
     editor.select(layer.id)
     setTool('pen')
@@ -1408,14 +1413,14 @@ export default function App() {
   }
 
   function changeGeometry(patch: Partial<ShapeGeometry>) {
-    const label = 'corners' in patch ? t('Round corners') : 'sides' in patch ? t('Change sides') : 'arrow' in patch || 'arrowLook' in patch || 'arrowSize' in patch ? t('Arrow heads') : t('Change shape')
+    const label = 'corners' in patch || 'round' in patch ? t('Round corners') : 'sides' in patch ? t('Change sides') : 'arrow' in patch || 'arrowLook' in patch || 'arrowSize' in patch ? t('Arrow heads') : t('Change shape')
     const changed = (geometry: ShapeGeometry) => {
       const next = { ...geometry, ...patch }
       // A choice put back to how it was isn't kept.
-      for (const key of ['arrowStart', 'arrowLook', 'arrowSize'] as const) if (next[key] === undefined) delete next[key]
+      for (const key of ['arrowStart', 'arrowLook', 'arrowSize', 'round', 'slice', 'hole'] as const) if (next[key] === undefined) delete next[key]
       return next
     }
-    changeShape(label, (s) => ({ geometry: changed(s.geometry) }), (d) => ({ ...d, geometry: changed(d.geometry) }), `shape-${Object.keys(patch)[0]}`)
+    changeShape(label, (s) => ({ geometry: changed(s.geometry) }), (d) => ('slice' in patch || 'hole' in patch ? d : { ...d, geometry: changed(d.geometry) }), `shape-${Object.keys(patch)[0]}`)
   }
 
   // Round corners on the picked photos, or 'circle' to cut them to circles.
@@ -2432,13 +2437,9 @@ export default function App() {
     const layer = d && activeLayer(d)
     if (!layer || layer.kind !== 'text' || !canBeShapes(layer)) return problem(t('Pick some words on your design first.'))
     inform(t('Turning the words into shapes…'))
-    const pictures = await wordPictures(layer)
-    const results = await traceWords(pictures)
+    const shapes = await wordShapes(layer)
     const now = editor.getDoc()?.layers.find((l) => l.id === layer.id)
-    if (!results || now !== layer) return
-    const words = layer.text.trim().replace(/\s+/g, ' ')
-    const name = words.length > 24 ? `${words.slice(0, 24)}…` : words
-    const shapes = wordShapes(layer, pictures, results, name)
+    if (!shapes || now !== layer) return
     if (shapes.length === 0) return problem(t('These words have no letters to turn into shapes.'))
     editor.change(t('Words into shapes'), (doc) => placeWordShapes(doc, layer.id, shapes))
     setTool('move')
@@ -5899,6 +5900,7 @@ export default function App() {
           removeLast: pen.removeLast,
           setSmooth: (smooth) => pen.selectedPoint && pen.selectedPoint.smooth !== smooth && pen.toggleSmooth(),
           deletePoint: pen.deletePoint,
+          roundCorner: pen.roundCorner,
         }}
         onShapeTypeChange={(type) => setShapeDefaults((d) => ({ ...d, ready: null, geometry: { ...d.geometry, type } }))}
         drawSteady={drawSteady}
@@ -6388,7 +6390,7 @@ export default function App() {
                       setColorTarget('fill')
                       setGradientStop(index)
                     }}
-                    onEditPoints={editingShape && pickedShapes < 2 && !editingShape.geometry.parts && !(tool === 'pen' && editingShape.geometry.type === 'path' && !isWarped(editingShape.geometry)) ? () => editPoints(editingShape.id) : undefined}
+                    onEditPoints={editingShape && pickedShapes < 2 && !(tool === 'pen' && editingShape.geometry.type === 'path' && !isBent(editingShape.geometry)) ? () => editPoints(editingShape.id) : undefined}
                     onChoosePhoto={editingShape && pickedShapes < 2 ? () => pickFile({ into: editingShape.id }) : undefined}
                     join={doc && joinable(doc, targets()) ? (targets().length > 1 ? 'join' : 'close') : null}
                     onJoin={() => joinLineEnds(targets())}

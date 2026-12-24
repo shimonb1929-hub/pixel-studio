@@ -41,9 +41,21 @@ function measuring(): CanvasRenderingContext2D {
 // piece in that reading direction: numbers inside right-to-left words keep reading left to right,
 // and brackets turn around.
 export function visualLetters(text: string, rtl: boolean): string[] {
+  return lettersInOrder(text, rtl).map((letter) => letter.text)
+}
+
+interface LetterAt {
+  text: string
+  // Where the letter is in the text itself, and whether it reads from the right.
+  from: number
+  to: number
+  rtl: boolean
+}
+
+function lettersInOrder(text: string, rtl: boolean): LetterAt[] {
   if (!text) return []
   const clusters = graphemes ? [...graphemes.segment(text)].map((s) => ({ text: s.segment, at: s.index })) : Array.from(text).map((c, i) => ({ text: c, at: i }))
-  if (!rtl && !/[֐-ࣿיִ-﷿ﹰ-﻿]/.test(text)) return clusters.map((c) => c.text)
+  if (!rtl && !/[֐-ࣿיִ-﷿ﹰ-﻿]/.test(text)) return clusters.map((c) => ({ text: c.text, from: c.at, to: c.at + c.text.length, rtl: false }))
   const levels = bidi.getEmbeddingLevels(text, rtl ? 'rtl' : 'ltr')
   const mirrored = bidi.getMirroredCharactersMap(text, levels.levels)
   const order = bidi.getReorderedIndices(text, levels)
@@ -52,7 +64,7 @@ export function visualLetters(text: string, rtl: boolean): string[] {
     for (let k = c.at; k < c.at + c.text.length; k++) clusterOf.set(k, i)
   })
   const seen = new Set<number>()
-  const letters: string[] = []
+  const letters: LetterAt[] = []
   for (const index of order) {
     const cluster = clusterOf.get(index)
     if (cluster === undefined || seen.has(cluster)) continue
@@ -60,7 +72,7 @@ export function visualLetters(text: string, rtl: boolean): string[] {
     const c = clusters[cluster]
     let shown = ''
     for (let k = 0; k < c.text.length; k++) shown += mirrored.get(c.at + k) ?? c.text[k]
-    letters.push(shown)
+    letters.push({ text: shown, from: c.at, to: c.at + c.text.length, rtl: levels.levels[c.at] % 2 === 1 })
   }
   return letters
 }
@@ -74,19 +86,23 @@ function words(piece: string, rtl: boolean, wordSpacing: number): { text: string
   return rtl ? parts.reverse() : parts
 }
 
-// Lays out the letters of a piece drawn with fillText at x: each measured on its own, then
-// stretched a little so together they fill exactly the width the browser draws.
+// Lays out the letters of a piece drawn with fillText at x. Each takes the room it adds to the piece, so
+// letters that sit closer together (like A and V) do so here too.
 function placePiece(ctx: CanvasRenderingContext2D, text: string, rtl: boolean, x: number, baseline: number, style: TextStyle, out: PlacedLetter[]): number {
   const total = ctx.measureText(text).width
-  const letters = visualLetters(text, rtl)
-  const widths = letters.map((letter) => ctx.measureText(letter).width)
-  const sum = widths.reduce((a, b) => a + b, 0)
+  const letters = lettersInOrder(text, rtl)
+  const upTo = new Map<number, number>([[0, 0]])
+  for (const { to } of letters) upTo.set(to, to === text.length ? total : ctx.measureText(text.slice(0, to)).width)
+  const rooms = letters.map(({ from, to }) => upTo.get(to)! - (upTo.get(from) ?? 0))
+  const sum = rooms.reduce((a, b) => a + b, 0)
   const fit = sum > 0 ? total / sum : 1
   let at = x
   letters.forEach((letter, i) => {
-    const width = widths[i] * fit
-    if (letter.trim()) out.push({ text: letter, style, matrix: new DOMMatrix().translate(at, baseline), width })
-    at += width
+    const room = rooms[i] * fit
+    // What brings two letters together comes before the second one, whichever way they read.
+    const own = letter.rtl ? room : ctx.measureText(letter.text).width
+    if (letter.text.trim()) out.push({ text: letter.text, style, matrix: new DOMMatrix().translate(at + room - own, baseline), width: own })
+    at += room
   })
   return total
 }

@@ -1914,7 +1914,8 @@ export interface PenBarControls {
   drawing: boolean
   pointCount: number
   canClose: boolean
-  selectedPoint: { smooth: boolean } | null
+  selectedPoint: { smooth: boolean; round: number | null } | null
+  roundCorner: (round: number) => void
   finish: () => void
   close: () => void
   removeLast: () => void
@@ -1971,6 +1972,16 @@ function PenOptions({ controls }: { controls: PenBarControls }) {
     return (
       <>
         <Segmented label={t("Point")} value={controls.selectedPoint.smooth ? 'smooth' : 'sharp'} choices={POINT_KINDS} onChange={(kind) => controls.setSmooth(kind === 'smooth')} />
+        {controls.selectedPoint.round !== null && (
+          <Slider
+            className="w-44 shrink-0"
+            label={t('Round this corner')}
+            help={t('How round just this corner is. The other corners stay as they are.')}
+            value={controls.selectedPoint.round}
+            display={`${Math.round(controls.selectedPoint.round * 100)}%`}
+            onChange={(value) => controls.roundCorner(Math.round(value * 100) / 100)}
+          />
+        )}
         <Button variant="ghost" className="h-8 shrink-0 px-3 text-[13px]" onClick={controls.deletePoint} tip={{ title: t('Delete point'), shortcut: 'Delete', description: t('Take this point out. The lines on either side join up.') }}>
           <Trash2 size={15} />
           {t('Delete point')}

@@ -12,6 +12,8 @@ export interface PathNode {
   out: Point
   // A smooth point keeps its two handles in one straight line, so the curve flows through it.
   smooth: boolean
+  // How round this corner is drawn, 0 to 1, when it has its own; the shape's own roundness otherwise.
+  round?: number
 }
 
 export interface ShapePath {
@@ -85,7 +87,7 @@ export function mapPath(path: ShapePath, map: (p: Point) => Point): ShapePath {
     closed: path.closed,
     nodes: path.nodes.map((n) => {
       const p = map(n)
-      return { x: p.x, y: p.y, in: map(n.in), out: map(n.out), smooth: n.smooth }
+      return { x: p.x, y: p.y, in: map(n.in), out: map(n.out), smooth: n.smooth, ...(n.round !== undefined ? { round: n.round } : {}) }
     }),
   }
 }
@@ -149,21 +151,30 @@ export function pathBounds(path: ShapePath): { minX: number; minY: number; maxX:
 // Shapes keep their path relative to their box: -0.5 to 0.5 across its width and height. This puts
 // a path drawn in the design into a box (keeping the box's turn and flips), so the box fits it.
 export function fitPathToBox(designPath: ShapePath, rotation = 0, flipX = false, flipY = false): { box: TransformBox; path: ShapePath } {
+  const { box, paths } = fitPathsToBox([designPath], rotation, flipX, flipY)
+  return { box, path: paths[0] }
+}
+
+// The same for all the outlines of one shape.
+export function fitPathsToBox(designPaths: ShapePath[], rotation = 0, flipX = false, flipY = false): { box: TransformBox; paths: ShapePath[] } {
   const cos = Math.cos(rotation)
   const sin = Math.sin(rotation)
   // Into the box's own directions (unturned).
-  const local = mapPath(designPath, (p) => ({ x: p.x * cos + p.y * sin, y: -p.x * sin + p.y * cos }))
-  const b = pathBounds(local) ?? { minX: 0, minY: 0, maxX: 0, maxY: 0 }
-  const lcx = (b.minX + b.maxX) / 2
-  const lcy = (b.minY + b.maxY) / 2
+  const local = designPaths.map((path) => mapPath(path, (p) => ({ x: p.x * cos + p.y * sin, y: -p.x * sin + p.y * cos })))
+  const bounds = local.flatMap((path) => pathBounds(path) ?? [])
+  const minX = bounds.length ? Math.min(...bounds.map((b) => b.minX)) : 0
+  const minY = bounds.length ? Math.min(...bounds.map((b) => b.minY)) : 0
+  const maxX = bounds.length ? Math.max(...bounds.map((b) => b.maxX)) : 0
+  const maxY = bounds.length ? Math.max(...bounds.map((b) => b.maxY)) : 0
+  const lcx = (minX + maxX) / 2
+  const lcy = (minY + maxY) / 2
   // A flat path (a straight line across) still gets a box that can be measured.
-  const w = Math.max(b.maxX - b.minX, 1)
-  const h = Math.max(b.maxY - b.minY, 1)
+  const w = Math.max(maxX - minX, 1)
+  const h = Math.max(maxY - minY, 1)
   const width = flipX ? -w : w
   const height = flipY ? -h : h
   const box: TransformBox = { cx: lcx * cos - lcy * sin, cy: lcx * sin + lcy * cos, width, height, rotation }
-  const path = mapPath(local, (p) => ({ x: (p.x - lcx) / width, y: (p.y - lcy) / height }))
-  return { box, path }
+  return { box, paths: local.map((path) => mapPath(path, (p) => ({ x: (p.x - lcx) / width, y: (p.y - lcy) / height }))) }
 }
 
 // A shape's path in the design, from its box.

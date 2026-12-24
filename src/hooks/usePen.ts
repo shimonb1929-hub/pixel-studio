@@ -4,7 +4,7 @@ import { drawShape } from '../editor/objects.ts'
 import {
   bendSegment,
   cornerNode,
-  fitPathToBox,
+  fitPathsToBox,
   insertNode,
   nearestOnPath,
   pathInDesign,
@@ -28,10 +28,18 @@ export const PEN_REACH = 8
 const BLUE = '#3366ff'
 
 type Target =
-  | { kind: 'node'; index: number }
-  | { kind: 'in' | 'out'; index: number }
-  | { kind: 'segment'; segment: number; t: number }
+  // `part` is which of the shape's outlines it is on: a shape with holes has several.
+  | { kind: 'node'; index: number; part: number }
+  | { kind: 'in' | 'out'; index: number; part: number }
+  | { kind: 'segment'; segment: number; t: number; part: number }
   | null
+
+// A picked point: on which outline of which shape.
+interface Picked {
+  layerId: string
+  part: number
+  index: number
+}
 
 interface Drag {
   start: Point
@@ -39,7 +47,7 @@ interface Drag {
   // Drawing a new path: the point just placed (handles are pulled out of it), or closing it.
   draw?: 'add' | 'close'
   // Changing a picked pen shape.
-  edit?: { layer: ShapeLayer; path: ShapePath; target: Exclude<Target, null> }
+  edit?: { layer: ShapeLayer; paths: ShapePath[]; target: Exclude<Target, null> }
 }
 
 export interface PenInput {
@@ -64,13 +72,15 @@ export interface PenControls {
   // For the tool bar and the keyboard.
   drawing: boolean
   pointCount: number
-  selectedPoint: { smooth: boolean } | null
+  // `round` is how round a corner is, or null where there is no corner to round.
+  selectedPoint: { smooth: boolean; round: number | null } | null
   canClose: boolean
   finish: () => boolean
   close: () => void
   removeLast: () => boolean
   deletePoint: () => boolean
   toggleSmooth: () => void
+  roundCorner: (round: number) => void
   // Bumps whenever what the Pen shows changes.
   version: number
 }
@@ -81,7 +91,7 @@ interface PenOptions {
   // A new shape for a finished path (in design coordinates), dressed in the current colors.
   onCreate: (path: ShapePath) => void
   // Keeps a change to a pen shape as one undo step.
-  onChange: (layerId: string, patch: Pick<ShapeLayer, 'box' | 'geometry'>, label: string) => void
+  onChange: (layerId: string, patch: Pick<ShapeLayer, 'box' | 'geometry'>, label: string, mergeKey?: string) => void
   // Draws a path (in design coordinates) the way it will look when finished.
   preview: (path: ShapePath) => ShapeLayer
 }
@@ -89,15 +99,22 @@ interface PenOptions {
 // The picked shape, if it's a pen shape that can be changed.
 export function penShape(doc: EditorDocument | null): ShapeLayer | null {
   const layer = doc ? activeLayer(doc) : undefined
-  if (layer?.kind !== 'shape' || layer.geometry.type !== 'path' || !layer.geometry.path || layer.geometry.parts) return null
+  if (layer?.kind !== 'shape' || layer.geometry.type !== 'path' || !layer.geometry.path) return null
   if (!layer.visible || layer.locked) return null
   return layer
 }
 
-// A pen shape with a changed path (in design coordinates), keeping its turn and flips.
-export function reshape(layer: ShapeLayer, designPath: ShapePath): Pick<ShapeLayer, 'box' | 'geometry'> {
-  const { box, path } = fitPathToBox(designPath, layer.box.rotation, layer.box.width < 0, layer.box.height < 0)
-  return { box, geometry: { ...layer.geometry, type: 'path', path } }
+// All the outlines of a pen shape, in the design.
+function outlinesOf(layer: ShapeLayer): ShapePath[] {
+  return [layer.geometry.path!, ...(layer.geometry.parts ?? [])].map((path) => pathInDesign(path, layer.box))
+}
+
+// A pen shape with changed outlines (in design coordinates), keeping its turn and flips.
+export function reshape(layer: ShapeLayer, designPaths: ShapePath[]): Pick<ShapeLayer, 'box' | 'geometry'> {
+  const { box, paths } = fitPathsToBox(designPaths, layer.box.rotation, layer.box.width < 0, layer.box.height < 0)
+  const [path, ...parts] = paths
+  const { parts: _, ...geometry } = layer.geometry
+  return { box, geometry: { ...geometry, type: 'path', path, ...(parts.length ? { parts } : {}) } }
 }
 
 function distance(a: Point, b: Point): number {
@@ -138,43 +155,60 @@ export function usePen(options: PenOptions): PenControls {
     optionsRef.current = options
   })
   // What the tool bar shows, copied from the refs below whenever it changes.
-  const [shown, setShown] = useState<{ version: number; points: number; selected: { layerId: string; index: number } | null }>({ version: 0, points: 0, selected: null })
+  const [shown, setShown] = useState<{ version: number; points: number; selected: Picked | null }>({ version: 0, points: 0, selected: null })
   const bump = () =>
     setShown((v) => ({ version: v.version + 1, points: draftRef.current?.nodes.length ?? 0, selected: draftRef.current ? null : selectedRef.current }))
   // A path being drawn, in design coordinates.
   const draftRef = useRef<ShapePath | null>(null)
   // The picked point of the picked pen shape.
-  const selectedRef = useRef<{ layerId: string; index: number } | null>(null)
+  const selectedRef = useRef<Picked | null>(null)
   const dragRef = useRef<Drag | null>(null)
   const hoverRef = useRef<Point | null>(null)
   // The picked shape while it's being changed, before the change is kept.
   const previewRef = useRef<ShapeLayer | null>(null)
 
   const editing = () => (draftRef.current ? null : penShape(optionsRef.current.getDoc()))
-  const selectedIn = (layer: ShapeLayer | null) => (layer && selectedRef.current?.layerId === layer.id ? selectedRef.current.index : null)
+  // The picked point of this shape, as long as it is still there.
+  const selectedIn = (layer: ShapeLayer | null) => {
+    const at = selectedRef.current
+    if (!layer || at?.layerId !== layer.id) return null
+    const path = at.part ? layer.geometry.parts?.[at.part - 1] : layer.geometry.path
+    return path && at.index < path.nodes.length ? at : null
+  }
+  const withPart = (paths: ShapePath[], part: number, path: ShapePath) => paths.map((p, i) => (i === part ? path : p))
 
-  function targetAt(layer: ShapeLayer, path: ShapePath, point: Point, reach: number): Target {
+  function targetAt(layer: ShapeLayer, paths: ShapePath[], point: Point, reach: number): Target {
     let best: Target = null
     let bestDistance = reach
-    path.nodes.forEach((n, index) => {
-      const d = distance(n, point)
-      if (d <= bestDistance) {
-        best = { kind: 'node', index }
-        bestDistance = d
-      }
-    })
+    paths.forEach((path, part) =>
+      path.nodes.forEach((n, index) => {
+        const d = distance(n, point)
+        if (d <= bestDistance) {
+          best = { kind: 'node', index, part }
+          bestDistance = d
+        }
+      }),
+    )
     if (best) return best
-    for (const h of visibleHandles(path, selectedIn(layer))) {
-      const d = distance(path.nodes[h.index][h.kind], point)
-      if (d <= bestDistance) {
-        best = h
-        bestDistance = d
+    const picked = selectedIn(layer)
+    if (picked) {
+      const path = paths[picked.part]
+      for (const h of visibleHandles(path, picked.index)) {
+        const d = distance(path.nodes[h.index][h.kind], point)
+        if (d <= bestDistance) {
+          best = { ...h, part: picked.part }
+          bestDistance = d
+        }
       }
     }
     if (best) return best
-    const near = nearestOnPath(path, point)
-    if (near && near.distance <= reach) return { kind: 'segment', segment: near.segment, t: near.t }
-    return null
+    paths.forEach((path, part) => {
+      const near = nearestOnPath(path, point)
+      if (!near || near.distance > bestDistance) return
+      best = { kind: 'segment', segment: near.segment, t: near.t, part }
+      bestDistance = near.distance
+    })
+    return best
   }
 
   function commitDraft(closed: boolean) {
@@ -196,9 +230,9 @@ export function usePen(options: PenOptions): PenControls {
     return true
   }
 
-  function keepEdit(layer: ShapeLayer, path: ShapePath, label: string) {
+  function keepEdit(layer: ShapeLayer, paths: ShapePath[], label: string, mergeKey?: string) {
     previewRef.current = null
-    optionsRef.current.onChange(layer.id, reshape(layer, path), label)
+    optionsRef.current.onChange(layer.id, reshape(layer, paths), label, mergeKey)
   }
 
   function startDraft(point: Point) {
@@ -229,11 +263,11 @@ export function usePen(options: PenOptions): PenControls {
       }
       const layer = editing()
       if (layer) {
-        const path = pathInDesign(layer.geometry.path!, layer.box)
-        const target = targetAt(layer, path, point, input.reach / zoom)
+        const paths = outlinesOf(layer)
+        const target = targetAt(layer, paths, point, input.reach / zoom)
         if (target) {
-          if (target.kind === 'node') selectedRef.current = { layerId: layer.id, index: target.index }
-          dragRef.current = { start: point, moved: false, edit: { layer, path, target } }
+          if (target.kind === 'node') selectedRef.current = { layerId: layer.id, part: target.part, index: target.index }
+          dragRef.current = { start: point, moved: false, edit: { layer, paths, target } }
           bump()
           return
         }
@@ -261,7 +295,8 @@ export function usePen(options: PenOptions): PenControls {
       }
       const edit = drag.edit
       if (!edit) return
-      const { path, target } = edit
+      const { paths, target } = edit
+      const path = paths[target.part]
       const dx = point.x - drag.start.x
       const dy = point.y - drag.start.y
       let next: ShapePath = path
@@ -294,7 +329,7 @@ export function usePen(options: PenOptions): PenControls {
       } else if (target.kind === 'segment') {
         next = bendSegment(path, target.segment, target.t, dx, dy)
       }
-      previewRef.current = { ...edit.layer, ...reshape(edit.layer, next) }
+      previewRef.current = { ...edit.layer, ...reshape(edit.layer, withPart(paths, target.part, next)) }
     },
 
     up(cancelled) {
@@ -318,13 +353,13 @@ export function usePen(options: PenOptions): PenControls {
       }
       const edit = drag.edit
       if (edit) {
-        const { layer, path, target } = edit
+        const { layer, paths, target } = edit
         if (!drag.moved) {
           previewRef.current = null
           // A click on a line adds a point there, without changing the shape.
           if (target.kind === 'segment') {
-            optionsRef.current.onChange(layer.id, reshape(layer, insertNode(path, target.segment, target.t)), t('Add point'))
-            selectedRef.current = { layerId: layer.id, index: target.segment + 1 }
+            optionsRef.current.onChange(layer.id, reshape(layer, withPart(paths, target.part, insertNode(paths[target.part], target.segment, target.t))), t('Add point'))
+            selectedRef.current = { layerId: layer.id, part: target.part, index: target.segment + 1 }
           }
           bump()
           return
@@ -332,7 +367,7 @@ export function usePen(options: PenOptions): PenControls {
         const preview = previewRef.current
         if (preview?.geometry.path) {
           const label = target.kind === 'node' ? t('Move point') : target.kind === 'segment' ? t('Bend curve') : t('Change curve')
-          keepEdit(layer, pathInDesign(preview.geometry.path, preview.box), label)
+          keepEdit(layer, outlinesOf(preview), label)
         }
         previewRef.current = null
       }
@@ -349,7 +384,7 @@ export function usePen(options: PenOptions): PenControls {
       }
       const layer = editing()
       if (!layer) return 'crosshair'
-      const target = targetAt(layer, pathInDesign(layer.geometry.path!, layer.box), point, PEN_REACH / zoom)
+      const target = targetAt(layer, outlinesOf(layer), point, PEN_REACH / zoom)
       if (!target) return 'crosshair'
       return target.kind === 'segment' ? 'copy' : 'move'
     },
@@ -357,12 +392,13 @@ export function usePen(options: PenOptions): PenControls {
     doubleClick(point, zoom) {
       const layer = editing()
       if (!layer) return
-      const path = pathInDesign(layer.geometry.path!, layer.box)
-      const target = targetAt(layer, path, point, PEN_REACH / zoom)
+      const paths = outlinesOf(layer)
+      const target = targetAt(layer, paths, point, PEN_REACH / zoom)
       if (target?.kind !== 'node') return
+      const path = paths[target.part]
       const node = path.nodes[target.index]
-      selectedRef.current = { layerId: layer.id, index: target.index }
-      keepEdit(layer, setSmooth(path, target.index, !node.smooth), node.smooth ? t('Sharp corner') : t('Smooth curve'))
+      selectedRef.current = { layerId: layer.id, part: target.part, index: target.index }
+      keepEdit(layer, withPart(paths, target.part, setSmooth(path, target.index, !node.smooth)), node.smooth ? t('Sharp corner') : t('Smooth curve'))
       bump()
     },
 
@@ -372,9 +408,9 @@ export function usePen(options: PenOptions): PenControls {
       const draft = draftRef.current
       const preview = previewRef.current
       const layer = draft ? null : (preview ?? editing())
-      const path = draft ?? (layer ? pathInDesign(layer.geometry.path!, layer.box) : null)
-      if (!path || path.nodes.length === 0) return
-      const selected = draft ? (dragRef.current ? draft.nodes.length - 1 : null) : selectedIn(layer)
+      const paths = draft ? [draft] : layer ? outlinesOf(layer) : []
+      if (!paths.length || paths[0].nodes.length === 0) return
+      const picked = draft ? null : selectedIn(layer)
 
       // A new path shows how it will look when finished.
       if (draft && draft.nodes.length > 1) {
@@ -385,64 +421,68 @@ export function usePen(options: PenOptions): PenControls {
         ctx.restore()
       }
 
-      const onScreen = { closed: path.closed, nodes: path.nodes.map((n) => ({ ...screen(n), in: screen(n.in), out: screen(n.out), smooth: n.smooth })) }
-      ctx.save()
-      ctx.lineWidth = 1.5
-      ctx.strokeStyle = BLUE
-      ctx.beginPath()
-      tracePath(ctx, onScreen)
-      ctx.stroke()
+      paths.forEach((path, part) => drawPoints(path, draft ? (dragRef.current ? draft.nodes.length - 1 : null) : picked?.part === part ? picked.index : null))
 
-      // While drawing, a line from the last point to the pointer shows where the next part goes.
-      const hover = hoverRef.current
-      if (draft && hover && !dragRef.current) {
-        const last = onScreen.nodes[onScreen.nodes.length - 1]
-        const to = screen(hover)
-        ctx.setLineDash([4, 4])
-        ctx.beginPath()
-        ctx.moveTo(last.x, last.y)
-        if (hasHandle(last, last.out)) ctx.quadraticCurveTo(last.out.x, last.out.y, to.x, to.y)
-        else ctx.lineTo(to.x, to.y)
-        ctx.stroke()
-        ctx.setLineDash([])
-      }
-
-      // Handles: thin lines to round knobs.
-      const handles = draft
-        ? (() => {
-            const i = draft.nodes.length - 1
-            return (['in', 'out'] as const).filter((kind) => hasHandle(draft.nodes[i], draft.nodes[i][kind])).map((kind) => ({ kind, index: i }))
-          })()
-        : visibleHandles(path, selected)
-      for (const h of handles) {
-        const node = onScreen.nodes[h.index]
-        const knob = node[h.kind]
-        ctx.beginPath()
-        ctx.moveTo(node.x, node.y)
-        ctx.lineTo(knob.x, knob.y)
-        ctx.lineWidth = 1
-        ctx.stroke()
-        ctx.beginPath()
-        ctx.arc(knob.x, knob.y, 3.5, 0, Math.PI * 2)
-        ctx.fillStyle = BLUE
-        ctx.fill()
-      }
-
-      // Points: squares for sharp corners, circles for smooth curves; the picked one is filled.
-      onScreen.nodes.forEach((n, i) => {
-        const picked = i === selected
-        const first = draft && i === 0 && draft.nodes.length > 2
-        const size = first ? 5.5 : 4.5
-        ctx.beginPath()
-        if (n.smooth) ctx.arc(n.x, n.y, size, 0, Math.PI * 2)
-        else ctx.rect(n.x - size, n.y - size, size * 2, size * 2)
-        ctx.fillStyle = picked ? BLUE : '#ffffff'
-        ctx.fill()
-        ctx.lineWidth = first ? 2 : 1.5
+      function drawPoints(path: ShapePath, selected: number | null) {
+        const onScreen = { closed: path.closed, nodes: path.nodes.map((n) => ({ ...screen(n), in: screen(n.in), out: screen(n.out), smooth: n.smooth })) }
+        ctx.save()
+        ctx.lineWidth = 1.5
         ctx.strokeStyle = BLUE
+        ctx.beginPath()
+        tracePath(ctx, onScreen)
         ctx.stroke()
-      })
-      ctx.restore()
+
+        // While drawing, a line from the last point to the pointer shows where the next part goes.
+        const hover = hoverRef.current
+        if (draft && hover && !dragRef.current) {
+          const last = onScreen.nodes[onScreen.nodes.length - 1]
+          const to = screen(hover)
+          ctx.setLineDash([4, 4])
+          ctx.beginPath()
+          ctx.moveTo(last.x, last.y)
+          if (hasHandle(last, last.out)) ctx.quadraticCurveTo(last.out.x, last.out.y, to.x, to.y)
+          else ctx.lineTo(to.x, to.y)
+          ctx.stroke()
+          ctx.setLineDash([])
+        }
+
+        // Handles: thin lines to round knobs.
+        const handles = draft
+          ? (() => {
+              const i = draft.nodes.length - 1
+              return (['in', 'out'] as const).filter((kind) => hasHandle(draft.nodes[i], draft.nodes[i][kind])).map((kind) => ({ kind, index: i }))
+            })()
+          : visibleHandles(path, selected)
+        for (const h of handles) {
+          const node = onScreen.nodes[h.index]
+          const knob = node[h.kind]
+          ctx.beginPath()
+          ctx.moveTo(node.x, node.y)
+          ctx.lineTo(knob.x, knob.y)
+          ctx.lineWidth = 1
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.arc(knob.x, knob.y, 3.5, 0, Math.PI * 2)
+          ctx.fillStyle = BLUE
+          ctx.fill()
+        }
+
+        // Points: squares for sharp corners, circles for smooth curves; the picked one is filled.
+        onScreen.nodes.forEach((n, i) => {
+          const chosen = i === selected
+          const first = draft && i === 0 && draft.nodes.length > 2
+          const size = first ? 5.5 : 4.5
+          ctx.beginPath()
+          if (n.smooth) ctx.arc(n.x, n.y, size, 0, Math.PI * 2)
+          else ctx.rect(n.x - size, n.y - size, size * 2, size * 2)
+          ctx.fillStyle = chosen ? BLUE : '#ffffff'
+          ctx.fill()
+          ctx.lineWidth = first ? 2 : 1.5
+          ctx.strokeStyle = BLUE
+          ctx.stroke()
+        })
+        ctx.restore()
+      }
     },
 
     override() {
@@ -454,9 +494,13 @@ export function usePen(options: PenOptions): PenControls {
     pointCount: shown.points,
     selectedPoint: (() => {
       const layer = penShape(options.doc)
-      const index = layer && shown.selected?.layerId === layer.id ? shown.selected.index : null
-      const node = layer && index !== null ? layer.geometry.path!.nodes[index] : null
-      return node ? { smooth: node.smooth } : null
+      const at = shown.selected
+      if (!layer || !at || at.layerId !== layer.id) return null
+      const path = at.part ? layer.geometry.parts?.[at.part - 1] : layer.geometry.path
+      const node = path?.nodes[at.index]
+      if (!path || !node) return null
+      const corner = !node.smooth && (path.closed || (at.index > 0 && at.index < path.nodes.length - 1))
+      return { smooth: node.smooth, round: corner ? (node.round ?? layer.geometry.round ?? 0) : null }
     })(),
     canClose: shown.points > 2,
     finish,
@@ -473,22 +517,38 @@ export function usePen(options: PenOptions): PenControls {
     },
     deletePoint: () => {
       const layer = editing()
-      const index = selectedIn(layer)
-      if (!layer || index === null) return false
-      const path = pathInDesign(layer.geometry.path!, layer.box)
-      if (path.nodes.length <= 2) return false
-      keepEdit(layer, removeNode(path, index), t('Delete point'))
-      selectedRef.current = { layerId: layer.id, index: Math.min(index, path.nodes.length - 2) }
+      const at = selectedIn(layer)
+      if (!layer || !at) return false
+      const paths = outlinesOf(layer)
+      const path = paths[at.part]
+      if (path.nodes.length <= 2) {
+        if (paths.length < 2) return false
+        // The last points of a hole or a loose piece: all of it goes.
+        keepEdit(layer, paths.filter((_, i) => i !== at.part), t('Delete point'))
+        selectedRef.current = null
+      } else {
+        keepEdit(layer, withPart(paths, at.part, removeNode(path, at.index)), t('Delete point'))
+        selectedRef.current = { ...at, index: Math.min(at.index, path.nodes.length - 2) }
+      }
       bump()
       return true
     },
     toggleSmooth: () => {
       const layer = editing()
-      const index = selectedIn(layer)
-      if (!layer || index === null) return
-      const path = pathInDesign(layer.geometry.path!, layer.box)
-      const node = path.nodes[index]
-      keepEdit(layer, setSmooth(path, index, !node.smooth), node.smooth ? t('Sharp corner') : t('Smooth curve'))
+      const at = selectedIn(layer)
+      if (!layer || !at) return
+      const paths = outlinesOf(layer)
+      const node = paths[at.part].nodes[at.index]
+      keepEdit(layer, withPart(paths, at.part, setSmooth(paths[at.part], at.index, !node.smooth)), node.smooth ? t('Sharp corner') : t('Smooth curve'))
+      bump()
+    },
+    roundCorner: (round) => {
+      const layer = editing()
+      const at = selectedIn(layer)
+      if (!layer || !at) return
+      const paths = outlinesOf(layer)
+      const path = paths[at.part]
+      keepEdit(layer, withPart(paths, at.part, { ...path, nodes: path.nodes.map((n, i) => (i === at.index ? { ...n, round } : n)) }), t('Round corner'), `corner-${layer.id}-${at.part}-${at.index}`)
       bump()
     },
     version: shown.version,

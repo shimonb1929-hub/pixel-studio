@@ -7,7 +7,7 @@ import { cssGradient, type Gradient } from '../editor/gradient.ts'
 import { GradientEditor } from './GradientEditor.tsx'
 import { PatternEditor } from './PatternEditor.tsx'
 import type { Pattern } from '../editor/pattern.ts'
-import { isLineShape } from '../editor/objects.ts'
+import { hasCorners, isLineShape, STAR_INNER } from '../editor/objects.ts'
 import type { OutlineCorners, OutlineDash, OutlineEnds, OutlinePlace, ShapeFill, ShapeGeometry, ShapeOutline, ThickThin, ArrowLook } from '../editor/types.ts'
 import { useRememberedChoice } from '../hooks/useRememberedChoice.ts'
 import { Tooltip } from './Tooltip.tsx'
@@ -15,6 +15,9 @@ import { Button, Slider } from './ui.tsx'
 import { msg, t } from '../i18n/i18n.ts'
 
 export type ColorTarget = 'fill' | 'outline'
+
+// A star has 3 to 60 points.
+const MORE_POINTS = 57
 
 // Diagonal line through an empty swatch: "nothing here".
 const NONE_SWATCH = 'linear-gradient(to top right, transparent calc(50% - 1px), #c4320a calc(50% - 1px), #c4320a calc(50% + 1px), transparent calc(50% + 1px)), #ffffff'
@@ -392,13 +395,41 @@ export function ShapePanel(props: ShapePanelProps) {
             onChange={(position) => props.onGeometry({ corners: Math.round(position * 100) / 100 })}
           />
         )}
-        {(geometry.type === 'polygon' || geometry.type === 'star') && (
+        {geometry.type === 'polygon' && (
           <Slider
-            label={geometry.type === 'star' ? t('Points') : t('Sides')}
-            help={geometry.type === 'star' ? t('How many points the star has.') : t('How many sides: 3 is a triangle, 6 a hexagon.')}
+            label={t('Sides')}
+            help={t('How many sides: 3 is a triangle, 6 a hexagon.')}
             value={(geometry.sides - 3) / 9}
             display={String(geometry.sides)}
             onChange={(position) => props.onGeometry({ sides: 3 + Math.round(position * 9) })}
+          />
+        )}
+        {geometry.type === 'star' && (
+          <>
+            <Slider
+              label={t('Points')}
+              help={t('How many points the star has. Many points make a seal or a badge.')}
+              value={(geometry.sides - 3) / MORE_POINTS}
+              step={1 / MORE_POINTS}
+              display={String(geometry.sides)}
+              onChange={(position) => props.onGeometry({ sides: 3 + Math.round(position * MORE_POINTS) })}
+            />
+            <Slider
+              label={t('Spiky')}
+              help={t('Left makes the points short, like the edge of a coin. Right makes them long and thin.')}
+              value={1 - ((geometry.inner ?? STAR_INNER) - 0.05) / 0.9}
+              display={`${Math.round((1 - ((geometry.inner ?? STAR_INNER) - 0.05) / 0.9) * 100)}%`}
+              onChange={(position) => props.onGeometry({ inner: Math.round((0.05 + (1 - position) * 0.9) * 100) / 100 })}
+            />
+          </>
+        )}
+        {(geometry.type === 'polygon' || geometry.type === 'star' || (geometry.type === 'path' && hasCorners(geometry))) && (
+          <Slider
+            label={t('Round corners')}
+            help={t('How round all the corners are. To round just one, press Edit points and click it.')}
+            value={geometry.round ?? 0}
+            display={`${Math.round((geometry.round ?? 0) * 100)}%`}
+            onChange={(position) => props.onGeometry({ round: Math.round(position * 100) / 100 || undefined })}
           />
         )}
         {line && (
@@ -509,6 +540,25 @@ export function ShapePanel(props: ShapePanelProps) {
               {t('Change its shape')}
             </button>
           </Tooltip>
+        </div>
+      )}
+
+      {geometry.type === 'ellipse' && reshape && props.editing && (
+        <div className="mt-3 flex flex-col gap-3">
+          <Slider
+            label={t('Slice')}
+            help={t('How much of the circle is there, like a pie with a piece taken out. Turn it with the round handle.')}
+            value={geometry.slice ?? 1}
+            display={`${Math.round((geometry.slice ?? 1) * 100)}%`}
+            onChange={(position) => props.onGeometry({ slice: position > 0.995 ? undefined : Math.max(0.02, Math.round(position * 100) / 100) })}
+          />
+          <Slider
+            label={t('Hole')}
+            help={t('How big the hole in the middle is, to make a ring.')}
+            value={geometry.hole ?? 0}
+            display={`${Math.round((geometry.hole ?? 0) * 100)}%`}
+            onChange={(position) => props.onGeometry({ hole: Math.min(0.95, Math.round(position * 100) / 100) || undefined })}
+          />
         </div>
       )}
 
