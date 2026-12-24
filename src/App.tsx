@@ -157,6 +157,7 @@ import {
   takeApart,
   updateLayer,
   updateShape,
+  tidyGroups,
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
@@ -1160,7 +1161,7 @@ export default function App() {
     editor.change(label, (doc) => {
       const at = doc.layers.findIndex((l) => l.id === bottom.id)
       const kept = doc.layers.filter((l, i) => i === at || !ids.includes(l.id)).map((l) => (l.id === bottom.id ? shape : l))
-      return { ...doc, layers: kept, activeLayerId: shape.id, selection: null }
+      return tidyGroups({ ...doc, layers: kept, activeLayerId: shape.id, selection: null })
     })
     pickOne(shape.id)
   }
@@ -1171,7 +1172,7 @@ export default function App() {
     if (!d) return
     const result = make(d)
     if ('problem' in result) return problem(result.problem)
-    editor.change(label, () => result.doc, mergeKey ? { mergeKey } : undefined)
+    editor.change(label, () => tidyGroups(result.doc), mergeKey ? { mergeKey } : undefined)
     // Several pieces stay picked together, which only Arrange does, so they can be moved or joined.
     if (result.picked.length > 1) {
       setTool('move')
