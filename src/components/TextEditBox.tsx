@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type FormEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { cssGradient } from '../editor/gradient.ts'
 import { photoPlacement } from '../editor/photoFill.ts'
 import type { Point, TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
@@ -223,9 +223,12 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   }
 
   // Reads what was typed: the letters, and which of them look different.
-  function typed() {
+  function typed(event?: FormEvent) {
     const el = ref.current
     if (!el) return
+    // Typing only puts letters in. Browsers take the line break of an empty line for a stand-in, and
+    // drop it at the first letter typed there; that would join the line to the next one.
+    if (!(event?.nativeEvent as InputEvent | undefined)?.inputType?.startsWith('delete')) keepLineBreaks(el)
     const text = readText(el)
     const { layer } = latest.current
     if (text === layer.text) return
@@ -745,6 +748,14 @@ function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside:
   if (style.color !== base.color || (!base.gradient && !photoInside)) look.style.color = style.color
   look.appendChild(letters)
   return look
+}
+
+// Every paragraph's block but the last ends with its line break (in letters or as a tag).
+function keepLineBreaks(el: HTMLElement) {
+  for (const block of el.children) {
+    if (!block.hasAttribute(PARAGRAPH) || !block.nextElementSibling?.hasAttribute(PARAGRAPH)) continue
+    if (!block.textContent?.endsWith('\n') && !(block.lastElementChild?.tagName === 'BR' && !block.lastChild?.textContent)) block.append('\n')
+  }
 }
 
 // Whether every paragraph block still holds one paragraph: each but the last ends with its line

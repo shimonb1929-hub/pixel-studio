@@ -5287,9 +5287,10 @@ export default function App() {
           const key = typingKey(textEditRef.current?.layer.text ?? '', text)
           if (cell) return setTextEdit(typeInCell(withCell(cell.table, cell.row, cell.column, text), cell.row, cell.column, textEdit.caret, cell.original), key)
           updateTextEdit((layer) => {
-            // An empty last point keeps its look only until something is typed.
+            // An empty last point keeps its look only until something is typed there.
             const { emptyEnd: _, ...typed } = layer
-            const changed = changeText(typed, { text, spans })
+            const elsewhere = layer.text.endsWith('\n') && text.endsWith('\n') && !text.startsWith(layer.text) && !layer.text.startsWith(text)
+            const changed = changeText(elsewhere ? layer : typed, { text, spans })
             return textEdit.isNew && doc ? keepOnPage(changed, doc.width) : changed
           }, key)
         },
