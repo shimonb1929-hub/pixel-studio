@@ -6,6 +6,7 @@ import type { CaptionLook, CaptionPlace, CaptionSettings, ChangeKind, LayerMotio
 // Checking the video parts of a saved project, so a damaged file can't break the app. Each returns
 // null when the value is not right.
 
+const FILE_TYPE = /^(audio|video)\/[\w.+-]+(;.*)?$/
 const SIDES: Side[] = ['left', 'right', 'top', 'bottom']
 const LOOPS: LoopKind[] = ['float', 'pulse', 'wiggle', 'turn', 'swing', 'blink', 'zoom', 'zoomout', 'panleft', 'panright']
 
@@ -55,7 +56,7 @@ export function readMotion(value: unknown): LayerMotion | null {
   if (enter === undefined || exit === undefined || loop === undefined || travel === undefined) return null
   const cut = v.cut === undefined || v.cut === null ? null : record(v.cut)
   if (cut === null ? v.cut : !seconds(cut.before) || !seconds(cut.after)) return null
-  return { start: v.start, end: v.end as number | null, enter, exit, loop, ...(travel ? { travel } : {}), ...(cut ? { cut: { before: cut.before as number, after: cut.after as number } } : {}) }
+  return { start: v.start, end: v.end as number | null, enter, exit, loop, ...(travel ? { travel } : {}), ...(cut ? { cut: { before: cut.before as number, after: cut.after as number, ...(cut.enterOver === true ? { enterOver: true as const } : {}), ...(cut.exitOver === true ? { exitOver: true as const } : {}) } } : {}) }
 }
 
 export function readScene(value: unknown): Scene | null {
@@ -75,9 +76,11 @@ export function readScene(value: unknown): Scene | null {
 // A sound as saved in a project: everything but the file itself, which comes after the pictures.
 export type SavedSound = Omit<Sound, 'data'> & { bytes: number; type: string; sameAs?: number }
 
-export const MAX_SOUNDS = 50
+export const MAX_SOUNDS = 1000
+// The most letters in one heard word.
+export const MAX_WORD = 200
 export const MAX_SOUND_BYTES = 500 * 1024 * 1024
-const MAX_SOUND_SECONDS = 6 * 3600
+const MAX_SOUND_SECONDS = 100 * 3600
 const MAX_WORDS = 50_000
 
 function readWords(value: unknown): SpokenWord[] | null {
@@ -85,10 +88,16 @@ function readWords(value: unknown): SpokenWord[] | null {
   const words: SpokenWord[] = []
   for (const w of value) {
     const r = record(w)
-    if (!r || typeof r.text !== 'string' || r.text.length > 200 || !seconds(r.start, MAX_SOUND_SECONDS) || !seconds(r.end, MAX_SOUND_SECONDS)) return null
+    if (!r || typeof r.text !== 'string' || r.text.length > MAX_WORD || !seconds(r.start, MAX_SOUND_SECONDS) || !seconds(r.end, MAX_SOUND_SECONDS)) return null
     words.push({ text: r.text, start: r.start, end: Math.max(r.start, r.end) })
   }
   return words
+}
+
+// What kind of file a sound or clip is, for saving. Some computers call sound files by other names
+// (like application/ogg), and none is needed to play them.
+export function savedType(type: string): string {
+  return FILE_TYPE.test(type) && type.length <= 100 ? type : ''
 }
 
 export function readSound(value: unknown): SavedSound | null {
@@ -97,7 +106,7 @@ export function readSound(value: unknown): SavedSound | null {
   if (!seconds(v.duration, MAX_SOUND_SECONDS) || !seconds(v.start, MAX_SOUND_SECONDS) || !seconds(v.from, MAX_SOUND_SECONDS)) return null
   if (!(v.length === null || seconds(v.length, MAX_SOUND_SECONDS)) || !seconds(v.volume, 2) || !seconds(v.fadeIn, 60) || !seconds(v.fadeOut, 60)) return null
   if (typeof v.bytes !== 'number' || !Number.isInteger(v.bytes) || v.bytes < 1 || v.bytes > MAX_SOUND_BYTES) return null
-  if (typeof v.type !== 'string' || v.type.length > 100 || (v.type && !/^(audio|video)\/[\w.+-]+(;.*)?$/.test(v.type))) return null
+  if (typeof v.type !== 'string' || v.type.length > 100 || (v.type && !FILE_TYPE.test(v.type))) return null
   const words = v.words === undefined ? undefined : readWords(v.words)
   if (words === null) return null
   if (v.lips !== undefined && (typeof v.lips !== 'string' || v.lips.length > MAX_SOUND_SECONDS * LIP_RATE || !LIP_LETTERS.test(v.lips))) return null
@@ -149,7 +158,7 @@ export function readClipFile(value: unknown): SavedClipFile | null {
   const v = record(value)
   if (!v || typeof v.id !== 'string' || !v.id || v.id.length > 100) return null
   if (typeof v.bytes !== 'number' || !Number.isInteger(v.bytes) || v.bytes < 1 || v.bytes > 4 * 1024 ** 3) return null
-  if (typeof v.type !== 'string' || v.type.length > 100 || (v.type && !/^(audio|video)\/[\w.+-]+(;.*)?$/.test(v.type))) return null
+  if (typeof v.type !== 'string' || v.type.length > 100 || (v.type && !FILE_TYPE.test(v.type))) return null
   return { id: v.id, bytes: v.bytes, type: v.type, ...(v.apart === true ? { apart: true } : {}) }
 }
 

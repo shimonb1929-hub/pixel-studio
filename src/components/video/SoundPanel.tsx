@@ -1,8 +1,9 @@
 import { AudioLines, Captions, Sparkles, CircleHelp, FileDown, Mic, Music, Scissors, Square, Trash2, Upload, Wand2 } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { createDesignId } from '../../editor/document.ts'
 import { downloadBlob } from '../../editor/io.ts'
 import type { EditorDocument } from '../../editor/types.ts'
+import { useRecorder } from '../../hooks/useRecorder.ts'
 import { language, t } from '../../i18n/i18n.ts'
 import { blockedBySomething, listenForWords } from '../../ai/speech.ts'
 import type { SpeechLanguage } from '../../ai/speechTypes.ts'
@@ -10,7 +11,7 @@ import { playedLength, soundEnd, soundLength, soundFromFile, voiceSamples } from
 import { CAPTION_LOOKS, DEFAULT_CAPTIONS, srtOf } from '../../video/captions.ts'
 import { captionLinesOf } from '../../video/frame.ts'
 import { clamp, formatTime, MAX_SCENE_SECONDS, timeline, withScene } from '../../video/motion.ts'
-import { addSound, cutSound, MAX_SOUND_FILE, MIN_SOUND_PART, removeSound, trimSound, withCaptions, withSound, withWord } from '../../video/sounds.ts'
+import { addSound, cutSound, MAX_SOUND_FILE, MIN_SOUND_PART, removeSound, startAt, trimSound, withCaptions, withSound, withWord } from '../../video/sounds.ts'
 import type { CaptionLook, CaptionPlace, Sound } from '../../video/types.ts'
 import { seconds } from '../../video/words.ts'
 import { cleanVoice, exactWords, musicFrom, soundEffect, voiceProblemText } from '../../video/voices.ts'
@@ -139,8 +140,6 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
   const [problem, setProblem] = useState<string | null>(null)
   const [listening, setListening] = useState<Listening | null>(null)
   const [speech, setSpeech] = useState<SpeechLanguage>(startingSpeech)
-  const [recording, setRecording] = useState<{ recorder: MediaRecorder; started: number } | null>(null)
-  const [recordTime, setRecordTime] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const kindRef = useRef<Sound['kind']>('music')
   const open = sounds.find((s) => s.id === openId) ?? null
@@ -158,19 +157,6 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
       return extra > 0 ? withScene(d, last.page.id, { seconds: Math.min(MAX_SCENE_SECONDS, Math.ceil((last.scene.seconds + extra + 0.5) * 10) / 10) }) : d
     })
   }
-
-  useEffect(() => {
-    if (!recording) return
-    const timer = window.setInterval(() => setRecordTime((performance.now() - recording.started) / 1000), 200)
-    return () => window.clearInterval(timer)
-  }, [recording])
-
-  // A recording still going when the panel closes is stopped (its sound is kept).
-  const recordingRef = useRef(recording)
-  useEffect(() => {
-    recordingRef.current = recording
-  }, [recording])
-  useEffect(() => () => recordingRef.current?.recorder.stop(), [])
 
   async function add(data: Blob, name: string, kind: Sound['kind']) {
     setProblem(null)
@@ -192,28 +178,11 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
     fileRef.current?.click()
   }
 
+  const recorder = useRecorder((data) => void add(data, t('My voice'), 'voice'))
+
   async function record() {
     setProblem(null)
-    let stream: MediaStream
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-    } catch {
-      setProblem(t('Pixel Studio can’t hear the microphone. Allow the microphone for this site, then try again.'))
-      return
-    }
-    const recorder = new MediaRecorder(stream)
-    const parts: Blob[] = []
-    recorder.ondataavailable = (event) => {
-      if (event.data.size) parts.push(event.data)
-    }
-    recorder.onstop = () => {
-      stream.getTracks().forEach((track) => track.stop())
-      setRecording(null)
-      if (parts.length) void add(new Blob(parts, { type: recorder.mimeType || parts[0].type }), t('My voice'), 'voice')
-    }
-    recorder.start()
-    setRecordTime(0)
-    setRecording({ recorder, started: performance.now() })
+    if (!(await recorder.start())) setProblem(t('Pixel Studio can’t hear the microphone. Allow the microphone for this site, then try again.'))
   }
 
   async function findWords(sound: Sound) {
@@ -333,7 +302,7 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
           pro={false}
           value={length ? sound.start / length : 0}
           display={formatTime(sound.start)}
-          onChange={(p) => set({ start: Math.round(p * length * 10) / 10 }, 'start')}
+          onChange={(p) => set(startAt(sound, Math.round(p * length * 10) / 10), 'start')}
         />
         <Slider
           className="mt-3"
@@ -355,7 +324,7 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
         />
         <Slider className="mt-3" label={t('Comes up softly')} help={t('Seconds it takes to come up from silent at its start.')} pro="Fade in" value={sound.fadeIn / 5} display={seconds(sound.fadeIn)} onChange={(p) => set({ fadeIn: Math.round(p * 50) / 10 }, 'fade-in')} />
         <Slider className="mt-3" label={t('Goes down softly')} help={t('Seconds it takes to go down to silent at its end.')} pro="Fade out" value={sound.fadeOut / 5} display={seconds(sound.fadeOut)} onChange={(p) => set({ fadeOut: Math.round(p * 50) / 10 }, 'fade-out')} />
-        {sound.kind === 'music' && (
+        {(sound.kind === 'music' || sound.again) && (
           <Tooltip title={t('Play it again and again')} description={t('Starts over each time it ends, until the video ends. Good for short music under a long video.')} pro="Loop" className="mt-3 flex">
             <label className="flex cursor-pointer items-center gap-2 text-[12px] text-ink-2">
               <input type="checkbox" checked={!!sound.again} onChange={(e) => set({ again: e.target.checked || undefined, until: undefined, skip: undefined }, 'again')} className="h-4 w-4 accent-[var(--color-accent)]" />
@@ -455,6 +424,7 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
         </Button>
         <Button variant="ghost" className="h-8 px-2 text-[12px]" onClick={() => {
           setOpenId(null)
+          setCutting(null)
           onChange(t('Take out the sound'), (d) => removeSound(d, sound.id))
         }}>
           <Trash2 size={14} />
@@ -498,10 +468,10 @@ export function SoundPanel({ doc, length, at, onChange }: SoundPanelProps) {
           <Upload size={14} />
           {t('Voice')}
         </Button>
-        {recording ? (
-          <Button variant="primary" className="h-9 px-2 text-[12px]" onClick={() => recording.recorder.stop()} tip={{ title: t('Stop recording'), description: t('Ends the recording and adds it to the video.') }}>
+        {recorder.on ? (
+          <Button variant="primary" className="h-9 px-2 text-[12px]" onClick={() => recorder.stop()} tip={{ title: t('Stop recording'), description: t('Ends the recording and adds it to the video.') }}>
             <Square size={12} fill="currentColor" />
-            <span dir="ltr" className="tabular-nums">{formatTime(recordTime)}</span>
+            <span dir="ltr" className="tabular-nums">{formatTime(recorder.seconds)}</span>
           </Button>
         ) : (
           <Button className="h-9 px-2 text-[12px]" onClick={() => void record()} tip={{ title: t('Record a voice'), description: t('Speak into the microphone. The voice starts where this scene starts.') }}>

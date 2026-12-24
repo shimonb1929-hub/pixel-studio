@@ -48,7 +48,7 @@ export function ClipPanel({ layer, sceneSeconds, onClip, onFitScene, onSoundApar
         display={formatTime(clip.from, true)}
         onChange={(p) => {
           const from = clamp(tenth(p), 0, end - MIN_CLIP_SECONDS)
-          onClip({ from, length: clip.length === null ? null : end - from }, t('Starts from'), 'clip-from')
+          onClip({ from, length: clip.length === null ? null : end - from }, t('Starts from'), `clip-from-${layer.id}`)
         }}
       />
       <Slider
@@ -58,7 +58,7 @@ export function ClipPanel({ layer, sceneSeconds, onClip, onFitScene, onSoundApar
         pro="Trim out"
         value={clip.duration ? end / clip.duration : 1}
         display={clip.length === null ? t('The end') : formatTime(end, true)}
-        onChange={(p) => onClip({ length: p >= 0.999 ? null : Math.max(MIN_CLIP_SECONDS, tenth(p) - clip.from) }, t('Stops at'), 'clip-to')}
+        onChange={(p) => onClip({ length: p >= 0.999 ? null : Math.max(MIN_CLIP_SECONDS, tenth(p) - clip.from) }, t('Stops at'), `clip-to-${layer.id}`)}
       />
       <Slider
         className="mt-3"
@@ -67,7 +67,7 @@ export function ClipPanel({ layer, sceneSeconds, onClip, onFitScene, onSoundApar
         pro="Speed"
         value={speedPlace(clip.speed)}
         display={speedName(clip.speed)}
-        onChange={(p) => onClip({ speed: Math.abs(p - 0.5) < 0.03 ? 1 : speedAt(p) }, t('How fast it plays'), 'clip-speed')}
+        onChange={(p) => onClip({ speed: Math.abs(p - 0.5) < 0.03 ? 1 : speedAt(p) }, t('How fast it plays'), `clip-speed-${layer.id}`)}
       />
       {clip.sound && (
         <Slider
@@ -77,7 +77,7 @@ export function ClipPanel({ layer, sceneSeconds, onClip, onFitScene, onSoundApar
           pro="Volume"
           value={clip.volume / 2}
           display={clip.volume === 0 ? t('Silent') : `${Math.round(clip.volume * 100)}%`}
-          onChange={(p) => onClip({ volume: Math.round(p * 200) / 100 }, t('How loud'), 'clip-volume')}
+          onChange={(p) => onClip({ volume: Math.round(p * 200) / 100 }, t('How loud'), `clip-volume-${layer.id}`)}
         />
       )}
       <Tooltip title={t('Play it again and again')} description={t('When the clip ends before the scene does, it starts over. Otherwise it stays on its last moment.')} pro="Loop" className="mt-3 flex">

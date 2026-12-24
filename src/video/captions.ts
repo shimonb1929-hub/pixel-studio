@@ -17,10 +17,50 @@ export interface CaptionLine {
 const HEBREW = /[֐-׿יִ-ﭏ]/
 export const isRightToLeft = (text: string) => HEBREW.test(text)
 
+// Which way a line of words reads: its first word with letters decides, as in any text.
+function lineRightToLeft(words: SpokenWord[]): boolean {
+  const first = words.find((w) => /\p{L}/u.test(w.text))
+  return !!first && isRightToLeft(first.text)
+}
+
+// The words in the order they stand from left to right. A few English words (or numbers) inside a
+// Hebrew line keep their own order, and so do Hebrew words inside an English one.
+export function wordPlaces(words: SpokenWord[], rtl: boolean): number[] {
+  const runs: { own: boolean; at: number[] }[] = []
+  words.forEach((word, i) => {
+    // A word with no letters, like a number, goes along with the words before it.
+    const own = /\p{L}/u.test(word.text) ? isRightToLeft(word.text) === rtl : (runs.at(-1)?.own ?? true)
+    const last = runs.at(-1)
+    if (last?.own === own) last.at.push(i)
+    else runs.push({ own, at: [i] })
+  })
+  const read = runs.flatMap((run) => (run.own ? run.at : run.at.reverse()))
+  return rtl ? read.reverse() : read
+}
+
 // Lines break at a pause, or when a line would be too long to read in a glance.
-export function captionLines(sound: Sound, maxLetters = 32, maxWords = 7): CaptionLine[] {
+export function captionLines(sound: Sound, maxLetters = 32, maxWords = 7, total = Infinity): CaptionLine[] {
+  // A voice that plays again and again shows its words each time round.
+  const part = playedLength(sound)
+  const until = Math.min(total, sound.until ?? total)
+  if (sound.again && part > 0 && Number.isFinite(until)) {
+    const { again: _, until: __, skip = 0, ...once } = sound
+    const lines: CaptionLine[] = []
+    for (let start = sound.start - (skip % part); start < until; start += part) {
+      const from = Math.max(0, sound.start - start)
+      const length = Math.min(part, until - start) - from
+      if (length > 0) lines.push(...captionLines({ ...once, start: start + from, from: sound.from + from, length }, maxLetters, maxWords))
+    }
+    return lines
+  }
+  const stop = sound.from + playedLength(sound)
+  // A word on the edge shows where most of it is heard, so a voice cut in two never shows it twice.
+  const heard = (w: SpokenWord) => {
+    const middle = (w.start + w.end) / 2
+    return middle >= sound.from && middle < stop
+  }
   const words = (sound.words ?? [])
-    .filter((w) => w.end > sound.from && w.start < sound.from + playedLength(sound) && w.text.trim())
+    .filter((w) => heard(w) && w.text.trim())
     .map((w) => ({ text: w.text.trim(), start: w.start - sound.from + sound.start, end: w.end - sound.from + sound.start }))
   const lines: CaptionLine[] = []
   let line: SpokenWord[] = []
@@ -41,8 +81,8 @@ export function captionLines(sound: Sound, maxLetters = 32, maxWords = 7): Capti
   return lines
 }
 
-export function allCaptionLines(sounds: Sound[] | undefined): CaptionLine[] {
-  return (sounds ?? []).filter((s) => s.kind === 'voice' && s.words?.length).flatMap((s) => captionLines(s)).sort((a, b) => a.start - b.start)
+export function allCaptionLines(sounds: Sound[] | undefined, total = Infinity): CaptionLine[] {
+  return (sounds ?? []).filter((s) => s.kind === 'voice' && s.words?.length).flatMap((s) => captionLines(s, undefined, undefined, total)).sort((a, b) => a.start - b.start)
 }
 
 // The line showing at a moment: from a moment before its first word to a moment after its last,
@@ -80,7 +120,7 @@ export function drawCaptions(ctx: CanvasRenderingContext2D, settings: CaptionSet
   ctx.font = cssFont(font)
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'left'
-  const rtl = isRightToLeft(line.words.map((w) => w.text).join(''))
+  const rtl = lineRightToLeft(line.words)
   const space = ctx.measureText(' ').width
   // One word at a time: only the word being said.
   const pop = settings.look === 'pop'
@@ -104,11 +144,11 @@ export function drawCaptions(ctx: CanvasRenderingContext2D, settings: CaptionSet
     roundRect(ctx, left - padX, -size / 2 - padY, total + padX * 2, size + padY * 2, size * 0.3)
     ctx.fill()
   }
-  // Words go left to right, or right to left for Hebrew and Yiddish.
-  let x = rtl ? -left : left
-  shown.forEach((word, i) => {
+  let x = left
+  for (const i of wordPlaces(shown, rtl)) {
+    const word = shown[i]
     const w = widths[i]
-    const wx = rtl ? x - w : x
+    const wx = x
     const said = time >= word.start
     const saying = said && time < (shown[i + 1]?.start ?? word.end + 0.3)
     ctx.direction = isRightToLeft(word.text) ? 'rtl' : 'ltr'
@@ -141,8 +181,8 @@ export function drawCaptions(ctx: CanvasRenderingContext2D, settings: CaptionSet
     ctx.fillStyle = color
     ctx.fillText(word.text, drawAt, 0)
     ctx.restore()
-    x = rtl ? x - w - space : x + w + space
-  })
+    x += w + space
+  }
   ctx.restore()
 }
 

@@ -9,7 +9,7 @@ import { addScenes, changeEverywhere, copyScene, cutScene, isVideo } from './sce
 import { soundLength } from './audio.ts'
 import { CHARACTER_PRESETS } from './character.ts'
 import { stepsOf } from './frame.ts'
-import { cutSound, linesOf, MIN_SOUND_PART, trimSound, withLine } from './sounds.ts'
+import { cutSound, linesOf, MIN_SOUND_PART, startAt, trimSound, withLine } from './sounds.ts'
 import type { Sound, VideoClip } from './types.ts'
 
 const box = { cx: 50, cy: 50, width: 20, height: 20, rotation: 0 }
@@ -78,6 +78,26 @@ describe('cutting a scene in two', () => {
     expect(second.layers[1].motion).toMatchObject({ start: 1, enter: { kind: 'pop' } })
     // What's kept in a project is read back.
     expect(readMotion(second.layers[0].motion)).toMatchObject({ cut: { before: 1, after: 0 } })
+  })
+
+  it('a move in progress goes on over the cut', () => {
+    const moving = withMotion(shape('Box'), { enter: { kind: 'slide', seconds: 2, side: 'left' }, exit: { kind: 'fade', seconds: 2 } } as never)
+    const d = design([moving])
+    for (const cut of [1, 3]) {
+      const scenes = timeline(cutScene(d, cut))
+      expect(scenes).toHaveLength(2)
+      for (const at of [0.5, 0.9, 1.1, 1.9, 2.5, 3.1, 3.9]) {
+        const scene = at < cut ? scenes[0] : scenes[1]
+        const seen = lookAt(scene.page.layers[0], at - scene.start, scene.scene.seconds, bounds, page)!
+        const meant = lookAt(moving, at, 4, bounds, page)!
+        expect(seen.dx).toBeCloseTo(meant.dx)
+        expect(seen.alpha).toBeCloseTo(meant.alpha)
+      }
+      // The way it goes on is kept in a project, and a new move plays whole.
+      const { motion } = scenes[1].page.layers[0]
+      expect(readMotion(JSON.parse(JSON.stringify(motion)))).toEqual(motion)
+      expect(withMotion(scenes[1].page.layers[0], { enter: { kind: 'fade', seconds: 1 } } as never).motion?.cut?.enterOver).toBeUndefined()
+    }
   })
 
   it('leaves a scene alone when a part would be too short', () => {
@@ -156,6 +176,12 @@ describe('sounds', () => {
     expect(soundLength({ ...music, again: true }, 60)).toBe(59)
     expect(soundLength({ ...music, again: true, until: 21 }, 60)).toBe(20)
     expect(soundLength({ ...music, again: true, start: 70 }, 60)).toBe(0)
+  })
+
+  it('that repeats up to a moment keeps its length when moved', () => {
+    const sound = { start: 1, until: 5, again: true } as Sound
+    expect(startAt(sound, 3)).toEqual({ start: 3, until: 7 })
+    expect(startAt({ start: 1 } as Sound, -2)).toEqual({ start: 0 })
   })
 
   it('is trimmed at one end while the other stays', () => {

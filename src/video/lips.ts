@@ -1,4 +1,5 @@
 import { RESTING, type CharacterLook, type CharacterMoment, type MouthShape } from './character.ts'
+import { soundLength, soundMoment } from './soundTimes.ts'
 import type { Sound } from './types.ts'
 
 // Lip sync: the mouth shape for every moment of a voice, worked out from the sound itself in the
@@ -274,13 +275,11 @@ export function characterMomentAt(settings: CharacterSettings, sounds: Sound[] |
   const still: CharacterMoment = { mouth: 'rest', blink, nod: 0, gesture: 0, turn, dip, brows: mood.brows, smile: mood.smile }
   // A voice cut in pieces goes on with whichever piece is playing.
   const pieces = settings.voice ? (sounds ?? []).filter((s) => s.kind === 'voice' && (s.id === settings.voice || s.piece === settings.voice)) : []
-  const voice = pieces.find((s) => time >= s.start && time <= s.start + (s.length ?? s.duration - s.from)) ?? pieces[0]
+  const voice = pieces.find((s) => time >= s.start && time <= s.start + soundLength(s, Infinity)) ?? pieces[0]
   if (!voice?.lips) return still
   const into = time - voice.start
-  const rest = Math.max(0, voice.duration - voice.from)
-  const played = voice.length === null ? rest : Math.min(rest, voice.length)
-  if (into < 0 || into > played) return still
-  const at = into + voice.from
+  if (into < 0 || into > soundLength(voice, Infinity)) return still
+  const at = soundMoment(voice, into)
   const talking = talkingAround(voice.lips, at)
   const face = faceAt(voice.face, at)
   return {

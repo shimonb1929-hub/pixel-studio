@@ -1,11 +1,11 @@
 import { Ellipsis, Film, LayoutTemplate, MessageCircleMore, Mic, Music, Play, Plus, Shapes } from 'lucide-react'
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { EditorDocument, Layer } from '../../editor/types.ts'
 import { pageIndex } from '../../editor/pages.ts'
 import { t } from '../../i18n/i18n.ts'
 import { clamp, formatTime, motionOf, shownSpan, timeline, videoLength } from '../../video/motion.ts'
 import { playedLength, soundLength } from '../../video/audio.ts'
-import { MIN_SOUND_PART, trimSound } from '../../video/sounds.ts'
+import { MIN_SOUND_PART, startAt, trimSound } from '../../video/sounds.ts'
 import type { LayerMotion, Sound } from '../../video/types.ts'
 import { READY_COLORS, READY_SCENES, readySceneHelp, readySceneName, type ReadySceneKind } from '../../video/readyScenes.ts'
 import { changeName, moveName, seconds } from '../../video/words.ts'
@@ -84,6 +84,7 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
   const soundSpan = Math.max(1, total, ...sounds.map((s) => s.start + soundLength(s, total)))
 
   function dragSound(event: ReactPointerEvent, sound: Sound, part: 'start' | 'end' | 'both') {
+    if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
     const track = soundTrackRef.current
@@ -96,8 +97,7 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
       const dx = ((e.clientX - startX) / width) * soundSpan * (rtl ? -1 : 1)
       const snap = (v: number) => Math.round(v / SNAP) * SNAP
       if (part === 'both') {
-        const start = Math.max(0, snap(sound.start + dx))
-        onSound(sound.id, { start, ...(sound.until ? { until: sound.until + start - sound.start } : {}) }, t('Starts at'), key)
+        onSound(sound.id, startAt(sound, snap(sound.start + dx)), t('Starts at'), key)
       } else if (sound.again) {
         // Music that repeats is made to start later or stop sooner; the part it plays stays.
         const end = sound.start + soundLength(sound, total)
@@ -122,9 +122,28 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
     window.addEventListener('pointercancel', up)
   }
   // Things on top come first, as in the Layers panel.
+  // Finished drags and keys end the same way: in the scene, in tenths of a second.
+  function showFrom(layer: Layer, start: number, end: number, key: string) {
+    const length = scene.scene.seconds
+    onMotion(layer.id, { start: Math.max(0, start), end: end >= length - 0.05 ? null : end }, t('When it shows'), key)
+  }
+
+  // The arrow keys move a bar, as dragging does.
+  function keyStep(event: ReactKeyboardEvent): number {
+    const step = event.shiftKey ? 1 : SNAP
+    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl'
+    if (event.ctrlKey || event.metaKey || event.altKey) return 0
+    if (event.key === 'ArrowUp') return step
+    if (event.key === 'ArrowDown') return -step
+    if (event.key === 'ArrowRight') return rtl ? -step : step
+    if (event.key === 'ArrowLeft') return rtl ? step : -step
+    return 0
+  }
+
   const layers = [...doc.layers].reverse().filter((l) => l.visible)
 
   function drag(event: ReactPointerEvent, layer: Layer, part: 'start' | 'end' | 'both') {
+    if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
     onPick(layer.id)
@@ -149,7 +168,7 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
         start = clamp(snap(span.start + dx), 0, length - room)
         end = start + room
       }
-      onMotion(layer.id, { start: Math.max(0, start), end: end >= length - 0.05 ? null : end }, t('When it shows'), key)
+      showFrom(layer, start, end, key)
     }
     const up = () => {
       window.removeEventListener('pointermove', move)
@@ -298,7 +317,15 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
                       aria-valuenow={span.start}
                       aria-valuetext={`${seconds(span.start)} – ${seconds(span.end)}`}
                       onPointerDown={(e) => drag(e, layer, 'both')}
-                      className={`absolute inset-y-0 flex cursor-grab overflow-hidden rounded-md ${picked ? 'bg-accent/70' : 'bg-ink-3/40'}`}
+                      onKeyDown={(e) => {
+                        const step = keyStep(e)
+                        if (!step) return
+                        e.preventDefault()
+                        const room = span.end - span.start
+                        const start = clamp(Math.round((span.start + step) * 10) / 10, 0, Math.max(0, length - room))
+                        showFrom(layer, start, start + room, `timeline-${layer.id}-keys`)
+                      }}
+                      className={`touch-pan-y absolute inset-y-0 flex cursor-grab overflow-hidden rounded-md ${picked ? 'bg-accent/70' : 'bg-ink-3/40'}`}
                       style={{ insetInlineStart: `${left}%`, width: `${width}%`, position: 'absolute' }}
                     >
                       {enter > 0 && <span className="h-full bg-accent" style={{ width: `${enter}%` }} />}
@@ -340,15 +367,12 @@ export function VideoTimeline({ doc, revision, onGoTo, onAddScene, onAddObject, 
                       aria-valuetext={formatTime(sound.start)}
                       onPointerDown={(e) => dragSound(e, sound, 'both')}
                       onKeyDown={(e) => {
-                        const step = e.shiftKey ? 1 : SNAP
-                        const rtl = getComputedStyle(e.currentTarget).direction === 'rtl'
-                        const sign = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0
-                        if (!sign) return
+                        const step = keyStep(e)
+                        if (!step) return
                         e.preventDefault()
-                        const dir = e.key === 'ArrowRight' || e.key === 'ArrowLeft' ? (rtl ? -sign : sign) : sign
-                        onSound(sound.id, { start: Math.max(0, Math.round((sound.start + dir * step) * 10) / 10) }, t('Starts at'), `timeline-sound-${sound.id}-keys`)
+                        onSound(sound.id, startAt(sound, Math.round((sound.start + step) * 10) / 10), t('Starts at'), `timeline-sound-${sound.id}-keys`)
                       }}
-                      className={`absolute inset-y-0 cursor-grab rounded-md ${sound.kind === 'music' ? 'bg-emerald-500/50' : 'bg-sky-500/60'}`}
+                      className={`absolute inset-y-0 cursor-grab touch-pan-y rounded-md ${sound.kind === 'music' ? 'bg-emerald-500/50' : 'bg-sky-500/60'}`}
                       style={{ insetInlineStart: `${(sound.start / soundSpan) * 100}%`, width: `${Math.max(1, (played / soundSpan) * 100)}%` }}
                     >
                       {sound.words?.length ? <span className="absolute inset-x-1 top-1/2 h-px -translate-y-1/2 bg-white/60" /> : null}

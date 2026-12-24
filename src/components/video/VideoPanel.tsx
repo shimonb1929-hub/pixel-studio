@@ -43,6 +43,8 @@ interface VideoPanelProps {
   doc: EditorDocument
   layer: Layer | null
   scene: TimedScene
+  // The video is playing big, over everything.
+  resting: boolean
   onMotion: (change: Partial<LayerMotion>, label: string, mergeKey?: string) => void
   onScene: (change: Partial<Scene>, label: string, mergeKey?: string) => void
   // Cuts the scene in two, `at` seconds into it.
@@ -110,7 +112,7 @@ function SidePicker({ side, out, onSide }: { side: Side; out?: boolean; onSide: 
 // The Video panel: how the picked thing comes in, goes out and moves while it shows, or, with
 // nothing picked, how long the scene is and how it changes from the scene before. A small screen
 // at the top keeps playing the scene, and plays any choice that's pointed at before it's picked.
-export function VideoPanel({ doc, layer, scene, onMotion, onScene, onCut, onEverywhere, onScenePanel, onPlay, onDownload }: VideoPanelProps) {
+export function VideoPanel({ doc, layer, scene, resting, onMotion, onScene, onCut, onEverywhere, onScenePanel, onPlay, onDownload }: VideoPanelProps) {
   const [pointed, setPointed] = useState<EditorDocument | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const box = useElementSize(boxRef)
@@ -150,7 +152,7 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onCut, onEver
               pro={false}
               value={movePosition(current.seconds)}
               display={seconds(current.seconds)}
-              onChange={(p) => onMotion({ [which]: { ...current, seconds: moveSeconds(p) } }, label, `${which}-seconds`)}
+              onChange={(p) => onMotion({ [which]: { ...current, seconds: moveSeconds(p) } }, label, `${which}-seconds-${layer?.id}`)}
             />
             {SIDED_MOVES.includes(current.kind) && <SidePicker side={current.side ?? 'left'} out={which === 'exit'} onSide={(side) => onMotion({ [which]: { ...current, side } }, label)} />}
           </>
@@ -178,7 +180,7 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onCut, onEver
             pro={false}
             value={clamp((current.seconds - 0.3) / 9.7, 0, 1)}
             display={seconds(current.seconds)}
-            onChange={(p) => onMotion({ loop: { ...current, seconds: Math.round((0.3 + p * 9.7) * 10) / 10 } }, t('Keeps moving'), 'loop-seconds')}
+            onChange={(p) => onMotion({ loop: { ...current, seconds: Math.round((0.3 + p * 9.7) * 10) / 10 } }, t('Keeps moving'), `loop-seconds-${layer?.id}`)}
           />
         )}
       </>
@@ -254,7 +256,7 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onCut, onEver
               pro={false}
               value={movePosition(current.seconds)}
               display={seconds(current.seconds)}
-              onChange={(p) => onScene({ change: { ...current, seconds: moveSeconds(p) } }, label, 'change-seconds')}
+              onChange={(p) => onScene({ change: { ...current, seconds: moveSeconds(p) } }, label, `change-seconds-${scene.page.id}`)}
             />
             {SIDED_CHANGES.includes(current.kind) && <SidePicker side={current.side ?? 'right'} onSide={(side) => onScene({ change: { ...current, side } }, label)} />}
           </>
@@ -287,7 +289,7 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onCut, onEver
         )}
       </div>
 
-      <div ref={boxRef}>{box.width > 0 && <ScenePreview key={scene.page.id} doc={pointed ?? doc} from={from} start={scene.start} to={scene.end} width={box.width} trying={!!pointed} onCut={onCut} />}</div>
+      <div ref={boxRef}>{box.width > 0 && <ScenePreview key={scene.page.id} doc={pointed ?? doc} from={from} start={scene.start} to={scene.end} width={box.width} trying={!!pointed} resting={resting} onCut={onCut} />}</div>
 
       <div className="mt-3 flex gap-2">
         <Button variant="primary" className="h-9 flex-1" onClick={onPlay} tip={{ title: t('Play the video'), description: t('Watch the whole video, big, with its sound.') }}>
@@ -322,7 +324,7 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onCut, onEver
                 pro={false}
                 value={length ? span.start / length : 0}
                 display={seconds(span.start)}
-                onChange={(p) => onMotion({ start: Math.round(p * length * 10) / 10, end: motion.end !== null ? Math.max(motion.end, Math.round(p * length * 10) / 10 + 0.1) : null }, t('When it shows'), 'start')}
+                onChange={(p) => onMotion({ start: Math.round(p * length * 10) / 10, end: motion.end !== null ? Math.max(motion.end, Math.round(p * length * 10) / 10 + 0.1) : null }, t('When it shows'), `start-${layer.id}`)}
               />
               <Slider
                 className="mt-3"
@@ -333,7 +335,7 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onCut, onEver
                 display={motion.end === null ? t('The end') : seconds(span.end)}
                 onChange={(p) => {
                   const end = Math.round(p * length * 10) / 10
-                  onMotion({ end: end >= length - 0.05 ? null : Math.max(end, span.start + 0.1) }, t('When it shows'), 'end')
+                  onMotion({ end: end >= length - 0.05 ? null : Math.max(end, span.start + 0.1) }, t('When it shows'), `end-${layer.id}`)
                 }}
               />
             </Group>
@@ -347,7 +349,7 @@ export function VideoPanel({ doc, layer, scene, onMotion, onScene, onCut, onEver
                 pro={false}
                 value={scenePosition(length, longest)}
                 display={seconds(length)}
-                onChange={(p) => onScene({ seconds: sceneSeconds(p, longest) }, t('Scene length'), 'scene-seconds')}
+                onChange={(p) => onScene({ seconds: sceneSeconds(p, longest) }, t('Scene length'), `scene-seconds-${scene.page.id}`)}
               />
             </Group>
             {scene.index > 0 ? (

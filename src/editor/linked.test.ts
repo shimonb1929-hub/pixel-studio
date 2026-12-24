@@ -42,6 +42,14 @@ describe('linked copies', () => {
     expect(a.box).toEqual({ cx: 50, cy: 50, width: 20, height: 10, rotation: 0 })
   })
 
+  it('lets each copy move in its own way in a video', () => {
+    const motion = { start: 1, end: null, enter: null, exit: null, loop: null }
+    const moved = { ...linked, layers: linked.layers.map((l) => (l.id === 'a' ? { ...l, motion } : l)) }
+    const synced = syncLinked(linked, moved)
+    expect(synced.layers.find((l) => l.id === 'a')?.motion).toEqual(motion)
+    expect(synced.layers.find((l) => l.id === 'b')?.motion).toBeUndefined()
+  })
+
   it('stops following once a copy changes on its own', () => {
     const apart = unlink(linked, ['b'])
     // A link with only one thing left is no link at all.

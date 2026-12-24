@@ -3,15 +3,17 @@ import { createCanvas, getContext2d } from '../editor/document.ts'
 import { paintPage } from '../editor/gradient.ts'
 import { layerBounds } from '../editor/objects.ts'
 import type { TransformBox } from '../editor/transform.ts'
-import type { DesignPage, EditorDocument, Layer, PixelLayer, TextLayer, TextSpan } from '../editor/types.ts'
-import { changeInto, clamp, ease, isWalk, lookAt, motionOf, sceneAt, timeline, type Look, type TimedScene } from './motion.ts'
+import type { DesignPage, EditorDocument, Layer, PixelLayer, SpanStyle, TextLayer, TextSpan } from '../editor/types.ts'
+import { changeInto, clamp, ease, isWalk, lookAt, motionOf, sceneAt, timeline, videoLength, type Look, type TimedScene } from './motion.ts'
 import { drawChange } from './changes.ts'
 import { allCaptionLines, drawCaptions, type CaptionLine } from './captions.ts'
 import type { Sound } from './types.ts'
 import { drawCharacter, CHARACTER_HEIGHT, CHARACTER_WIDTH, WALK_ROUND, type CharacterMoment } from './character.ts'
 import { characterMomentAt } from './lips.ts'
+import { markPixelsChanged } from '../editor/pixelVersion.ts'
+import { neverSharp } from '../editor/sharp.ts'
 import { clipAt } from './clipFrames.ts'
-import { isClip } from './clips.ts'
+import { insideScene, isClip } from './clips.ts'
 import { looksSame, mixBox, mixLook, moveTo, sameThings } from './glide.ts'
 import { arrangeBox } from '../editor/arrange.ts'
 
@@ -53,8 +55,10 @@ export function textPieces(text: string, words: boolean): { start: number; end: 
 
 // The text with everything from `from` on see-through, so the letters before it stay exactly where
 // they are on the finished text (wrapping, right-to-left and lining up all stay the same).
-export function hideFrom(spans: TextSpan[] | undefined, from: number, length: number): TextSpan[] {
+// `marked` is for text with a color behind its words, which hides with them.
+export function hideFrom(spans: TextSpan[] | undefined, from: number, length: number, marked = false): TextSpan[] {
   if (from >= length) return spans ?? []
+  const hidden: SpanStyle = { color: HIDDEN, ...(marked ? { highlight: null } : {}) }
   const out: TextSpan[] = []
   let at = from
   for (const span of spans ?? []) {
@@ -64,11 +68,11 @@ export function hideFrom(spans: TextSpan[] | undefined, from: number, length: nu
     }
     if (span.start < from) out.push({ ...span, end: from })
     const start = Math.max(span.start, from)
-    if (start > at) out.push({ start: at, end: start, style: { color: HIDDEN } })
-    out.push({ start, end: span.end, style: { ...span.style, color: HIDDEN } })
+    if (start > at) out.push({ start: at, end: start, style: hidden })
+    out.push({ start, end: span.end, style: { ...span.style, ...hidden } })
     at = span.end
   }
-  if (at < length) out.push({ start: at, end: length, style: { color: HIDDEN } })
+  if (at < length) out.push({ start: at, end: length, style: hidden })
   return out
 }
 
@@ -81,7 +85,8 @@ function partlyTyped(layer: TextLayer, shown: number, words: boolean): TextLayer
   const pieces = textPieces(layer.text, words)
   if (shown >= pieces.length) return layer
   const from = shown <= 0 ? 0 : pieces[shown - 1].end
-  return { ...layer, spans: hideFrom(layer.spans, from, layer.text.length) }
+  const marked = !!layer.style.highlight || !!layer.spans?.some((span) => span.style.highlight)
+  return { ...layer, spans: hideFrom(layer.spans, from, layer.text.length, marked), typedTo: from }
 }
 
 // A page with its things, as a one-page design, so drawing can use the design's own helpers.
@@ -92,14 +97,19 @@ function pageDoc(doc: EditorDocument, page: DesignPage): EditorDocument {
 // Each talking character's own picture, drawn again for every moment.
 const characterCanvases = new Map<string, HTMLCanvasElement>()
 
-// A character as he looks at a moment, at the size of his resting pixels.
-export function characterAt(layer: PixelLayer, moment: CharacterMoment, time: number): PixelLayer {
+// A character as he looks at a moment. He is drawn, not a photo, so when he shows bigger than his
+// resting pixels (`scale` screen pixels for each of the page's) he is drawn with more of them.
+export function characterAt(layer: PixelLayer, moment: CharacterMoment, time: number, scale = 1): PixelLayer {
   if (!layer.character) return layer
-  const { width, height } = layer.canvas
+  const bigger = layer.box && !layer.hide && !layer.whole ? (Math.abs(layer.box.height) * scale) / layer.canvas.height : 1
+  const detail = bigger > 1.05 ? Math.min(3, Math.ceil(bigger * 2) / 2) : 1
+  const width = Math.round(layer.canvas.width * detail)
+  const height = Math.round(layer.canvas.height * detail)
   let canvas = characterCanvases.get(layer.id)
   if (!canvas || canvas.width !== width || canvas.height !== height) {
     if (characterCanvases.size > 50) characterCanvases.clear()
     canvas = createCanvas(width, height)
+    neverSharp(canvas)
     characterCanvases.set(layer.id, canvas)
   }
   const ctx = getContext2d(canvas)
@@ -110,7 +120,14 @@ export function characterAt(layer: PixelLayer, moment: CharacterMoment, time: nu
   ctx.scale(unit, unit)
   ctx.translate((width / unit - CHARACTER_WIDTH) / 2, 0)
   drawCharacter(ctx, layer.character.look, moment, time)
+  markPixelsChanged(canvas)
   return { ...layer, canvas }
+}
+
+// How many screen pixels one of the page's takes.
+function shownScale(ctx: CanvasRenderingContext2D): number {
+  const m = ctx.getTransform()
+  return Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1
 }
 
 // His steps while he goes from side to side, in or out or along a path: they follow the ground he
@@ -144,7 +161,7 @@ function drawMoving(ctx: CanvasRenderingContext2D, doc: EditorDocument, layer: L
     layer.kind === 'text' && look.letters !== null
       ? partlyTyped(layer, look.letters, look.wordsOnly)
       : layer.kind === 'raster' && layer.character
-        ? characterAt(layer, { ...characterMomentAt(layer.character, doc.video?.sounds, time, layer.id), ...steps }, time)
+        ? characterAt(layer, { ...characterMomentAt(layer.character, doc.video?.sounds, time, layer.id), ...steps }, time, shownScale(ctx) * look.scale)
         : isClip(layer)
           ? clipAt(screen, layer, local - motionOf(layer).start)
           : layer
@@ -172,8 +189,7 @@ function drawMoving(ctx: CanvasRenderingContext2D, doc: EditorDocument, layer: L
   }
   if (look.blur > 0.3) {
     // Blur is drawn on a picture of its own, so the blur never reaches other things.
-    const m = ctx.getTransform()
-    const scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1
+    const scale = shownScale(ctx)
     const pad = look.blur * 3
     const w = Math.ceil((bounds.width + pad * 2) * scale)
     const h = Math.ceil((bounds.height + pad * 2) * scale)
@@ -204,8 +220,12 @@ function glidedThings(before: DesignPage, now: DesignPage): Map<Layer, Layer> {
 }
 
 // A thing that glided in was there already, so it doesn't come in again.
+const stayedThings = new WeakMap<Layer, Layer>()
 function without(layer: Layer): Layer {
-  return layer.motion?.enter ? { ...layer, motion: { ...layer.motion, enter: null } } : layer
+  if (!layer.motion?.enter) return layer
+  let kept = stayedThings.get(layer)
+  if (!kept) stayedThings.set(layer, (kept = { ...layer, motion: { ...layer.motion, enter: null } }))
+  return kept
 }
 
 // Draws the moment `p` of the way from one scene gliding into the next, at the page's own size.
@@ -227,7 +247,7 @@ function drawGlide(ctx: CanvasRenderingContext2D, doc: EditorDocument, before: T
   for (const layer of before.page.layers) {
     if (!layer.visible || layer.opacity <= 0 || stayed.has(layer)) continue
     const look = lookBefore(layer)
-    if (look) drawMoving(ctx, old, layer, { ...look, alpha: look.alpha * (1 - e) }, before.start + end, end, screen)
+    if (look) drawMoving(ctx, old, layer, { ...look, alpha: look.alpha * (1 - e) }, before.start + end, insideScene(end, end), screen)
   }
   for (const layer of page.layers) {
     if (!layer.visible || layer.opacity <= 0) continue
@@ -257,7 +277,7 @@ function drawGlide(ctx: CanvasRenderingContext2D, doc: EditorDocument, before: T
     else {
       // It changed as well as moved: a shape takes on its new look on top of the old one, and
       // anything else melts from one to the other.
-      at(from, a, solid * (layer.kind === 'shape' ? Math.min(1, (1 - e) * 4) : 1 - e), old, before.start + end, end)
+      at(from, a, solid * (layer.kind === 'shape' ? Math.min(1, (1 - e) * 4) : 1 - e), old, before.start + end, insideScene(end, end))
       at(thing, b, solid * e, now, scene.start + local, local)
     }
   }
@@ -279,7 +299,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, doc: EditorDocument, sc
     const layer = pairs?.has(own) ? without(own) : own
     const look = lookAt(layer, local, scene.scene.seconds, layerBounds(layer), page, textCounts(layer))
     if (!look) continue
-    drawMoving(ctx, d, layer, look, scene.start + local, local, screen, walking(layer, look, local, scene.scene.seconds, page))
+    drawMoving(ctx, d, layer, look, scene.start + local, insideScene(local, scene.scene.seconds), screen, walking(layer, look, local, scene.scene.seconds, page))
   }
 }
 
@@ -287,19 +307,17 @@ export function drawScene(ctx: CanvasRenderingContext2D, doc: EditorDocument, sc
 // differs from the video's.
 function drawSceneFitted(ctx: CanvasRenderingContext2D, doc: EditorDocument, scene: TimedScene, local: number, width: number, height: number, screen: string, before?: TimedScene, glide?: number) {
   const page = scene.page
-  const fits = Math.min(width / page.width, height / page.height)
-  // Making the size even can leave a sliver beside the page, which would show as a dark line along
-  // the edge of the video. A page of the same shape fills it instead.
-  const sliver = Math.max(width - page.width * fits, height - page.height * fits) <= 2
-  const scale = sliver ? Math.max(width / page.width, height / page.height) : fits
+  const scale = Math.min(width / page.width, height / page.height)
   const x = (width - page.width * scale) / 2
   const y = (height - page.height * scale) / 2
   ctx.save()
-  if (!sliver) {
+  // A video's sides are even numbers. A page that is off by only that fills it, with no thin black line.
+  if (x <= 1 && y <= 1) ctx.transform(width / page.width, 0, 0, height / page.height, 0, 0)
+  else {
     ctx.fillStyle = '#000000'
     ctx.fillRect(0, 0, width, height)
+    ctx.transform(scale, 0, 0, scale, x, y)
   }
-  ctx.transform(scale, 0, 0, scale, x, y)
   ctx.beginPath()
   ctx.rect(0, 0, page.width, page.height)
   ctx.clip()
@@ -330,13 +348,14 @@ function spareCanvas(key: 'a' | 'b', width: number, height: number): HTMLCanvasE
 }
 
 // Caption lines are worked out once for each set of sounds.
-const linesKept = new WeakMap<Sound[], CaptionLine[]>()
+const linesKept = new WeakMap<Sound[], { total: number; lines: CaptionLine[] }>()
 export function captionLinesOf(doc: EditorDocument): CaptionLine[] {
   const sounds = doc.video?.sounds
   if (!sounds) return []
-  let lines = linesKept.get(sounds)
-  if (!lines) linesKept.set(sounds, (lines = allCaptionLines(sounds)))
-  return lines
+  const total = videoLength(doc)
+  let kept = linesKept.get(sounds)
+  if (kept?.total !== total) linesKept.set(sounds, (kept = { total, lines: allCaptionLines(sounds, total) }))
+  return kept.lines
 }
 
 // Draws the video at `time` seconds onto the whole of `ctx`'s canvas. `screen` names where it plays,
