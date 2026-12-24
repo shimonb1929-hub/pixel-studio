@@ -212,10 +212,10 @@ function lineLooks(layer: TextLayer): LineLooks | undefined {
 
 // Where a box a story runs through starts or ends inside a paragraph: the paragraph still reads the
 // way it began, and its last line here isn't the paragraph's last.
-export function flowEdges({ flow, text }: TextLayer): Pick<LayoutSettings, 'lead' | 'goesOn' | 'continued'> {
+export function flowEdges({ flow, text }: TextLayer): Pick<LayoutSettings, 'lead' | 'goesOn' | 'continued' | 'whole'> {
   if (!flow) return {}
   const { full, start, end } = flow
-  const edges: Pick<LayoutSettings, 'lead' | 'goesOn' | 'continued'> = {}
+  const edges: Pick<LayoutSettings, 'lead' | 'goesOn' | 'continued' | 'whole'> = { whole: mainDirection(full, 'auto') }
   if (start > 0 && full[start - 1] !== '\n') {
     edges.continued = true
     const lead = firstStrongDirection(full.slice(full.lastIndexOf('\n', start - 1) + 1, start))

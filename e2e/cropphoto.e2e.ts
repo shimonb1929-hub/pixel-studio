@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { designPixel, drag, expectColor, expectDesignSize, expectPickedSize, newDesign, photoTool, screenPoint, WHITE, type Size } from './helpers.ts'
+import { designPixel, drag, expectColor, expectDesignSize, expectPickedSize, INK, newDesign, photoTool, screenPoint, turnMenu, WHITE, type Size } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [255, 0, 0]
@@ -172,4 +172,19 @@ test('several photos get round corners at once, and painting on one keeps what s
   expectColor(await designPixel(page, size, 101, 101), WHITE)
   expectColor(await designPixel(page, size, 298, 198), WHITE)
   expectColor(await designPixel(page, size, 290, 150), BLUE)
+
+  // Paint over a corner that was cut away stays, whatever is done to the photo later.
+  await drag(page, size, [
+    [102, 102],
+    [106, 102],
+  ])
+  expectColor(await designPixel(page, size, 101, 101), INK)
+  await page.keyboard.press('v')
+  // The round corners are part of the picture now, so it starts with square ones again.
+  await page.getByRole('toolbar').getByRole('button', { name: 'Round corners' }).click()
+  await expect(page.getByRole('menuitemradio', { name: 'Square corners' })).toBeChecked()
+  await page.keyboard.press('Escape')
+  await turnMenu(page, 'Flip left to right')
+  await expect.poll(async () => (await designPixel(page, size, 110, 150)).slice(0, 3)).toEqual(BLUE)
+  expectColor(await designPixel(page, size, 298, 101), INK)
 })

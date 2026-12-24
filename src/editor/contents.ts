@@ -1,6 +1,6 @@
 import { allPages, pageIndex } from './pages.ts'
 import { pageCounter } from './pageNumbers.ts'
-import { scaleOf, styledPieces } from '../text/spans.ts'
+import { hideNotes, NOTE_SIGN, scaleOf, styledPieces } from '../text/spans.ts'
 import type { DesignPage, EditorDocument, PageNumbering, TextLayer } from './types.ts'
 
 // Contents (pro: Table of Contents): a list of the headings in a design with several pages, each
@@ -30,15 +30,18 @@ interface Part {
 // A text's paragraphs with their size (the size of a paragraph's smallest words, so one big word
 // inside a sentence isn't a heading). A text all in one size is one part.
 function partsOf(layer: TextLayer): Part[] {
-  const { text, style, spans } = layer
-  if (!spans?.some((s) => s.style.scale)) return [{ text, size: style.size }]
+  const { style, spans } = layer
+  // The number of a note is no part of a heading.
+  const text = hideNotes(layer.text, spans)
+  const words = (part: string) => part.replaceAll(NOTE_SIGN, '')
+  if (!spans?.some((s) => s.style.scale)) return [{ text: words(text), size: style.size }]
   const parts: Part[] = []
   let start = 0
   for (const line of text.split('\n')) {
     const end = start + line.length
     if (line.trim()) {
-      const pieces = styledPieces(spans, style, start, end).filter((p) => text.slice(p.start, p.end).trim())
-      parts.push({ text: line, size: style.size * Math.min(...pieces.map((p) => scaleOf(p.style, style))) })
+      const pieces = styledPieces(spans, style, start, end).filter((p) => words(text.slice(p.start, p.end)).trim())
+      if (pieces.length) parts.push({ text: words(line), size: style.size * Math.min(...pieces.map((p) => scaleOf(p.style, style))) })
     }
     start = end + 1
   }

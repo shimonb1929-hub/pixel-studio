@@ -39,15 +39,19 @@ export function ContextMenu({ x, y, sections, hasDocument, onClose }: ContextMen
       if (!menuRef.current?.contains(event.target as Node)) onClose()
     }
     const close = () => onClose()
+    // In a small window the menu itself scrolls.
+    const onWheel = (event: WheelEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) onClose()
+    }
     window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('resize', close)
     window.addEventListener('blur', close)
-    window.addEventListener('wheel', close, { passive: true })
+    window.addEventListener('wheel', onWheel, { passive: true })
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('resize', close)
       window.removeEventListener('blur', close)
-      window.removeEventListener('wheel', close)
+      window.removeEventListener('wheel', onWheel)
     }
   }, [onClose])
 

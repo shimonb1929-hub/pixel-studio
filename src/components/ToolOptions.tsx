@@ -1233,7 +1233,7 @@ function RoundMenu({ controls: { value, circle, onChange, onCircle } }: { contro
               const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])
               const index = items.indexOf(document.activeElement as HTMLElement)
               if (index < 0) return
-              const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+              const step = arrowStep(event.key)
               if (step === 0) return
               event.preventDefault()
               event.stopPropagation()

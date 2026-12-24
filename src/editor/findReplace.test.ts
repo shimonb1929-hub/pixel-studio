@@ -154,4 +154,13 @@ describe('changing words everywhere', () => {
     expect(count).toBe(2)
     for (const layer of next.layers) expect((layer as TextLayer).flow!.full).toBe('three two three')
   })
+
+  it('finds whole words with the number of a note after them, and leaves the numbers alone', () => {
+    const spans = [{ start: 7, end: 8, style: { raise: 'up' as const, note: 'n' } }]
+    const doc = design([text('a', 'One two1 three', { spans })])
+    expect(countFound(doc, 'two', { matchCase: false, wholeWords: true }).count).toBe(1)
+    expect(countFound(doc, '1', loose).count).toBe(0)
+    const { doc: next } = replaceEverywhere(doc, 'two', 'twenty', { matchCase: false, wholeWords: true })
+    expect(next.layers[0]).toMatchObject({ text: 'One twenty1 three', spans: [{ start: 10, end: 11, style: { note: 'n' } }] })
+  })
 })

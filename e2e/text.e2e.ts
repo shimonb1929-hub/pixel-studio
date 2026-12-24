@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, drag, newDesign, screenPoint, type Size, fromMenu } from './helpers.ts'
+import { clickAt, drag, newDesign, screenPoint, type Size, fromMenu, typedWords } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const layerNames = (page: Page) => page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: / }).allTextContents()
@@ -650,9 +650,9 @@ test('room between paragraphs shows while typing exactly as on the design, Hebre
   // Backspace at the start of a paragraph joins it to the one before, here the empty one.
   await page.keyboard.press('Home')
   await page.keyboard.press('Backspace')
-  await expect.poll(() => box.evaluate((el) => el.textContent)).toBe('שבת שלום, ניפגש ב-10:00\nEnglish (3 numbers).\nפסקה אחרונה בסוף')
+  await expect.poll(() => typedWords(box)).toBe('שבת שלום, ניפגש ב-10:00\nEnglish (3 numbers).\nפסקה אחרונה בסוף')
   await page.keyboard.insertText('א')
-  await expect.poll(() => box.evaluate((el) => el.textContent)).toBe('שבת שלום, ניפגש ב-10:00\nEnglish (3 numbers).\nאפסקה אחרונה בסוף')
+  await expect.poll(() => typedWords(box)).toBe('שבת שלום, ניפגש ב-10:00\nEnglish (3 numbers).\nאפסקה אחרונה בסוף')
   const typed = (await box.boundingBox())!
   const height = Math.round(typed.height)
   expect(height).toBeGreaterThan(before * 1.5)
@@ -692,7 +692,7 @@ for (const [language, words] of [
     await page.keyboard.press('Control+Home')
     await page.keyboard.insertText(language === 'English' ? 'A' : 'ו')
     await expect(page.locator('[data-drop-cap]')).toHaveText(language === 'English' ? 'A' : 'ו')
-    await expect.poll(() => box.evaluate((el) => el.textContent)).toBe(`${language === 'English' ? 'A' : 'ו'}${words} סוף`)
+    await expect.poll(() => typedWords(box)).toBe(`${language === 'English' ? 'A' : 'ו'}${words} סוף`)
     const typed = (await box.boundingBox())!
     const height = Math.round(typed.height)
     const whileTyping = await shot(page, size, 44, 44, 292, height - 8)
@@ -1007,6 +1007,53 @@ test('a word a phone keyboard is still putting together shows whole, and is kept
   expect(await layerNames(page)).toEqual(['שלום'])
 })
 
+// The lines in the typing box, for text whose lines have blocks of their own.
+const typedLines = (page: Page) => typingBox(page).evaluate((el) => [...el.querySelectorAll(':scope > [data-paragraph]')].map((line) => line.textContent?.replace('\n', '')))
+
+test('a phone keyboard types Hebrew on the second line, and not onto the end of the first', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 300, 100)
+  await page.keyboard.type('שלום')
+  await page.keyboard.press('Enter')
+  const keyboard = await page.context().newCDPSession(page)
+  for (const text of ['ע', 'עו', 'עול', 'עולם']) await keyboard.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+  await expect.poll(() => typedLines(page)).toEqual(['שלום', 'עולם'])
+  await keyboard.send('Input.insertText', { text: 'עולם' })
+  await expect.poll(() => typedLines(page)).toEqual(['שלום', 'עולם'])
+})
+
+test('typing on an empty line between lines of Hebrew stays on that line', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 300, 100)
+  for (const key of ['א', 'Enter', 'Enter', 'ב', 'ArrowUp']) await (key.length > 1 ? page.keyboard.press(key) : page.keyboard.type(key))
+  await page.keyboard.type('שלום')
+  await expect.poll(() => typedLines(page)).toEqual(['א', 'שלום', 'ב'])
+  // A picked line that goes takes its own line break along, and no other.
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Shift+Home')
+  await page.keyboard.type('ג')
+  await expect.poll(() => typedLines(page)).toEqual(['גשלום', 'ב'])
+})
+
+test('a list that was ended stays ended after typing higher up', async ({ page }) => {
+  const size = await newDesign(page)
+  await page.keyboard.press('t')
+  await clickAt(page, size, 60, 100)
+  await textPanel(page).getByRole('radio', { name: 'Dots', exact: true }).click()
+  await page.keyboard.type('one')
+  for (const key of ['Enter', 'Enter', 'Control+Home']) await page.keyboard.press(key)
+  await page.keyboard.type('X')
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type('plain')
+  await expect.poll(() => typedLines(page)).toEqual(['Xone', 'plain'])
+  // The line after the list starts at the edge, with no room for a dot.
+  const rooms = await typingBox(page).evaluate((el) => [...el.querySelectorAll<HTMLElement>(':scope > [data-paragraph]')].map((line) => parseFloat(getComputedStyle(line).paddingLeft) > 0))
+  expect(rooms).toEqual([true, false])
+})
+
 test('the size box can be emptied to type a new size', async ({ page }) => {
   const size = await newDesign(page)
   await page.keyboard.press('t')
@@ -1166,7 +1213,7 @@ for (const [way, wrapped] of [['in a box', true], ['on lines of their own', fals
     await expect(box).toBeFocused()
     await page.keyboard.press('End')
     await page.keyboard.insertText('!')
-    await expect.poll(() => box.evaluate((el) => el.textContent)).toBe([...lines.slice(0, 3), 'The family!'].join('\n'))
+    await expect.poll(() => typedWords(box)).toBe([...lines.slice(0, 3), 'The family!'].join('\n'))
 
     const typed = (await box.boundingBox())!
     // The big words make their own lines taller, so the text is taller than four lines (or more, wrapped).
@@ -1240,4 +1287,34 @@ test('undo while typing takes back the last thing done, looks and lists too, and
   // Finished, all of it is one step of the design.
   await page.keyboard.press('Control+z')
   await expect(page.getByRole('button', { name: 'Layer: Hello world!' })).toHaveCount(0)
+})
+
+test('a font that takes a while to load goes on the words it was chosen for', async ({ page }) => {
+  const size = await newDesign(page, 600, 400)
+  let letGo = () => {}
+  const wait = new Promise<void>((resolve) => (letGo = resolve))
+  await page.route(/fredoka.*\.woff2/, async (route) => {
+    await wait
+    await route.continue()
+  })
+  for (const [words, y] of [['First', 60], ['Second', 260]] as const) {
+    await page.keyboard.press('t')
+    await clickAt(page, size, 60, y)
+    await page.keyboard.type(words)
+    await page.keyboard.press('Escape')
+  }
+  const layer = (name: string) => page.getByRole('button', { name: `Layer: ${name}` })
+  await layer('First').click()
+  await textPanel(page).getByRole('button', { name: 'Font: Heebo' }).click()
+  await textPanel(page).getByRole('option', { name: 'Fredoka' }).click()
+  await layer('Second').click()
+  const loaded = page.waitForResponse(/fredoka.*latin-wght.*\.woff2/)
+  letGo()
+  await (await loaded).finished()
+  // Time for the font to go on the words.
+  await page.waitForTimeout(500)
+  await layer('First').click()
+  await expect(textPanel(page).getByRole('button', { name: 'Font: Fredoka' })).toBeVisible()
+  await layer('Second').click()
+  await expect(textPanel(page).getByRole('button', { name: 'Font: Heebo' })).toBeVisible()
 })

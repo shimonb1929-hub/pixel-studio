@@ -199,6 +199,10 @@ test('any layer can be locked so it stays put', async ({ page }) => {
   await expect(page.getByText('“Rectangle 1” is locked. Click its lock in the Layers panel to unlock it first.')).toBeVisible()
   expectColor(await designPixel(page, size, 105, 150), BLUE)
   expectColor(await designPixel(page, size, 205, 150), WHITE)
+  // Cut leaves it alone as well.
+  await page.keyboard.press('Control+x')
+  await expect(page.getByRole('button', { name: 'Unlock Rectangle 1' })).toBeVisible()
+  expectColor(await designPixel(page, size, 150, 150), BLUE)
   // Unlocking from the settings bar lets it move again.
   await page.getByRole('toolbar').getByRole('button', { name: 'Unlock' }).click()
   await drag(page, size, [

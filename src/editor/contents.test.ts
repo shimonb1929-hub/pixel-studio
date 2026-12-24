@@ -51,4 +51,12 @@ describe('contents list', () => {
     const list = goToPage(next, 0).layers.find((l) => l.id === 'list') as TextLayer
     expect(list.text).toBe('New … 2')
   })
+
+  it('leaves the numbers of notes out of the headings', () => {
+    const words = `Chapter one1\n${body}`
+    const note = { raise: 'up' as const, note: 'n' }
+    const long = text('a', words, 20, 120, { spans: [{ start: 0, end: 11, style: { scale: 2 } }, { start: 11, end: 12, style: note }] })
+    const short = text('b', 'Chapter two2', 40, 20, { spans: [{ start: 11, end: 12, style: note }] })
+    expect(headingsOf(design([long, short])).map((h) => h.text)).toEqual(['Chapter two', 'Chapter one'])
+  })
 })

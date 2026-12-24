@@ -1,7 +1,10 @@
-import { drawLayer } from './compose.ts'
+import { isNeutral } from './adjust.ts'
+import { renderAdjusted } from './adjustSession.ts'
+import { adjustedLayer, drawLayer } from './compose.ts'
 import { createCanvas, getContext2d } from './document.ts'
+import { boxOf } from './documentOps.ts'
 import { paintPage } from './gradient.ts'
-import { photoPlacement, withPixels } from './objects.ts'
+import { layerPixels, photoPlacement, withPixels } from './objects.ts'
 import { cachedContentBounds } from './pixels.ts'
 import { bestWindow, SALIENCY_SIDE, saliencyMap, slideFor, type SaliencyMap } from './saliency.ts'
 import { pixelVersion } from './pixelVersion.ts'
@@ -9,7 +12,7 @@ import { findTilt, STRAIGHTEN_SIDE, type Tilt } from './straighten.ts'
 import { frameRect, needsTrim, quarterTurn, straightenedBox, trimmedSize } from './straightenBox.ts'
 import type { TiltRequest, TiltResponse } from './straightenWorker.ts'
 import { boxFromRect, type TransformBox } from './transform.ts'
-import type { EditorDocument, PhotoFill, PixelLayer } from './types.ts'
+import type { EditorDocument, PhotoFill, PixelLayer, Point } from './types.ts'
 
 // The two photo helpers put to work on real pictures: Straighten and smart crop. The math lives in
 // straighten.ts and saliency.ts; this file shrinks pictures for them and applies what they find.
@@ -105,7 +108,8 @@ export function straightenLayer(layer: PixelLayer, degrees: number, page: { widt
   if (!boxed || degrees === 0) return layer
   const box = boxed.box
   const turned = straightenedBox(box, degrees)
-  if (!needsTrim(turned, frameRect(box), page)) return { ...boxed, box: turned }
+  // Round corners and faded edges stay at the photo's frame, also when that is the whole page.
+  if (!boxed.round && !boxed.hide && !needsTrim(turned, frameRect(box), page)) return { ...boxed, box: turned }
   const source = preview ?? boxed.canvas
   const size = trimmedSize(box, source.width, source.height, degrees)
   const canvas = createCanvas(size.width, size.height)
@@ -123,6 +127,38 @@ export function straightenLayer(layer: PixelLayer, degrees: number, page: { widt
   ctx.drawImage(source, -source.width / 2, -source.height / 2)
   ctx.restore()
   return { ...boxed, canvas, box: { ...box, rotation: quarterTurn(box.rotation) } }
+}
+
+// --- Putting a photo inside something ---
+
+// What goes inside a shape or words when a photo on the design is put there, and where it was: it
+// looks the way it did, with its adjustments, mirrored the same way, and faded parts still faded.
+export function photoToPutInside(doc: EditorDocument, photo: PixelLayer, target: { box: TransformBox }): { canvas: HTMLCanvasElement; middle: Point; width: number; height: number } {
+  let { canvas } = photo
+  let box = boxOf(photo)
+  if (photo.hide) {
+    const plain = adjustedLayer(doc, photo) ?? layerPixels(photo)
+    canvas = plain.canvas
+    box = boxFromRect({ x: plain.x, y: plain.y, width: canvas.width, height: canvas.height })
+  } else if (photo.adjust && !isNeutral(photo.adjust)) {
+    // At the photo's own detail, on a design just as much bigger.
+    const k = canvas.width / Math.abs(box.width)
+    const plain: PixelLayer = { ...photo, canvas, x: 0, y: 0, box: null }
+    canvas = renderAdjusted({ ...doc, width: doc.width * k, height: doc.height * k, selection: null }, plain, photo.adjust, { x: 0, y: 0, width: canvas.width, height: canvas.height }, 1)
+  }
+  // Inside something mirrored, the photo is shown mirrored with it.
+  const flipX = box.width < 0 !== target.box.width < 0
+  const flipY = box.height < 0 !== target.box.height < 0
+  if (flipX || flipY) {
+    const mirrored = createCanvas(canvas.width, canvas.height)
+    const ctx = getContext2d(mirrored)
+    ctx.save()
+    ctx.setTransform(flipX ? -1 : 1, 0, 0, flipY ? -1 : 1, flipX ? canvas.width : 0, flipY ? canvas.height : 0)
+    ctx.drawImage(canvas, 0, 0)
+    ctx.restore()
+    canvas = mirrored
+  }
+  return { canvas, middle: { x: box.cx, y: box.cy }, width: Math.abs(box.width), height: Math.abs(box.height) }
 }
 
 // --- Smart crop ---

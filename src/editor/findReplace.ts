@@ -1,4 +1,4 @@
-import { replaceSpans } from '../text/spans.ts'
+import { hideNotes, replaceSpans } from '../text/spans.ts'
 import { changeStories } from '../text/textFlow.ts'
 import { changeText, textName } from '../text/textLayer.ts'
 import { allPages, mapPages } from './pages.ts'
@@ -62,7 +62,8 @@ export function findIn(text: string, pattern: RegExp): { start: number; end: num
 
 // The text with every found word changed, and the looks moved along with the letters.
 export function replaceIn(text: string, spans: TextSpan[] | undefined, style: TextStyle, pattern: RegExp, replacement: string): { text: string; spans?: TextSpan[]; count: number } | null {
-  const found = findIn(text, pattern)
+  // The numbers of notes aren't part of the words they stand after.
+  const found = findIn(hideNotes(text, spans), pattern)
   if (found.length === 0) return null
   let next = ''
   let at = 0
@@ -83,8 +84,8 @@ function countOn(layers: Layer[], pattern: RegExp): number {
     if (layer.kind === 'text' && !layer.pageNumber) {
       const { flow } = layer
       // Words that run on from one box into the next count where they start.
-      if (flow) count += findIn(flow.full, pattern).filter((f) => f.start >= flow.start && f.start < flow.end).length
-      else count += findIn(layer.text, pattern).length
+      if (flow) count += findIn(hideNotes(flow.full, flow.looks), pattern).filter((f) => f.start >= flow.start && f.start < flow.end).length
+      else count += findIn(hideNotes(layer.text, layer.spans), pattern).length
     } else if (layer.kind === 'table') for (const cell of layer.cells.flat()) count += findIn(cell, pattern).length
   }
   return count

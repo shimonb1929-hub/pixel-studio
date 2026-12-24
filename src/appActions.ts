@@ -13,7 +13,7 @@ import { hasPageNumbers } from './editor/everyPage.ts'
 import type { LineUpEdge } from './editor/organize.ts'
 import type { MatchSide } from './editor/matchSize.ts'
 import { canPickLike, type LikeBy } from './editor/similar.ts'
-import type { EditorDocument, ToolId } from './editor/types.ts'
+import type { EditorDocument, Layer, ToolId } from './editor/types.ts'
 import { shortcut } from './keys.ts'
 import { TEXT_KINDS, type TextKind } from './text/presets.ts'
 import { runsOffPage } from './text/fillPages.ts'
@@ -230,7 +230,11 @@ const NOTHING_SELECTED = msg('Select an area first, with the Select tool.')
 // come from this one list.
 export function buildActions({ doc, undoLabel, redoLabel, organize, view }: ActionState, c: AppCommands): Action[] {
   const active = doc ? activeLayer(doc) : undefined
-  const activeIndex = doc && active ? doc.layers.indexOf(active) : -1
+  // Where what's picked already is. With several things picked, only when all of them are there.
+  const pickedIds = organize.picked ?? (active ? [active.id] : [])
+  const allPicked = (layers: Layer[]) => pickedIds.length > 0 && layers.every((l) => pickedIds.includes(l.id))
+  const atFront = doc && allPicked(doc.layers.slice(-pickedIds.length)) ? (organize.picked ? t('They are already at the front.') : t('This layer is already at the front.')) : undefined
+  const atBack = doc && allPicked(doc.layers.slice(0, pickedIds.length)) ? (organize.picked ? t('They are already at the back.') : t('This layer is already at the back.')) : undefined
   const noLayerPicked = doc && !active ? t('Pick something on your design first.') : undefined
   const noSelection = doc && !doc.selection ? t(NOTHING_SELECTED) : undefined
   const onlyPage = doc && pageCount(doc) < 2 ? t('This design has only one page.') : undefined
@@ -870,7 +874,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['move layer up', 'raise', 'front', 'arrange', 'order', 'on top', 'over'],
       shortcut: shortcut('mod', ']'),
       needsDocument: true,
-      disabledReason: noLayerPicked ?? (doc && activeIndex === doc.layers.length - 1 ? t('This layer is already at the front.') : undefined),
+      disabledReason: noLayerPicked ?? atFront,
       run: c.layerUp,
     },
     {
@@ -881,7 +885,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['move layer down', 'lower', 'back', 'behind', 'arrange', 'order', 'under'],
       shortcut: shortcut('mod', '['),
       needsDocument: true,
-      disabledReason: noLayerPicked ?? (activeIndex === 0 ? t('This layer is already at the back.') : undefined),
+      disabledReason: noLayerPicked ?? atBack,
       run: c.layerDown,
     },
     {
@@ -904,7 +908,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['front', 'top', 'on top', 'over everything', 'arrange', 'order', 'raise'],
       shortcut: shortcut('mod', 'shift', ']'),
       needsDocument: true,
-      disabledReason: noLayerPicked ?? (doc && activeIndex === doc.layers.length - 1 ? t('This layer is already at the front.') : undefined),
+      disabledReason: noLayerPicked ?? atFront,
       run: c.layerToFront,
     },
     {
@@ -916,7 +920,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       keywords: ['back', 'bottom', 'behind everything', 'arrange', 'order', 'lower'],
       shortcut: shortcut('mod', 'shift', '['),
       needsDocument: true,
-      disabledReason: noLayerPicked ?? (activeIndex === 0 ? t('This layer is already at the back.') : undefined),
+      disabledReason: noLayerPicked ?? atBack,
       run: c.layerToBack,
     },
     {

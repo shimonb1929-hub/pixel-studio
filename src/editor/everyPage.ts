@@ -1,4 +1,5 @@
 import { createId } from './document.ts'
+import { tidyGroups } from './layers.ts'
 import { pageNumberText } from './pageNumbers.ts'
 import { pageIndex } from './pages.ts'
 import { changeText } from '../text/textLayer.ts'
@@ -111,7 +112,8 @@ export function syncEveryPage(doc: EditorDocument): EditorDocument {
     if (!pageChanged) return page
     changed = true
     const activeLayerId = kept.some((l) => l.id === page.activeLayerId) ? page.activeLayerId : (kept.at(-1)?.id ?? '')
-    return { ...page, layers: kept, activeLayerId }
+    // What was grouped with something taken off every page may be on its own now.
+    return { ...page, layers: tidyGroups({ ...doc, layers: kept }).layers, activeLayerId }
   })
   return changed ? { ...doc, layers, pages: nextPages } : doc
 }

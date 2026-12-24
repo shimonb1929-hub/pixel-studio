@@ -64,7 +64,7 @@ export function withBox(layer: Layer, box: TransformBox, scale = 1): Layer {
     const outline = layer.outline && { ...layer.outline, width: layer.outline.width * scale }
     return { ...layer, box, outline }
   }
-  if (layer.kind === 'table') return { ...layer, box, style: { ...layer.style, size: layer.style.size * scale }, columnWidths: layer.columnWidths.map((w) => w * scale), padding: layer.padding * scale, lines: { ...layer.lines, width: layer.lines.width * scale } }
+  if (layer.kind === 'table') return { ...layer, box, style: { ...layer.style, size: layer.style.size * scale }, columnWidths: layer.columnWidths.map((w) => w * scale), padding: layer.padding * scale, ...(layer.rowHeight ? { rowHeight: layer.rowHeight * scale } : {}), lines: { ...layer.lines, width: layer.lines.width * scale } }
   if (layer.kind === 'text') return { ...layer, box, style: { ...layer.style, size: layer.style.size * scale }, ...(layer.flow ? { flow: { ...layer.flow, height: layer.flow.height * scale } } : {}) }
   return { ...layer, box }
 }
@@ -96,7 +96,7 @@ export function resizeDocument(doc: EditorDocument, width: number, height: numbe
 }
 
 // Shadows, a pattern's little shapes and the space text keeps grow with the layer they are on.
-function withLooksScaled(layer: Layer, scale: number): Layer {
+export function withLooksScaled(layer: Layer, scale: number): Layer {
   const next = { ...layer }
   if (next.effects) next.effects = scaleEffects(next.effects, scale)
   if (next.textWrap) next.textWrap = { ...next.textWrap, gap: next.textWrap.gap * scale }
