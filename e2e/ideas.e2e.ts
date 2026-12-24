@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { clickAt, designPixel, expectColor, expectDesignSize, fromMenu, newDesign } from './helpers.ts'
 import { describeProblems, findFitProblems } from './fit.ts'
+import { addBallPhoto, AI_TIMEOUT, BALL, SKY } from './aiPhoto.ts'
 import { expect, test } from './setup.ts'
 
 // Show me ideas: one photo, and what it could become. The test pictures are drawn in code from plain
@@ -146,6 +147,40 @@ test('making a poster from a photo opens a new design in the picked colors, all 
   for (const name of ['Photo', 'The big day', 'Sunday, June 14 · 7:00 PM']) await expect(page.getByRole('button', { name: `Layer: ${name}` })).toBeVisible()
 })
 
+test('lifting the main thing out: alone on a color, and in a layout of its own', async ({ page }) => {
+  test.setTimeout(AI_TIMEOUT + 60_000)
+  const size = await newDesign(page)
+  await addBallPhoto(page)
+  await page.keyboard.press('v')
+  await clickAt(page, size, 200, 150)
+  const open = () => page.getByRole('region', { name: 'Photo', exact: true }).getByRole('button', { name: 'Show me ideas' }).click()
+  await open()
+  const dialog = ideas(page)
+  const cut = dialog.getByRole('region', { name: 'Lift the main thing out' })
+  await cut.getByRole('button', { name: 'Find the main thing' }).click()
+  await expect(dialog.getByRole('img', { name: 'Larger preview of On a plain color' })).toBeVisible({ timeout: AI_TIMEOUT })
+  await expect(dialog.getByRole('button', { name: 'Stand-out poster' })).toBeVisible()
+  await cut.getByRole('button', { name: 'Only it in color' }).click()
+  await dialog.getByRole('button', { name: 'Use this one' }).click()
+  // The sky is gray and the ball is still red, as two things that can each be picked.
+  await expect.poll(async () => {
+    const [r, , b] = await designPixel(page, size, 60, 50)
+    return Math.abs(r - b)
+  }).toBeLessThan(4)
+  expectColor(await designPixel(page, size, 200, 150), BALL)
+  await expect(page.getByRole('button', { name: 'Layer: Background' })).toBeVisible()
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await designPixel(page, size, 60, 50))[2]).toBeGreaterThan(SKY[2] - 5)
+
+  await open()
+  await cut.getByRole('button', { name: 'Find the main thing' }).click()
+  await dialog.getByRole('button', { name: 'Sticker post' }).click({ timeout: AI_TIMEOUT })
+  await dialog.getByRole('button', { name: 'Use this one' }).click()
+  await expectDesignSize(page, 1080, 1080)
+  await expect(page.getByRole('button', { name: 'Layer: Photo' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Layer: Big news!' })).toBeVisible()
+})
+
 test('words in the photo layouts never run into each other or off the page, in any language', async ({ page }) => {
   for (const lang of ['en', 'he', 'yi', 'es', 'fr']) {
     await page.evaluate((l) => localStorage.setItem('pixel-studio-language', l), lang)
@@ -153,10 +188,10 @@ test('words in the photo layouts never run into each other or off the page, in a
     await expect(page.getByRole('main').getByRole('button').first()).toBeVisible()
     const problems = await page.evaluate(async () => {
       const at = (path: string) => import(/* @vite-ignore */ path)
-      const { PHOTO_LAYOUTS, buildPhotoLayout } = (await at('/src/layouts/photoLayouts.ts')) as typeof import('../src/layouts/photoLayouts.ts')
+      const { CUT_LAYOUTS, PHOTO_LAYOUTS, buildPhotoLayout } = (await at('/src/layouts/photoLayouts.ts')) as typeof import('../src/layouts/photoLayouts.ts')
       const { LAYOUT_COLORS, loadLayoutFonts } = (await at('/src/layouts/layouts.ts')) as typeof import('../src/layouts/layouts.ts')
       const found: string[] = []
-      for (const layout of PHOTO_LAYOUTS) {
+      for (const layout of [...CUT_LAYOUTS, ...PHOTO_LAYOUTS]) {
         await loadLayoutFonts(layout)
         for (const [width, height] of [[1600, 700], [700, 1600]]) {
           const doc = buildPhotoLayout(layout, LAYOUT_COLORS[0], { width, height, adjust: null, fill: () => ({ kind: 'none' }) })

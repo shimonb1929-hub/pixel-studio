@@ -1,6 +1,7 @@
 import { createCanvas, getContext2d } from '../editor/document.ts'
 import { backgroundBlurSigma, blurredBackground, edgeSoftness, softMask } from './blurBackground.ts'
-import { AI_PICTURE_SIDE, findThing, type FoundMask } from './segment.ts'
+import { findMainThingIn } from './mainThing.ts'
+import { AI_PICTURE_SIDE, type FoundMask } from './segment.ts'
 
 // Finding the main thing in a photo and drawing it with the background blurred behind it.
 
@@ -27,9 +28,7 @@ export async function findMainThing(source: HTMLCanvasElement, key: string): Pro
     ctx.drawImage(source, 0, 0, width, height)
     return ctx.getImageData(0, 0, width, height)
   }
-  // A box just inside the edges asks for the main thing in the photo.
-  const inset = Math.max(1, Math.round(Math.min(width, height) * 0.01))
-  return findThing(`${key}:${width}x${height}`, picture, [], [inset, inset, width - inset, height - inset])
+  return findMainThingIn(`${key}:${width}x${height}`, picture, width, height)
 }
 
 // The main thing's soft edge as a picture (see-through where the background is), the size of the

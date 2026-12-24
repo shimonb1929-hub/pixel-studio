@@ -182,6 +182,7 @@ import { layerVersion, pixelVersion } from './editor/pixelVersion.ts'
 import { combineFound, maskToOps } from './ai/maskSelection.ts'
 import { refineEdge } from './ai/refineEdge.ts'
 import { findSky } from './editor/sky.ts'
+import { findMainThingIn } from './ai/mainThing.ts'
 import { AI_PICTURE_SIDE, aiTrouble, findThing, onAiProgress, prepareThing } from './ai/segment.ts'
 import { useBlurBackground } from './ai/useBlurBackground.ts'
 import { PictureHelper, type PictureHelperKind } from './components/PictureHelpers.tsx'
@@ -2940,7 +2941,7 @@ export default function App() {
       try {
         await loadLayoutFonts(idea.layout)
         const photo = uprightPhoto(layer)
-        const next = buildPhotoLayout(idea.layout, colors, layoutPhoto(photo.canvas, idea.adjust), uniqueName(idea.name, await savedNames()))
+        const next = buildPhotoLayout(idea.layout, colors, layoutPhoto(photo.canvas, idea.adjust, { cut: idea.cut?.(photo.canvas) }), uniqueName(idea.name, await savedNames()))
         await leaveDesign(() => {
           setTool('move')
           showDocument(next)
@@ -2951,7 +2952,7 @@ export default function App() {
       }
       return
     }
-    const boxed = layer?.kind === 'raster' ? boxedLayer(layer) : null
+    const boxed = layer?.kind === 'raster' ? boxedLayer(idea.upright ? uprightPhoto(layer) : layer) : null
     if (!layer || !boxed) return
     if (idea.then === 'upscale') return setPictureHelper({ kind: 'upscale', layerId })
     try {
@@ -2967,7 +2968,7 @@ export default function App() {
         const bytes = layers.reduce((sum, l) => (l.kind === 'raster' && l.canvas !== boxed.canvas ? sum + canvasBytes(l.canvas) : sum), 0)
         editor.change(idea.name, (d) => ({ ...d, layers: d.layers.flatMap((l) => (l.id === layerId ? layers : [l])) }), { bytes })
       }
-      inform(t('“{name}” is on your photo. Undo takes it back, and Adjust changes how much.', { name: idea.name }))
+      inform(idea.row === 'cut' ? t('“{name}” is on your photo. Undo takes it back.', { name: idea.name }) : t('“{name}” is on your photo. Undo takes it back, and Adjust changes how much.', { name: idea.name }))
     } catch (e) {
       problem(errorMessage(e))
     }
@@ -3818,9 +3819,7 @@ export default function App() {
       setNotice({ message: t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }), tone: 'info' }),
     )
     try {
-      // A box just inside the edges asks for the main thing in the photo.
-      const inset = Math.max(1, Math.round(Math.min(width, height) * 0.01))
-      const found = await findThing(key, picture, [], [inset, inset, width - inset, height - inset])
+      const found = await findMainThingIn(key, picture, width, height)
       // The photo was cropped, changed or taken away meanwhile: it starts again with the photo as it is now.
       const now = current()?.layers.find((l) => l.id === layerId)
       if (now?.kind !== 'raster') return setNotice(null)

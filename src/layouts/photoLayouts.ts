@@ -1,5 +1,6 @@
-import { getContext2d, createCanvas } from '../editor/document.ts'
+import { createCanvas, getContext2d } from '../editor/document.ts'
 import { hexToLab, labToHex, type PaletteColor } from '../editor/palette.ts'
+import { cachedContentBounds } from '../editor/pixels.ts'
 import { contrastRatio } from '../editor/readable.ts'
 import { boxedLayer, photoOnMainThing, previewCopy } from '../editor/smartPhoto.ts'
 import type { PixelLayer } from '../editor/types.ts'
@@ -312,6 +313,73 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
   },
 ])
 
+// Layouts where the photo's main thing stands out from the page, without its background.
+export const CUT_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
+  {
+    id: 'poster-cut',
+    name: msg('Stand-out poster'),
+    use: msg('The main thing bursts out of a big circle, with a strong title below.'),
+    ...A3,
+    colors: 'sunny',
+    styles: {
+      title: { name: msg('Title'), font: SANS, size: 0.125, weight: 900, color: 'main', lineHeight: 1 },
+      subtitle: { name: msg('Subtitle'), font: SANS, size: 0.04, weight: 500, color: 'ink', lineHeight: 1.3 },
+      details: { name: msg('Details'), font: SANS, size: 0.036, weight: 700, color: 'onMain', lineHeight: 1.3 },
+    },
+    draw: (k) => {
+      k.oval(k.start(0.9), 0.07, 0.3, 0.3, { fill: 'accent' })
+      k.oval(k.start(0.09), 0.6, 0.16, 0.16, { fill: 'accent' })
+      k.oval(0.5, 0.37, 0.84, 0.84)
+      k.thing(0.5, 0.36, 0.92, 0.86, 'floating')
+      k.text('title', t('The big day'), { oneLine: true, y: 0.755, width: 0.9 })
+      k.text('subtitle', t('Something special is coming. Tell everyone!'), { oneLine: true, y: 0.835, width: 0.88 })
+      k.rect(0.5, 0.945, 1, 0.11 * tall(A3))
+      k.text('details', t('Sunday, June 14 · 7:00 PM'), { y: 0.945, width: 0.88 })
+    },
+  },
+  {
+    id: 'post-cut',
+    name: msg('Sticker post'),
+    use: msg('The main thing as a big sticker on a strong color, for sharing.'),
+    width: 1080,
+    height: 1080,
+    colors: 'lavender',
+    styles: {
+      title: { name: msg('Title'), font: ROUND, size: 0.11, weight: 800, color: 'onMain', lineHeight: 1 },
+      subtitle: { name: msg('Subtitle'), font: ROUND, size: 0.04, weight: 500, color: 'onMain', lineHeight: 1.3 },
+    },
+    draw: (k) => {
+      k.rect(0.5, 0.5, 1, 1)
+      k.star(0.5, 0.37, 0.8, { fill: 'accent', sides: 12, rotation: 8 })
+      k.thing(0.5, 0.375, 0.76, 0.6, 'sticker')
+      k.text('title', t('Big news!'), { oneLine: true, y: 0.82, width: 0.9 })
+      k.text('subtitle', t('Something special is coming. Tell everyone!'), { oneLine: true, y: 0.92, width: 0.9 })
+    },
+  },
+  {
+    id: 'flyer-cut',
+    name: msg('Product flyer'),
+    use: msg('The main thing on a clean page, with a badge and a table of prices.'),
+    ...A4,
+    colors: 'sky',
+    styles: {
+      title: { name: msg('Title'), font: SERIF, size: 0.105, weight: 800, color: 'main', lineHeight: 1.05 },
+      badge: { name: msg('Badge'), font: SANS, size: 0.055, weight: 900, color: 'onMain', lineHeight: 1 },
+      list: { name: msg('List'), font: SANS, size: 0.034, weight: 500, color: 'ink', lineHeight: 1.25 },
+      details: { name: msg('Details'), font: SANS, size: 0.032, weight: 500, color: 'ink', lineHeight: 1.35 },
+    },
+    draw: (k) => {
+      k.rect(0.5, 0.22, 1, 0.44 * tall(A4), { fill: 'soft' })
+      k.thing(0.5, 0.245, 0.8, 0.56, 'soft-shadow')
+      k.oval(k.start(0.84), 0.09, 0.2, 0.2)
+      k.text('badge', t('New'), { oneLine: true, x: k.start(0.84), y: 0.09, width: 0.17 })
+      k.text('title', t('Just arrived'), { oneLine: true, y: 0.53, width: 0.88 })
+      k.table('list', [[t('What'), t('Price')], [t('Small'), '$10'], [t('Medium'), '$15'], [t('Large'), '$20']], { x: 0.5, y: 0.6, width: 0.8, columns: [3, 1] })
+      k.text('details', t('Garden Hall, 12 Oak Street'), { y: 0.93, width: 0.84 })
+    },
+  },
+])
+
 // --- The photo ---
 
 // A photo as it stands on the page: a quarter turn or a flip done to it is done to its pixels too.
@@ -329,18 +397,31 @@ export function uprightPhoto(layer: PixelLayer): PixelLayer {
   ctx.rotate((turns * Math.PI) / 2)
   ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1)
   ctx.drawImage(source, -source.width / 2, -source.height / 2)
-  return { ...layer, canvas, x: 0, y: 0, box: { cx: canvas.width / 2, cy: canvas.height / 2, width: canvas.width, height: canvas.height, rotation: 0 }, hide: null }
+  const [width, height] = [Math.abs(box.width), Math.abs(box.height)]
+  // The same place on the page, with only what is left of its turn.
+  const upright = { cx: box.cx, cy: box.cy, width: turns % 2 ? height : width, height: turns % 2 ? width : height, rotation: box.rotation - (Math.round(box.rotation / (Math.PI / 2)) * Math.PI) / 2 }
+  return { ...layer, canvas, box: upright, hide: null }
+}
+
+// A cut-out without the empty room around it.
+function trimmed(cut: HTMLCanvasElement): HTMLCanvasElement {
+  const bounds = cachedContentBounds({ canvas: cut, x: 0, y: 0 } as PixelLayer)
+  if (!bounds) return cut
+  const canvas = createCanvas(bounds.width, bounds.height)
+  getContext2d(canvas).drawImage(cut, -bounds.x, -bounds.y)
+  return canvas
 }
 
 // A photo for a layout. `full` is the photo itself when `canvas` is a small copy for a preview, so
-// both show the same part of it.
-export function layoutPhoto(canvas: HTMLCanvasElement, adjust: PixelLayer['adjust'], full = canvas): LayoutPhoto {
+// both show the same part of it. `cut` is the photo without its background, for the layouts that use it.
+export function layoutPhoto(canvas: HTMLCanvasElement, adjust: PixelLayer['adjust'], { full = canvas, cut }: { full?: HTMLCanvasElement; cut?: HTMLCanvasElement | null } = {}): LayoutPhoto {
   // Many small copies of a photo (labels) share one copy of about the size they need, so the design stays light.
   let little: HTMLCanvasElement | null = null
   return {
     width: canvas.width,
     height: canvas.height,
     adjust,
+    ...(cut ? { thing: trimmed(cut) } : {}),
     fill: (width, height) => {
       const needed = Math.max(width, height) * 2.5
       const tiny = Math.max(width, height) < 700 && Math.min(canvas.width, canvas.height) > needed

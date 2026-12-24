@@ -1,15 +1,18 @@
 import { ChevronDown, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { EditorDocument, PixelLayer } from '../editor/types.ts'
+import { aiTrouble, onAiProgress, type FoundMask } from '../ai/segment.ts'
 import { extractPalette } from '../editor/palette.ts'
 import { smallPixels } from '../editor/smartPhoto.ts'
 import { adjustedLayer } from '../editor/compose.ts'
 import { useFontsVersion } from '../hooks/useFontsVersion.ts'
 import { useMediaQuery } from '../hooks/useMediaQuery.ts'
 import { t, useLanguage } from '../i18n/i18n.ts'
-import { factsOf, FIRST_IDEAS, fixesFor, IDEA_ROWS, looksFor, makeIdeas, photoPage, smallPhoto, type BoxedPhoto, type Idea, type IdeaRow, type PhotoFacts } from '../ideas/photoIdeas.ts'
-import { LAYOUT_COLORS, loadLayoutFonts, type LayoutColors, type LayoutPlan } from '../layouts/layouts.ts'
-import { buildPhotoLayout, layoutPhoto, PHOTO_LAYOUTS, photoColors, uprightPhoto } from '../layouts/photoLayouts.ts'
+import { cutFrom } from '../ai/cutOut.ts'
+import { cutIdeas, findForIdeas } from '../ideas/cutIdeas.ts'
+import { factsOf, FIRST_IDEAS, fixesFor, IDEA_ROWS, looksFor, makeIdeas, photoPage, smallPhoto, type BoxedPhoto, type Idea, type IdeaRow, type MakeIdea, type PhotoFacts } from '../ideas/photoIdeas.ts'
+import { LAYOUT_COLORS, loadLayoutFonts, type LayoutColors } from '../layouts/layouts.ts'
+import { buildPhotoLayout, CUT_LAYOUTS, layoutPhoto, PHOTO_LAYOUTS, photoColors, uprightPhoto } from '../layouts/photoLayouts.ts'
 import { ColorSets, DesignPreview } from './LayoutsDialog.tsx'
 import { Tooltip } from './Tooltip.tsx'
 import { Button } from './ui.tsx'
@@ -30,6 +33,25 @@ function asItLooks(small: BoxedPhoto): HTMLCanvasElement {
   return adjustedLayer(photoPage(small, [small]), small)?.canvas ?? small.canvas
 }
 
+// The row for lifting the main thing out, before the AI has looked for it.
+function LiftOut({ label, description, working, share, trouble, onFind }: { label: string; description: string; working?: boolean; share?: number; trouble?: string; onFind: () => void }) {
+  const loading = working && share !== undefined && share < 1
+  return (
+    <section aria-label={label}>
+      <h3 className="text-[14px] font-semibold text-ink">{label}</h3>
+      <p className="text-[12px] text-ink-2">{description}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-line p-3">
+        <Button className="h-10 px-4" disabled={working} onClick={onFind} tip={{ title: t('Find the main thing'), description: t('Looks for what your photo is of, then shows ideas with it on its own.'), pro: 'Select Subject' }}>
+          {working ? t('Finding the main thing…') : t('Find the main thing')}
+        </Button>
+        <p role="status" className="min-w-0 flex-1 basis-48 text-[12px] text-ink-2">
+          {trouble ?? (loading ? t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }) : working ? '' : t('The first time, this gets the AI from this site (about 40 MB). After that it works without internet too.'))}
+        </p>
+      </div>
+    </section>
+  )
+}
+
 // Show me ideas: one photo, and rows of what it could become, each shown on the photo itself. Tap one
 // to see it large; nothing changes until "Use this one".
 export function IdeasDialog({ photo: layer, onUse, onClose }: IdeasDialogProps) {
@@ -43,6 +65,9 @@ export function IdeasDialog({ photo: layer, onUse, onClose }: IdeasDialogProps) 
   const [pickedId, setPickedId] = useState<string | null>(null)
   const [before, setBefore] = useState(false)
   const [colorsId, setColorsId] = useState('photo')
+  // The main thing in the photo: looked for only when asked, since the AI is a big download the first time.
+  const [cut, setCut] = useState<{ found?: FoundMask; working?: boolean; share?: number; trouble?: string }>({})
+  const goneRef = useRef(false)
   const [open, setOpen] = useState<Partial<Record<IdeaRow, boolean>>>({})
 
   // As it stands on the page: turned and mirrored the way it is there.
@@ -51,7 +76,7 @@ export function IdeasDialog({ photo: layer, onUse, onClose }: IdeasDialogProps) 
   useEffect(() => {
     const dialog = ref.current
     if (dialog && !dialog.open) dialog.showModal()
-    for (const layout of PHOTO_LAYOUTS) void loadLayoutFonts(layout)
+    for (const layout of [...CUT_LAYOUTS, ...PHOTO_LAYOUTS]) void loadLayoutFonts(layout)
   }, [])
 
   useEffect(() => {
@@ -64,16 +89,14 @@ export function IdeasDialog({ photo: layer, onUse, onClose }: IdeasDialogProps) 
     }
   }, [photo])
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const ideas = useMemo((): Idea[] => (facts ? [...fixesFor(facts, photo.adjust), ...looksFor(facts, photo.adjust), ...makeIdeas(facts, photo.adjust)] : []), [facts, photo, language])
   const tiny = useMemo(() => smallPhoto(photo, TILE_SIDE), [photo])
   const big = useMemo(() => smallPhoto(photo, BIG_SIDE), [photo])
-  const picked = ideas.find((idea) => idea.id === pickedId) ?? ideas[0]
 
+  // The photo as it is in the things made with it.
   const [tinyLook, bigLook] = useMemo(() => {
-    const adjust = ideas.find((idea) => idea.row === 'make')?.adjust ?? photo.adjust
+    const adjust = facts ? makeIdeas(facts, photo.adjust)[0].adjust : photo.adjust
     return [asItLooks({ ...tiny, adjust }), asItLooks({ ...big, adjust })]
-  }, [ideas, photo, tiny, big])
+  }, [facts, photo, tiny, big])
   const colorSets = useMemo(
     () => [photoColors(extractPalette(smallPixels(tinyLook, 160).data)), ...LAYOUT_COLORS],
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -81,9 +104,42 @@ export function IdeasDialog({ photo: layer, onUse, onClose }: IdeasDialogProps) 
   )
   const colors = colorSets.find((set) => set.id === colorsId) ?? colorSets[0]
 
+  const ideas = useMemo(
+    (): Idea[] => (facts ? [...fixesFor(facts, photo.adjust), ...looksFor(facts, photo.adjust), ...(cut.found ? cutIdeas(cut.found, colorSets[0]) : []), ...makeIdeas(facts, photo.adjust, cut.found && ((canvas) => cutFrom(canvas, cut.found!)))] : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [facts, photo, cut.found, colorSets, language],
+  )
+  const picked = ideas.find((idea) => idea.id === pickedId) ?? ideas[0]
+
+  useEffect(() => {
+    goneRef.current = false
+    return () => {
+      goneRef.current = true
+    }
+  }, [])
+  async function findIt() {
+    setCut({ working: true })
+    const stop = onAiProgress((share) => !goneRef.current && setCut({ working: true, share }))
+    let next: typeof cut
+    try {
+      const found = await findForIdeas(photo.canvas)
+      next = found ? { found } : { trouble: t('The AI could not tell what the main thing in this photo is. The other ideas still work.') }
+    } catch (error) {
+      next = { trouble: aiTrouble(error, t("The AI couldn't start. Check that you're online, then try again.")) }
+    } finally {
+      stop()
+    }
+    if (goneRef.current) return
+    setCut(next)
+    if (next.found) {
+      setPickedId('cut-color')
+      setBefore(false)
+    }
+  }
+
   const [tiles, shownBig] = useMemo(() => {
-    const made = (layout: LayoutPlan, canvas: HTMLCanvasElement) => buildPhotoLayout(layout, colors, layoutPhoto(canvas, null, photo.canvas))
-    const shownBy = (idea: Idea, small: typeof tiny, look: HTMLCanvasElement): EditorDocument => (idea.row === 'make' ? made(idea.layout, look) : photoPage(small, idea.change(small, small.canvas)))
+    const made = (idea: MakeIdea, canvas: HTMLCanvasElement) => buildPhotoLayout(idea.layout, colors, layoutPhoto(canvas, null, { full: photo.canvas, cut: idea.cut?.(canvas) }))
+    const shownBy = (idea: Idea, small: typeof tiny, look: HTMLCanvasElement): EditorDocument => (idea.row === 'make' ? made(idea, look) : photoPage(small, idea.change(small, small.canvas), idea.backdrop))
     return [new Map(ideas.map((idea) => [idea.id, shownBy(idea, tiny, tinyLook)])), picked && !before ? shownBy(picked, big, bigLook) : photoPage(big, [big])]
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ideas, picked, before, tiny, big, tinyLook, bigLook, colors, photo, fonts])
@@ -156,6 +212,7 @@ export function IdeasDialog({ photo: layer, onUse, onClose }: IdeasDialogProps) 
             {facts &&
               IDEA_ROWS.map((row) => {
                 const all = ideas.filter((idea) => idea.row === row.value)
+                if (row.value === 'cut' && !cut.found) return <LiftOut key={row.value} label={row.label} description={row.description} {...cut} onFind={() => void findIt()} />
                 if (all.length === 0) return null
                 const shown = open[row.value] ? all : all.slice(0, FIRST_IDEAS)
                 return (

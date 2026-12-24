@@ -11,7 +11,7 @@ vi.mock('../text/textLayer.ts', () => ({
 }))
 
 const { LAYOUT_COLORS, buildLayout } = await import('./layouts.ts')
-const { PHOTO_LAYOUTS, buildPhotoLayout, photoColors } = await import('./photoLayouts.ts')
+const { CUT_LAYOUTS, PHOTO_LAYOUTS, buildPhotoLayout, photoColors } = await import('./photoLayouts.ts')
 const { contrastRatio } = await import('../editor/readable.ts')
 
 const canvas = {} as HTMLCanvasElement
@@ -38,6 +38,19 @@ describe('layouts around a photo', () => {
           expect(box.cy + box.height / 2).toBeLessThan(doc.height)
         }
       }
+    })
+  }
+
+  for (const layout of CUT_LAYOUTS) {
+    it(`${layout.id} holds the main thing once, kept in its own shape`, () => {
+      expect(buildLayout(layout).layers.some((l) => l.kind === 'raster')).toBe(false)
+      const thing = { width: 300, height: 100 } as HTMLCanvasElement
+      const doc = buildPhotoLayout(layout, LAYOUT_COLORS[0], { ...photo(4, 3), thing })
+      const things = doc.layers.filter((l) => l.kind === 'raster')
+      expect(things).toHaveLength(1)
+      const box = things[0].box!
+      expect(box.width / box.height).toBeCloseTo(3)
+      expect(box.width).toBeLessThan(doc.width)
     })
   }
 

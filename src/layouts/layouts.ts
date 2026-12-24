@@ -1,4 +1,5 @@
 import { createDesignId, createId } from '../editor/document.ts'
+import { EFFECT_LOOKS, effectUnit } from '../editor/effects.ts'
 import { nextNumberedName } from '../editor/fileNames.ts'
 import { newStyleId } from '../editor/designStyles.ts'
 import { newTable, shareColumns, tableTexts, withCell } from '../editor/table.ts'
@@ -103,6 +104,9 @@ export interface LayoutKit {
   table: (style: string, rows: string[][], options: { x: number; y: number; width: number; columns: number[] }) => void
   // The photo a layout is made around, in a shape. Nothing is drawn in a layout without a photo.
   photo: (x: number, y: number, width: number, height: number, options?: ShapeOptions & { round?: boolean }) => void
+  // The photo's main thing without its background, as big as fits in this room and standing on the
+  // bottom of it. Only in layouts made for it.
+  thing: (x: number, y: number, width: number, height: number, effects: string) => void
   // How tall the whole photo is when it is `width` wide, as a share of the page's height, kept
   // between two limits so there is always room for the words.
   photoHeight: (width: number, least: number, most: number) => number
@@ -117,6 +121,8 @@ export interface LayoutPhoto {
   // The photo filling a shape of this size, showing its main thing.
   fill: (width: number, height: number) => ShapeFill
   adjust: ShapeLayer['adjust']
+  // Its main thing cut out, with no empty edges, once it was found.
+  thing?: HTMLCanvasElement
 }
 
 export interface LayoutInfo extends LayoutPlan {
@@ -501,6 +507,26 @@ export function buildLayout(layout: LayoutPlan, chosen: string | LayoutColors = 
     },
     photo: (x, y, w, h, options = {}) => {
       if (photo) shape(options.round ? 'ellipse' : 'rectangle', x, y, w, h, options, photo.fill(w * W, h * W), { name: nextNumberedName(t('Photo'), layers.map((l) => l.name)), adjust: photo.adjust })
+    },
+    thing: (x, y, w, h, effects) => {
+      const canvas = photo?.thing
+      if (!canvas) return
+      const scale = Math.min((w * W) / canvas.width, (h * W) / canvas.height)
+      const [width, height] = [canvas.width * scale, canvas.height * scale]
+      layers.push({
+        id: createId('layer'),
+        kind: 'raster',
+        name: t('Photo'),
+        visible: true,
+        locked: false,
+        opacity: 1,
+        adjust: photo.adjust,
+        effects: EFFECT_LOOKS.find((look) => look.id === effects)!.effects(effectUnit(W, H)),
+        canvas,
+        x: 0,
+        y: 0,
+        box: { cx: x * W, cy: y * H + (h * W - height) / 2, width, height, rotation: 0 },
+      })
     },
     photoHeight: (width, least, most) => Math.min(most, Math.max(least, photo ? (width * W * photo.height) / photo.width / H : least)),
     start: (x) => (rtl ? 1 - x : x),
