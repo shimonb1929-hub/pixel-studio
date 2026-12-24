@@ -156,14 +156,17 @@ export function asCircle(layer: PixelLayer): PixelLayer {
 // around its main thing where its shape is different, and can be cropped again to show another part.
 export function swapPhoto(layer: PixelLayer, canvas: HTMLCanvasElement, name: string): PixelLayer {
   const place = photoFrame(layer)
-  if (!place) return layer
+  const old = boxedLayer(layer)
+  if (!place || !old) return layer
   const k = Math.max(place.width / canvas.width, place.height / canvas.height)
-  const { whole: _, character: __, ...rest } = layer
+  const { whole: _, character: __, ...rest } = old
   const full: Boxed = { ...rest, name, canvas, box: { ...place, width: canvas.width * k, height: canvas.height * k } }
   const frame = smartPhotoFrame(full, place.width / place.height, full.box)
   const cropped = partOf(full, framedPixels(full, frame))
   // Whole pixels can be a hair off the old shape; the photo fills exactly the same place.
-  return { ...cropped, box: place }
+  const swapped = { ...cropped, box: place }
+  // The new photo isn't mirrored like the old one may have been, but the same side stays faded.
+  return old.hide ? { ...swapped, hide: refitHide(old.hide, layerFrame(old), layerFrame(swapped)) } : swapped
 }
 
 // The photo filling a place exactly, cropped around its main thing. It can be cropped again to show
