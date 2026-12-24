@@ -1,7 +1,8 @@
 import { createDesignId, createId } from '../editor/document.ts'
 import { nextNumberedName } from '../editor/fileNames.ts'
 import { newStyleId } from '../editor/designStyles.ts'
-import type { EditorDocument, Layer, SavedTextStyle, ShapeGeometry, ShapeLayer, ShapeType, TextLayer, TextStyle } from '../editor/types.ts'
+import { newTable, shareColumns, tableTexts, withCell } from '../editor/table.ts'
+import type { EditorDocument, Layer, SavedTextStyle, ShapeFill, ShapeGeometry, ShapeLayer, ShapeType, TextLayer, TextStyle } from '../editor/types.ts'
 import { fitText, textName } from '../text/textLayer.ts'
 import { loadFont } from '../text/fonts.ts'
 import { isRtl, live, msg, t } from '../i18n/i18n.ts'
@@ -57,6 +58,8 @@ interface StyleSpec {
 }
 
 interface ShapeOptions {
+  // Shapes and words with the same word here are linked: change one and the others change with it.
+  linked?: string
   fill?: ColorRole | null
   outline?: { color: ColorRole; width: number } | null
   corners?: number
@@ -67,6 +70,7 @@ interface ShapeOptions {
 }
 
 interface TextOptions {
+  linked?: string
   // Where the middle of the text goes, as shares of the page's width and height.
   x?: number
   y: number
@@ -88,13 +92,36 @@ export interface LayoutKit {
   star: (x: number, y: number, size: number, options?: ShapeOptions) => void
   line: (x: number, y: number, length: number, color: ColorRole, width: number, rotation?: number) => void
   text: (style: string, words: string, options: TextOptions) => void
+  // A color that comes in softly over what is behind it, from nothing at `from` to solid at `to`
+  // (shares of the page's height), as wide as the page.
+  fade: (from: number, to: number, color: ColorRole) => void
+  // A table with its top at `y`: a heading row first, and columns as wide as their shares.
+  table: (style: string, rows: string[][], options: { x: number; y: number; width: number; columns: number[] }) => void
+  // The photo a layout is made around, in a shape. Nothing is drawn in a layout without a photo.
+  photo: (x: number, y: number, width: number, height: number, options?: ShapeOptions & { round?: boolean }) => void
+  // How tall the whole photo is when it is `width` wide, as a share of the page's height, kept
+  // between two limits so there is always room for the words.
+  photoHeight: (width: number, least: number, most: number) => number
   // A position from the side the language starts from.
   start: (x: number) => number
 }
 
-export interface LayoutInfo {
-  id: string
+// The photo a layout is made around.
+export interface LayoutPhoto {
+  width: number
+  height: number
+  // The photo filling a shape of this size, showing its main thing.
+  fill: (width: number, height: number) => ShapeFill
+  adjust: ShapeLayer['adjust']
+}
+
+export interface LayoutInfo extends LayoutPlan {
   kind: LayoutKind
+}
+
+// What a layout is drawn from.
+export interface LayoutPlan {
+  id: string
   name: string
   use: string
   width: number
@@ -358,8 +385,8 @@ function styleOf(spec: StyleSpec, colors: LayoutColors, width: number): TextStyl
 
 // Draws a layout as a design: every part a shape or a text, on a page of its colors. `id` is
 // the new design's id.
-export function buildLayout(layout: LayoutInfo, colorsId = layout.colors, name = layout.name, id = createDesignId()): EditorDocument {
-  const colors = layoutColors(colorsId)
+export function buildLayout(layout: LayoutPlan, chosen: string | LayoutColors = layout.colors, name = layout.name, id = createDesignId(), photo?: LayoutPhoto): EditorDocument {
+  const colors = typeof chosen === 'string' ? layoutColors(chosen) : chosen
   const { width: W, height: H } = layout
   const rtl = isRtl()
   const layers: Layer[] = []
@@ -379,7 +406,14 @@ export function buildLayout(layout: LayoutInfo, colorsId = layout.colors, name =
     return styleIds.get(key)!
   }
 
-  function shape(type: ShapeType, x: number, y: number, w: number, h: number, options: ShapeOptions = {}) {
+  const links = new Map<string, string>()
+  const linkFor = (key: string | undefined) => {
+    if (!key) return {}
+    if (!links.has(key)) links.set(key, createId('link'))
+    return { linked: links.get(key)! }
+  }
+
+  function shape(type: ShapeType, x: number, y: number, w: number, h: number, options: ShapeOptions = {}, fill?: ShapeFill, more: Partial<ShapeLayer> = {}) {
     const geometry: ShapeGeometry = { type, corners: options.corners ?? 0, sides: options.sides ?? (type === 'star' ? 5 : 6), arrow: false }
     const names = layers.map((l) => l.name)
     const layer: ShapeLayer = {
@@ -390,8 +424,10 @@ export function buildLayout(layout: LayoutInfo, colorsId = layout.colors, name =
       opacity: options.opacity ?? 1,
       box: { cx: x * W, cy: y * H, width: w * W, height: h * W, rotation: ((options.rotation ?? 0) * Math.PI) / 180 },
       geometry,
-      fill: options.fill === null ? { kind: 'none' } : { kind: 'color', color: colors[options.fill ?? 'main'] },
+      fill: fill ?? (options.fill === null ? { kind: 'none' } : { kind: 'color', color: colors[options.fill ?? 'main'] }),
       outline: options.outline ? { color: colors[options.outline.color], width: Math.max(1, Math.round(options.outline.width * W)) } : null,
+      ...linkFor(options.linked),
+      ...more,
     }
     layers.push(layer)
   }
@@ -434,12 +470,29 @@ export function buildLayout(layout: LayoutInfo, colorsId = layout.colors, name =
         style,
         wrap: true,
         styleId,
+        ...linkFor(options.linked),
       }
       const fitted = fitText(layer)
       layers.push({ ...fitted, box: { ...fitted.box, cx, cy } })
       // The style keeps how its texts line up.
       saved.style = { ...saved.style, align: style.align }
     },
+    fade: (from, to, color) => {
+      const stop = (at: number, opacity: number) => ({ at, opacity, color: colors[color] })
+      shape('rectangle', 0.5, (from + to) / 2, 1, ((to - from) * H) / W, {}, { kind: 'gradient', gradient: { type: 'linear', angle: 90, stops: [stop(0, 0), stop(0.55, 0.6), stop(1, 1)] } })
+    },
+    table: (key, rows, { x, y, width, columns }) => {
+      const style = styles.find((s) => s.id === styleFor(key))!.style
+      let table = newTable(rows.length, columns.length, { x: x * W, y: y * H }, width * W, { ...style, align: 'auto' }, rtl, t('Table'))
+      rows.forEach((row, i) => row.forEach((words, c) => (table = withCell(table, i, c, words))))
+      const looks = { ...table, header: colors.main, stripes: colors.soft, background: colors.paper, padding: Math.round(style.size * 0.6), lines: { ...table.lines, color: colors.soft } }
+      const shaped = shareColumns(looks, columns)
+      layers.push({ ...shaped, box: { ...shaped.box, cx: x * W, cy: y * H + Math.abs(shaped.box.height) / 2 } })
+    },
+    photo: (x, y, w, h, options = {}) => {
+      if (photo) shape(options.round ? 'ellipse' : 'rectangle', x, y, w, h, options, photo.fill(w * W, h * W), { name: nextNumberedName(t('Photo'), layers.map((l) => l.name)), adjust: photo.adjust })
+    },
+    photoHeight: (width, least, most) => Math.min(most, Math.max(least, photo ? (width * W * photo.height) / photo.width / H : least)),
     start: (x) => (rtl ? 1 - x : x),
   }
   layout.draw(kit)
@@ -450,7 +503,8 @@ export function buildLayout(layout: LayoutInfo, colorsId = layout.colors, name =
 const SHAPE_WORDS: Record<ShapeType, string> = { rectangle: msg('Rectangle'), ellipse: msg('Oval'), polygon: msg('Polygon'), star: msg('Star'), line: msg('Line'), path: msg('Drawn shape') }
 
 // Loads the fonts a layout's words use, so its texts are measured with their real letters.
-export async function loadLayoutFonts(layout: LayoutInfo): Promise<void> {
+export async function loadLayoutFonts(layout: LayoutPlan): Promise<void> {
   const doc = buildLayout(layout)
-  await Promise.all(doc.layers.map((layer) => (layer.kind === 'text' ? loadFont(layer.style, layer.text) : null)))
+  const texts = doc.layers.flatMap((layer) => (layer.kind === 'text' ? [layer] : layer.kind === 'table' ? tableTexts(layer) : []))
+  await Promise.all(texts.map((text) => loadFont(text.style, text.text)))
 }
