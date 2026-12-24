@@ -670,9 +670,14 @@ function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, bas
     const parts = blocks ? (whole.match(/[^\n]*\n|[^\n]+/g) ?? []) : [whole]
     let at = piece.start
     for (const part of parts) {
-      into.appendChild(pieceNode(part, piece.style, base, photoInside, at, tabs, hyphens, evenRows))
+      // A block ends with a line break tag. With a break in its letters, a phone keyboard's word typed
+      // at the start of the next block jumped back to the end of this one.
+      const ends = blocks && part.endsWith('\n')
+      const node = pieceNode(ends ? part.slice(0, -1) : part, piece.style, base, photoInside, at, tabs, hyphens, evenRows)
+      if (!ends || node.textContent || node instanceof HTMLElement) into.appendChild(node)
+      if (ends) (node instanceof HTMLElement ? node : into).appendChild(document.createElement('br'))
       at += part.length
-      if (blocks && part.endsWith('\n')) {
+      if (ends) {
         if (gap > 0) into.style.marginBottom = `${gap}px`
         paragraph(at)
       }
@@ -750,11 +755,13 @@ function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside:
   return look
 }
 
-// Every paragraph's block but the last ends with its line break (in letters or as a tag).
+// Every paragraph's block but the last ends with its line break.
 function keepLineBreaks(el: HTMLElement) {
   for (const block of el.children) {
     if (!block.hasAttribute(PARAGRAPH) || !block.nextElementSibling?.hasAttribute(PARAGRAPH)) continue
-    if (!block.textContent?.endsWith('\n') && !(block.lastElementChild?.tagName === 'BR' && !block.lastChild?.textContent)) block.append('\n')
+    let last: Node = block
+    while (last.lastChild) last = last.lastChild
+    if (last.nodeName !== 'BR' && !last.textContent?.endsWith('\n')) block.append(document.createElement('br'))
   }
 }
 
@@ -762,9 +769,14 @@ function keepLineBreaks(el: HTMLElement) {
 // break and has no other, and nothing was typed outside them.
 function paragraphsHold(el: HTMLElement): boolean {
   const blocks = [...el.childNodes]
-  return blocks.every((node, i) => {
-    if (!(node instanceof HTMLElement) || !node.hasAttribute(PARAGRAPH)) return false
-    const text = lettersIn(node).text
+  if (!blocks.every((node) => node instanceof HTMLElement && node.hasAttribute(PARAGRAPH))) return false
+  const texts = new Map<Node, string>()
+  walk(el, (node, length) => {
+    const block = (node instanceof HTMLElement ? node : node.parentElement)!.closest(`[${PARAGRAPH}]`)!
+    if (length > 0) texts.set(block, (texts.get(block) ?? '') + (node.nodeType === Node.TEXT_NODE ? (node as Text).data : '\n'))
+  })
+  return blocks.every((block, i) => {
+    const text = texts.get(block) ?? ''
     const breaks = text.split('\n').length - 1
     return i < blocks.length - 1 ? breaks === 1 && text.endsWith('\n') : breaks === 0
   })
@@ -817,7 +829,7 @@ function readSpans(el: HTMLElement, base: TextStyle): TextSpan[] | undefined {
   const spans: TextSpan[] = []
   let at = 0
   walk(el, (node, length) => {
-    const look = node.nodeType === Node.TEXT_NODE ? node.parentElement?.closest<HTMLElement>('[data-look]') : null
+    const look = node.parentElement?.closest<HTMLElement>('[data-look]')
     if (look && el.contains(look) && length > 0) spans.push({ start: at, end: at + length, style: JSON.parse(look.dataset.look!) })
     at += length
   })
@@ -860,6 +872,8 @@ function selectRange(el: HTMLElement, start: number, end: number) {
       // Right after a paragraph's line break is the start of the next paragraph's block.
       const endsBlock = index === at + length && (node as Text).data?.endsWith('\n') && !!node.parentElement?.closest(`[${PARAGRAPH}]`)
       if (node.nodeType === Node.TEXT_NODE && index <= at + length && !endsBlock) result = [node, index - at]
+      // On an empty line, or before a break that has no letters of its own look before it.
+      else if (node.nodeName === 'BR' && length === 1 && index === at) result = [node.parentNode!, [...node.parentNode!.childNodes].indexOf(node as ChildNode)]
       at += length
     })
     const last = el.lastChild instanceof HTMLElement && el.lastChild.hasAttribute(PARAGRAPH) ? el.lastChild : el
