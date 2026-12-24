@@ -1,6 +1,6 @@
 import { applyAffine, boxMatrix, type TransformBox } from './transform.ts'
 import { createCanvas } from './document.ts'
-import { fillRule, shapePath } from './objects.ts'
+import { canFill, fillRule, shapePath } from './objects.ts'
 import type { EditorDocument, ShapeLayer, TextLayer } from './types.ts'
 
 // Room for words inside a shape: a box in the shape, as big as fits, near its middle.
@@ -62,6 +62,12 @@ export function roomBox(shape: ShapeLayer, room = roomInside(shape)): TransformB
 export function wordsInside(doc: EditorDocument, shape: ShapeLayer): TextLayer | null {
   if (!shape.group) return null
   const members = doc.layers.filter((l) => l.group?.id === shape.group!.id)
-  const shapes = members.filter((l) => l.kind === 'shape')
-  return shapes.length === 1 ? (members.find((l): l is TextLayer => l.kind === 'text' && !!l.middle) ?? null) : null
+  const shapes = members.filter((l): l is ShapeLayer => l.kind === 'shape')
+  const words = members.filter((l): l is TextLayer => l.kind === 'text' && !!l.middle)
+  if (shapes.length < 2 || !words.length) return words[0] ?? null
+  // With more shapes kept together, words belong to the shape they're in the middle of.
+  const middles = shapes.filter((s) => canFill(s.geometry)).map((s) => ({ shape: s, room: roomBox(s) }))
+  const away = (text: TextLayer, room: TransformBox) => Math.hypot(text.box.cx - room.cx, text.box.cy - room.cy)
+  const own = roomBox(shape)
+  return words.find((text) => away(text, own) < Math.max(own.width, own.height) / 2 && middles.every((m) => m.shape.id === shape.id || away(text, m.room) >= away(text, own))) ?? null
 }

@@ -116,3 +116,14 @@ describe('making one shape out of several', () => {
     expect(joined.fill.kind === 'photo' && joined.fill.zoom).toBe(1)
   })
 })
+
+describe('a bent shape', () => {
+  it('stays bent when it is joined with others', () => {
+    const plain = square('a', 0, 0, 100)
+    const bent: ShapeLayer = { ...plain, geometry: { ...plain.geometry, warp: { kind: 'arch', amount: 1 } } }
+    const far = square('b', 300, 300, 10)
+    const straight = area(combineAreas([plain, far], 'join'))
+    expect(straight).toBeCloseTo(10100, 0)
+    expect(Math.abs(area(combineAreas([bent, far], 'join')) - straight)).toBeGreaterThan(200)
+  })
+})

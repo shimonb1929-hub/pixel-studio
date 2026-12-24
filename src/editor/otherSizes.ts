@@ -1,9 +1,8 @@
 import { mainDirection } from '../text/textLayer.ts'
 import { arrangeBox } from './arrange.ts'
-import { boxOf, withBox } from './documentOps.ts'
+import { boxOf, withBox, withLooksScaled } from './documentOps.ts'
 import { polygonBounds, unionRect, type Rect } from './geometry.ts'
 import { createId } from './document.ts'
-import { scaleEffects } from './effects.ts'
 import { copyPageLayers, insertPages } from './pages.ts'
 import { boxCorners, type TransformBox } from './transform.ts'
 import type { DesignPage, EditorDocument, Layer } from './types.ts'
@@ -67,13 +66,11 @@ function isBackground(rect: Rect, width: number, height: number): boolean {
   return across >= width * BACKGROUND_SHARE && down >= height * BACKGROUND_SHARE
 }
 
-// A layer placed with `place`, its outline, letters and effects growing by `scale`.
+// A layer placed with `place`, its outline, letters, effects, pattern and the space words keep growing by `scale`.
 function placed(layer: Layer, place: Place, scale: number): Layer {
   const box = place(boxOf(layer))
   const next = withBox(layer, box, scale)
-  const effects = layer.effects
-  if (!effects || scale === 1) return next
-  return { ...next, effects: scaleEffects(effects, scale) }
+  return scale === 1 ? next : withLooksScaled(next, scale)
 }
 
 // Grows evenly by `k`, moving the point (fromX, fromY) to (toX, toY).

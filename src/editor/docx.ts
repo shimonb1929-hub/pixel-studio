@@ -352,7 +352,13 @@ class Reader {
     const before = this.runs[this.runs.length - 1]
     // The end of a line looks like the words before it.
     if (text === '\n' && before && !before.text.endsWith('\n')) {
-      before.text += text
+      if (!before.look.note) {
+        before.text += text
+        return
+      }
+      // After the number of a note it isn't part of the number, which is only ever its digits.
+      const { note: _, ...look } = before.look
+      this.runs.push({ text, look: { ...look, raise: null } })
       return
     }
     if (!text || letters.hidden) return

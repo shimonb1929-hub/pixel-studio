@@ -99,6 +99,7 @@ test('the notes of a Word document go to the bottom of the pages their numbers a
   }
   expect(seen.map((n) => /Source \d/.exec(n)![0])).toEqual(['Source 1', 'Source 2', 'Source 3', 'Source 4', 'Source 5', 'Source 6'])
   // They are real notes: one can be opened, with its choices.
+  await pageButtons(page).first().click()
   await page.getByRole('button', { name: /^Layer: Source/ }).first().click()
   await expect(page.getByRole('region', { name: 'Notes at the bottom' })).toBeVisible()
 })

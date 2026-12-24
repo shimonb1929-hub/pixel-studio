@@ -127,7 +127,7 @@ export function useEditor(): Editor {
     const current = docRef.current
     const layer = current?.layers.find((l) => l.id === layerId)
     if (!current || !layer || layer === grown) return null
-    const next = updatePixelLayer(current, layerId, { canvas: grown.canvas, x: grown.x, y: grown.y, box: grown.box, hide: grown.hide })
+    const next = updatePixelLayer(current, layerId, { canvas: grown.canvas, x: grown.x, y: grown.y, box: grown.box, round: grown.round, hide: grown.hide })
     setDoc(next)
     return { kind: 'structure', before: docState(current), after: docState(next) }
   }

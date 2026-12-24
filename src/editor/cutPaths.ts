@@ -1,7 +1,7 @@
 import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping'
-import { shapeArea, tidyRing } from './combine.ts'
-import { arrowHeads, arrowsOf, canFill, hasArrow, polygonPoints, shapePath, type PathSink } from './objects.ts'
-import { geometryToPath, insertNode, isStraight, nearestOnPath, pathInDesign, pointOnSegment, segmentAt, segmentCount, cornerNode, type PathNode, type ShapePath } from './path.ts'
+import { keepPhoto, shapeArea, tidyRing } from './combine.ts'
+import { arrowHeads, arrowsOf, canFill, hasArrow, layerFrame, polygonPoints, refitHide, shapePath, type PathSink } from './objects.ts'
+import { geometryToPath, insertNode, isStraight, mapPath, nearestOnPath, pathInDesign, pointOnSegment, segmentAt, segmentCount, cornerNode, type PathNode, type ShapePath } from './path.ts'
 import { shapeFromPaths } from './traceLayers.ts'
 import type { Point, ShapeGeometry, ShapeLayer } from './types.ts'
 import { isWarped, warpedPaths } from './warp.ts'
@@ -27,12 +27,27 @@ export function designPaths(layer: ShapeLayer): ShapePath[] {
   return own.map((path) => pathInDesign(path, box))
 }
 
-// A shape with the look of `look` (its fill, outline, effects…) made of outlines in the design.
+// A shape with the look of `look` (its fill, outline, effects…) made of outlines in the design. Its box
+// is turned and flipped like the look's, so a photo inside and softly hidden parts stay where they were.
 export function shapeWithPaths(look: ShapeLayer, paths: ShapePath[], id: string, name: string): ShapeLayer {
-  const { box, path, parts } = shapeFromPaths(paths, look.box.rotation)
+  const made = shapeFromPaths(paths, look.box.rotation)
+  const flipX = look.box.width < 0 ? -1 : 1
+  const flipY = look.box.height < 0 ? -1 : 1
+  const box = { ...made.box, width: made.box.width * flipX, height: made.box.height * flipY }
+  const [path, ...parts] = [made.path, ...made.parts].map((p) => (flipX < 0 || flipY < 0 ? mapPath(p, (q) => ({ x: q.x * flipX, y: q.y * flipY })) : p))
   const open = !path.closed
   const geometry: ShapeGeometry = { type: 'path', corners: 0, sides: look.geometry.sides, ...(open ? arrowsOf(look.geometry) : { arrow: false }), path, ...(parts.length ? { parts } : {}) }
-  return { ...look, id, name, box, geometry }
+  const shape: ShapeLayer = { ...look, id, name, box, geometry }
+  if (look.fill.kind === 'photo') {
+    const cos = Math.cos(box.rotation)
+    const sin = Math.sin(box.rotation)
+    const dx = box.cx - look.box.cx
+    const dy = box.cy - look.box.cy
+    const shift = { x: (dx * cos + dy * sin) * flipX, y: (dy * cos - dx * sin) * flipY }
+    shape.fill = { ...look.fill, ...keepPhoto(look.fill, Math.abs(look.box.width), Math.abs(look.box.height), made.box.width, made.box.height, shift) }
+  }
+  if (look.hide) shape.hide = refitHide(look.hide, layerFrame(look), layerFrame(shape))
+  return shape
 }
 
 // The points along a path, close enough together that straight pieces between them look like the path.

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { createCanvas, getContext2d } from '../editor/document.ts'
-import { replaceLayer } from '../editor/layers.ts'
+import { mapPages } from '../editor/pages.ts'
 import { fixedCanvas } from '../editor/photoFix.ts'
 import type { LayerOverride } from '../editor/render.ts'
 import { cleanScan, type ScanLook } from '../editor/scan.ts'
@@ -88,11 +88,23 @@ export function useCleanScan(editor: Editor, onProblem: (message: string) => voi
     const layer = live.layer
     setSession({ ...live, applying: true })
     const canvas = await fixedCanvas(boxed.canvas, { kind: 'scan', look: live.look })
-    // Only if nothing was cancelled and the photo is still there, unchanged.
-    if (round.current !== started || editor.getDoc()?.layers.find((l) => l.id === layer.id) !== layer) return
+    if (round.current !== started) return
+    // The photo may have been moved meanwhile, or another page opened: it's cleaned where it is now,
+    // as long as its picture is still the one that was cleaned.
     const next: PixelLayer = { ...boxed, canvas }
-    editor.change(t('Clean up a scan'), (d) => replaceLayer(d, next), { bytes: canvas.width * canvas.height * 4 })
-    end()
+    editor.change(
+      t('Clean up a scan'),
+      (d) =>
+        mapPages(d, (layers) => {
+          const now = layers.find((l) => l.id === layer.id)
+          if (now?.kind !== 'raster' || (now !== layer && (now.canvas !== boxed.canvas || !now.box))) return layers
+          return layers.map((l) => (l === now ? (now === layer ? next : { ...now, canvas }) : l))
+        }),
+      { bytes: canvas.width * canvas.height * 4 },
+    )
+    // Another photo's cleaning may have been started by now: that one stays.
+    round.current++
+    setSession((s) => (s?.layer === layer ? null : s))
   }
 
   const override = useMemo((): LayerOverride | null => {

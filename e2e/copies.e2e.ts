@@ -71,6 +71,20 @@ test('make copies in a row: shown first, then kept together as one step', async 
   expect(await layerNames(page)).toEqual(['Rectangle 1'])
 })
 
+test('Esc takes back the copies of several things and leaves them picked', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  await drawRectangle(page, size, [20, 20], [60, 60])
+  await drawRectangle(page, size, [20, 100], [60, 140])
+  await page.keyboard.press('v')
+  await page.keyboard.press('Control+a')
+  await expect(page.getByRole('toolbar')).toContainText('2 things')
+  await page.getByRole('toolbar').getByRole('button', { name: 'Make copies' }).click()
+  await expect(panel(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel(page)).toHaveCount(0)
+  await expect(page.getByRole('toolbar')).toContainText('2 things')
+})
+
 test('adding a photo while copies are only shown makes them once', async ({ page }) => {
   const size = await newDesign(page, 400, 300)
   await drawRectangle(page, size, [20, 20], [60, 60])

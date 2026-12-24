@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { designPixel, expectColor, newDesign } from './helpers.ts'
+import { designPixel, drag, expectColor, newDesign } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const COLORS = ['#ff0000', '#00c800', '#0000ff', '#ffc800']
@@ -80,4 +80,24 @@ test('with no photos on the page, the collage asks for some first', async ({ pag
   expectColor(await designPixel(page, size, 40, 270), RGB[1])
   expectColor(await designPixel(page, size, 200, 270), RGB[2])
   expectColor(await designPixel(page, size, 370, 270), RGB[3])
+})
+
+test('picking another tool keeps the collage that is showing, as one step', async ({ page }) => {
+  const size = await newDesign(page, 400, 300)
+  const files = await photos(page, [[800, 800], [800, 800]])
+  const chooser = page.waitForEvent('filechooser')
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('collage')
+  await page.getByRole('option', { name: /Photo collage/ }).first().click()
+  await (await chooser).setFiles(files)
+  await expect(panel(page)).toBeVisible()
+  await page.keyboard.press('b')
+  await expect(panel(page)).toHaveCount(0)
+  await drag(page, size, [[100, 200], [300, 200]])
+  expectColor(await designPixel(page, size, 20, 100), RGB[0])
+  expectColor(await designPixel(page, size, 380, 100), RGB[1])
+  // The stroke is one step and the collage another.
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await designPixel(page, size, 5, 5)).slice(0, 3)).toEqual([255, 255, 255])
 })

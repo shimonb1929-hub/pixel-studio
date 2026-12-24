@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 export interface Size {
   width: number
@@ -241,4 +241,13 @@ export async function fromMenu(page: Page, name: string | RegExp) {
 export async function turnMenu(page: Page, name: string) {
   await page.getByRole('toolbar').getByRole('button', { name: 'Turn and flip' }).click()
   await page.getByRole('menu', { name: 'Turn and flip' }).getByRole('menuitem', { name }).click()
+}
+
+// The words in the typing box, with a line break wherever one shows.
+export async function typedWords(box: Locator): Promise<string> {
+  return box.evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement
+    for (const br of copy.querySelectorAll('br:not([data-end])')) br.replaceWith('\n')
+    return copy.textContent ?? ''
+  })
 }
