@@ -1,9 +1,9 @@
 import { createId } from '../editor/document.ts'
-import type { EditorDocument, Layer, TextFlow, TextLayer, TextSpan } from '../editor/types.ts'
+import type { EditorDocument, Layer, SpanStyle, TextFlow, TextLayer, TextSpan } from '../editor/types.ts'
 import { allPages, mapPages } from '../editor/pages.ts'
 import { fontsVersion } from './fonts.ts'
 import { countPoint, firstStrongDirection, hasRtlLetters, type LayoutLine, type ListCount } from './layout.ts'
-import { paragraphLook, tidySpans } from './spans.ts'
+import { lookAt, PARAGRAPH_KEYS, paragraphLook, styleRange, tidySpans, wholeParagraphs } from './spans.ts'
 import { fitText, textLayout, textName } from './textLayer.ts'
 
 // Text that runs on from box to box, like a story in a newspaper: what doesn't fit in one box
@@ -160,7 +160,8 @@ export function reflowText(doc: EditorDocument): EditorDocument {
       const last = i === boxes.length - 1
       // The first line that reaches past the box's height starts the next box.
       const end = last ? full.length : fitInBox({ ...layer, style, flow: { ...layer.flow, count: lists && start > 0 ? count : undefined } }, full, looks, start, layer.flow.height - (layer.flow.notes ?? 0)).end
-      const text = shownPart(full, start, end)
+      // The empty line at the very end shows too, as in any text.
+      const text = last ? full.slice(start) : shownPart(full, start, end)
       const flow: TextFlow = { ...layer.flow, index: i, full, start, end }
       if (kept.length) flow.looks = kept
       else delete flow.looks
@@ -208,7 +209,7 @@ export function editFlowPart(doc: EditorDocument, layerId: string, text: string,
   if (!layer || !isFlowing(layer)) return doc
   const { full, start, end, story } = layer.flow
   const boxes = storiesIn(everyLayer(doc)).get(story)!
-  const ending = full.slice(start, end).endsWith('\n') && end < full.length ? '\n' : ''
+  const ending = full.slice(start, end).endsWith('\n') && layer !== boxes.at(-1) ? '\n' : ''
   const next = full.slice(0, start) + text + ending + full.slice(end)
   const old = storySpans(boxes)
   const after = start + text.length + ending.length
@@ -217,7 +218,26 @@ export function editFlowPart(doc: EditorDocument, layerId: string, text: string,
     ...(spans ?? []).map((span) => ({ ...span, start: span.start + start, end: span.end + start })),
     ...spansIn(old, end, full.length).map((span) => ({ ...span, start: span.start + after, end: span.end + after })),
   ]
-  return reflowText(putBoxes(doc, new Map(retold(boxes, next, looks).map((b) => [b.id, b]))))
+  const whole = wholeLooks(looks, layer.style, next, start, start + text.length, lookAt(old, start))
+  return reflowText(putBoxes(doc, new Map(retold(boxes, next, whole).map((b) => [b.id, b]))))
+}
+
+// A paragraph that began in the box before, or goes on in the next one, lines up and is moved in the
+// same way all through, whichever part of it was typed in (from `start` to `end`). `was` is how its
+// letters in this box looked before.
+function wholeLooks(looks: TextSpan[], style: TextLayer['style'], full: string, start: number, end: number, was: SpanStyle): TextSpan[] {
+  let whole = looks
+  const placeOf = (look: SpanStyle): SpanStyle => Object.fromEntries(PARAGRAPH_KEYS.map((key) => [key, look[key]]))
+  // (Null is a choice too: no list, in a text that is one.)
+  const said = (look: SpanStyle, key: (typeof PARAGRAPH_KEYS)[number]) => (look[key] === undefined ? style[key] : look[key]) || null
+  const same = (a: SpanStyle, b: SpanStyle) => PARAGRAPH_KEYS.every((key) => said(a, key) === said(b, key))
+  const spread = (paragraph: { start: number; end: number }, look: SpanStyle) => (whole = styleRange(whole, style, full.length, paragraph.start, paragraph.end, placeOf(look)) ?? [])
+  const first = wholeParagraphs(full, start, start)
+  const now = lookAt(looks, start)
+  if (first.start < start && start < end && !same(now, was)) spread(first, now)
+  const last = wholeParagraphs(full, end, end)
+  if (last.start < end && end < last.end && !same(lookAt(whole, last.start), lookAt(whole, end))) spread(last, lookAt(whole, last.start))
+  return whole
 }
 
 // The boxes of a story with other words. The first box holds the whole story for a moment;
@@ -299,8 +319,10 @@ export function renameStories(layers: Layer[]): Layer[] {
     const full = to < whole.length ? shownPart(whole, from, to) : whole.slice(from, to)
     for (const b of boxes) {
       const { looks: _, ...flow } = b.flow
+      // Words between these boxes, that only a box on another page showed, keep their looks too.
+      const looks = spansIn(b.flow.looks ?? [], from, from + full.length)
       const start = Math.min(full.length, flow.start - from)
-      renamed.set(b.id, { ...b, flow: { ...flow, story, full, start, end: Math.max(start, Math.min(full.length, flow.end - from)) } })
+      renamed.set(b.id, { ...b, flow: { ...flow, story, full, start, end: Math.max(start, Math.min(full.length, flow.end - from)), ...(looks.length ? { looks } : {}) } })
     }
   }
   return renamed.size ? layers.map((l) => renamed.get(l.id) ?? l) : layers

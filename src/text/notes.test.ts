@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createId, duplicateLayer } from '../editor/document.ts'
-import { addPage, allPages } from '../editor/pages.ts'
+import { addPage, allPages, copyPageLayers } from '../editor/pages.ts'
 import { pasteThings, takeThings } from '../editor/things.ts'
 import type { EditorDocument, Layer, SpanStyle, TextLayer, TextStyle } from '../editor/types.ts'
 import { stubLetters } from './evenLetters.ts'
 import { addNote, loneNote, noteRuns, noteWords } from './notes.ts'
 import { DEFAULT_TEXT_STYLE } from './presets.ts'
-import { paragraphLook } from './spans.ts'
+import { paragraphLook, styleRange } from './spans.ts'
 import { continueText, editFlowPart } from './textFlow.ts'
 import { changeText, fitText, textLayout } from './textLayer.ts'
 import { settleText } from './wrapAround.ts'
@@ -81,6 +81,43 @@ describe('notes', () => {
     expect(plain(copy).map((l) => l.text)).toEqual(['One1 two', 'About one'])
     expect(notes(copy).map(noteWords)).toEqual(['About one'])
   })
+})
+
+describe('a paragraph that goes on in the next box', () => {
+  const words = 'aaaaaaaa bbbbbbbb cccccccc dddddddd eeeeeeee ffffffff gggggggg hhhhhhhh\nend'
+  const aligns = (d: EditorDocument) => plain(d).map((l) => textLayout(l).lines.map((line) => line.x > 0))
+
+  it('lines up the same way in both when it is changed in either one', () => {
+    const doc = settleText(continueText(design([text('a', words)]), 'a', 10)!.doc)
+    const [first, second] = plain(doc)
+    expect(second.text.startsWith('gggg')).toBe(true)
+    const middle = (l: TextLayer) => styleRange(l.spans, l.style, l.text.length, 0, l.text.indexOf('\n') < 0 ? l.text.length : l.text.indexOf('\n') + 1, { align: 'center' })
+    expect(aligns(doc).flat()).not.toContain(true)
+    for (const box of [first, second]) expect(aligns(editFlowPart(doc, box.id, box.text, middle(box)))).toEqual([[true, true, true], [true, false]])
+    // Typing plain words changes nothing about it.
+    expect(aligns(editFlowPart(doc, second.id, `x${second.text}`, second.spans)).flat()).not.toContain(true)
+  })
+})
+
+it('keeps the empty line at the end of a text that runs on through boxes', () => {
+  let doc = settleText(continueText(design([text('a', 'one\ntwo\nthree\nfour')]), 'a', 10)!.doc)
+  const [first, second] = plain(doc)
+  doc = editFlowPart(doc, second.id, `${second.text}\n`)
+  expect(plain(doc)[1].text).toBe('three\nfour\n')
+  doc = editFlowPart(doc, second.id, 'three\nfour\nfive')
+  expect(editFlowPart(doc, first.id, 'One\ntwo').layers.map((l) => l.kind === 'text' && l.text)).toEqual(['One\ntwo', 'three\nfour\nfive'])
+})
+
+it('copies a page with the first and last box of a text, and the words between keep their looks', () => {
+  const words = 'one\ntwo\nthree\nfour\nfive\nsix'
+  let doc = settleText(continueText(design([text('a', words, { spans: [{ start: 8, end: 13, style: { italic: true } }] })]), 'a', 10)!.doc)
+  doc = settleText(continueText({ ...doc, layers: doc.layers.map((l) => (l.kind === 'text' && l.flow ? { ...l, flow: { ...l.flow, height: 40 } } : l)) }, plain(doc)[1].id, 10)!.doc)
+  const [first, middle, last] = plain(doc)
+  expect(middle.text).toContain('three')
+  const copies = settleText({ ...page(), layers: copyPageLayers([first, last]) })
+  expect(plain(copies).map((l) => l.text).join('\n')).toBe(words)
+  const { full, looks } = plain(copies)[0].flow!
+  expect(looks!.map((s) => [full.slice(s.start, s.end), s.style])).toEqual([['three', { italic: true }]])
 })
 
 describe('Hebrew text running on into another box', () => {
