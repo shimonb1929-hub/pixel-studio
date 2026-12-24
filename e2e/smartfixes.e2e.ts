@@ -152,3 +152,27 @@ test('Clean up a scan makes the paper white and the writing dark, and keeps it w
   await expect(panel).toBeHidden()
   await expect.poll(async () => light(await designPixel(page, size, 60, 80))).toBeLessThan(170)
 })
+
+test('a scan being cleaned is still kept when another page is opened right away', async ({ page }) => {
+  const size = await newDesign(page)
+  const pages = page.getByRole('navigation', { name: 'Pages' })
+  await pages.getByRole('button', { name: 'Add page' }).click()
+  await addPhoto(page, 'page')
+  await page.keyboard.press('v')
+  await clickAt(page, size, 200, 150)
+  await photoTool(page, 'Clean up a scan')
+  await expect(page.getByRole('region', { name: 'Clean up a scan' })).toBeVisible()
+  // Apply, and the other page in the same moment.
+  const apply = await page.getByRole('region', { name: 'Clean up a scan' }).getByRole('button', { name: 'Apply' }).elementHandle()
+  await pages.getByRole('button', { name: /^Page 1$/ }).evaluate((other, button) => {
+    ;(button as HTMLElement).click()
+    ;(other as HTMLElement).click()
+  }, apply)
+  await expect.poll(async () => light(await designPixel(page, size, 60, 80))).toBeGreaterThan(250)
+  await page.waitForTimeout(500)
+  await pages.getByRole('button', { name: /^Page 2$/ }).click()
+  await expect(page.getByRole('button', { name: 'Layer: page' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Clean up a scan' })).toBeHidden()
+  await expect.poll(async () => light(await designPixel(page, size, 300, 80))).toBeGreaterThan(240)
+  expect(light(await designPixel(page, size, 60, 80))).toBeGreaterThan(240)
+})

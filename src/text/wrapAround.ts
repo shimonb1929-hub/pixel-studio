@@ -1,10 +1,11 @@
+import polygonClipping from 'polygon-clipping'
 import { arrangeBox } from '../editor/arrange.ts'
 import { rings } from '../editor/combine.ts'
 import { canFill } from '../editor/objects.ts'
 import { mapPages } from '../editor/pages.ts'
 import { pixelVersion } from '../editor/pixelVersion.ts'
 import { fitTable } from '../editor/table.ts'
-import { applyAffine, boxCorners, boxMatrix, translateAffine, type Affine } from '../editor/transform.ts'
+import { applyAffine, boxCorners, boxMatrix, translateAffine, type Affine, type TransformBox } from '../editor/transform.ts'
 import type { AvoidArea, EditorDocument, Layer, PixelLayer, Point, TextLayer, TextWrap } from '../editor/types.ts'
 import { outlineBounds } from './avoid.ts'
 import { hasRtlLetters } from './layout.ts'
@@ -88,6 +89,14 @@ function pictureMatrix(layer: PixelLayer): Affine {
   return layer.box ? boxMatrix(layer.box, layer.canvas.width, layer.canvas.height) : translateAffine(layer.x, layer.y)
 }
 
+// A photo's outlines without the corners its roundness cuts off (a circle, when it's as round as can be).
+function insideRound(outlines: Point[][], box: TransformBox, round: number): Point[][] {
+  if (!outlines.length) return outlines
+  const drawn = outlines.map((outline): [number, number][][] => [outline.map((p) => [p.x, p.y])])
+  const kept = polygonClipping.intersection(drawn, [rings({ box, geometry: { type: 'rectangle', corners: round, sides: 4, arrow: false } })[0]])
+  return kept.map(([ring]) => ring.map(([x, y]) => ({ x, y })))
+}
+
 // What text keeps out of, in the design: the outlines, and the space kept around them (a shape's
 // outline line counts as part of it).
 export function wrapOutlines(layer: Layer): { outlines: Point[][]; gap: number } | null {
@@ -100,7 +109,8 @@ export function wrapOutlines(layer: Layer): { outlines: Point[][]; gap: number }
     }
     if (layer.kind === 'raster') {
       const m = pictureMatrix(layer)
-      return { outlines: drawnOutlines(layer.canvas).map((outline) => outline.map((p) => applyAffine(m, p))), gap: wrap.gap }
+      const outlines = drawnOutlines(layer.canvas).map((outline) => outline.map((p) => applyAffine(m, p)))
+      return { outlines: layer.box && layer.round ? insideRound(outlines, layer.box, layer.round) : outlines, gap: wrap.gap }
     }
   }
   const box = arrangeBox(layer)

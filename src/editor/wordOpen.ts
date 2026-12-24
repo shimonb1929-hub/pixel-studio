@@ -327,8 +327,8 @@ class Pages {
         const all = next
         // A heading goes to the next page with the words under it.
         while (next > 1 && this.isHeading(full, spans, start + part.lines[next - 1].start)) next--
-        if (cut) end = start + part.lines[next].start
         cut = next < all
+        if (cut) end = start + part.lines[next].start
         height = cut ? part.lines[next].top : room
       }
       const shown = full.slice(start, end).replace(/\n$/, '')

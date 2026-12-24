@@ -31,6 +31,15 @@ function booklet(): EditorDocument {
 const names = (doc: EditorDocument) => allPages(doc).map((page) => page.layers.map((l) => l.name))
 
 describe('things on every page', () => {
+  it('nothing stays a group of one on another page when the rest of its group comes off every page', () => {
+    let doc = syncEveryPage(setOnEveryPage(booklet(), ['logo'], true))
+    const group = { id: 'g', name: 'Group' }
+    doc = { ...doc, pages: doc.pages!.map((page, i) => (i === 1 ? { ...page, layers: page.layers.map((l) => ({ ...l, group })) } : page)) }
+    doc = syncEveryPage({ ...doc, layers: doc.layers.filter((l) => l.name !== 'logo') })
+    expect(names(doc)).toEqual([['own1'], ['own2'], ['own3']])
+    expect(allPages(doc)[1].layers[0].group).toBeUndefined()
+  })
+
   it('a thing put on every page is copied on top of every other page', () => {
     const doc = syncEveryPage(setOnEveryPage(booklet(), ['logo'], true))
     expect(names(doc)).toEqual([['logo', 'own1'], ['own2', 'logo'], ['own3', 'logo']])

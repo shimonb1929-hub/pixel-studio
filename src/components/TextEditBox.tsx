@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type FormEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { cssGradient } from '../editor/gradient.ts'
 import { photoPlacement } from '../editor/photoFill.ts'
 import type { Point, TextLayer, TextSpan, TextStyle, Viewport } from '../editor/types.ts'
@@ -223,9 +223,12 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
   }
 
   // Reads what was typed: the letters, and which of them look different.
-  function typed() {
+  function typed(event?: FormEvent) {
     const el = ref.current
     if (!el) return
+    // Typing only puts letters in. Browsers take the line break of an empty line for a stand-in, and
+    // drop it at the first letter typed there; that would join the line to the next one.
+    if (!(event?.nativeEvent as InputEvent | undefined)?.inputType?.startsWith('delete')) keepLineBreaks(el)
     const text = readText(el)
     const { layer } = latest.current
     if (text === layer.text) return
@@ -677,9 +680,14 @@ function paint(el: HTMLElement, text: string, spans: TextSpan[] | undefined, bas
     const parts = blocks ? (whole.match(/[^\n]*\n|[^\n]+/g) ?? []) : [whole]
     let at = piece.start
     for (const part of parts) {
-      into.appendChild(pieceNode(part, piece.style, base, photoInside, at, tabs, hyphens, evenRows))
+      // A block ends with a line break tag. With a break in its letters, a phone keyboard's word typed
+      // at the start of the next block jumped back to the end of this one.
+      const ends = blocks && part.endsWith('\n')
+      const node = pieceNode(ends ? part.slice(0, -1) : part, piece.style, base, photoInside, at, tabs, hyphens, evenRows)
+      if (!ends || node.textContent || node instanceof HTMLElement) into.appendChild(node)
+      if (ends) (node instanceof HTMLElement ? node : into).appendChild(document.createElement('br'))
       at += part.length
-      if (blocks && part.endsWith('\n')) {
+      if (ends) {
         if (gap > 0) into.style.marginBottom = `${gap}px`
         paragraph(at)
       }
@@ -757,13 +765,28 @@ function pieceNode(text: string, style: TextStyle, base: TextStyle, photoInside:
   return look
 }
 
+// Every paragraph's block but the last ends with its line break.
+function keepLineBreaks(el: HTMLElement) {
+  for (const block of el.children) {
+    if (!block.hasAttribute(PARAGRAPH) || !block.nextElementSibling?.hasAttribute(PARAGRAPH)) continue
+    let last: Node = block
+    while (last.lastChild) last = last.lastChild
+    if (last.nodeName !== 'BR' && !last.textContent?.endsWith('\n')) block.append(document.createElement('br'))
+  }
+}
+
 // Whether every paragraph block still holds one paragraph: each but the last ends with its line
 // break and has no other, and nothing was typed outside them.
 function paragraphsHold(el: HTMLElement): boolean {
   const blocks = [...el.childNodes]
-  return blocks.every((node, i) => {
-    if (!(node instanceof HTMLElement) || !node.hasAttribute(PARAGRAPH)) return false
-    const text = lettersIn(node).text
+  if (!blocks.every((node) => node instanceof HTMLElement && node.hasAttribute(PARAGRAPH))) return false
+  const texts = new Map<Node, string>()
+  walk(el, (node, length) => {
+    const block = (node instanceof HTMLElement ? node : node.parentElement)!.closest(`[${PARAGRAPH}]`)!
+    if (length > 0) texts.set(block, (texts.get(block) ?? '') + (node.nodeType === Node.TEXT_NODE ? (node as Text).data : '\n'))
+  })
+  return blocks.every((block, i) => {
+    const text = texts.get(block) ?? ''
     const breaks = text.split('\n').length - 1
     return i < blocks.length - 1 ? breaks === 1 && text.endsWith('\n') : breaks === 0
   })
@@ -816,7 +839,7 @@ function readSpans(el: HTMLElement, base: TextStyle): TextSpan[] | undefined {
   const spans: TextSpan[] = []
   let at = 0
   walk(el, (node, length) => {
-    const look = node.nodeType === Node.TEXT_NODE ? node.parentElement?.closest<HTMLElement>('[data-look]') : null
+    const look = node.parentElement?.closest<HTMLElement>('[data-look]')
     if (look && el.contains(look) && length > 0) spans.push({ start: at, end: at + length, style: JSON.parse(look.dataset.look!) })
     at += length
   })
@@ -859,6 +882,8 @@ function selectRange(el: HTMLElement, start: number, end: number) {
       // Right after a paragraph's line break is the start of the next paragraph's block.
       const endsBlock = index === at + length && (node as Text).data?.endsWith('\n') && !!node.parentElement?.closest(`[${PARAGRAPH}]`)
       if (node.nodeType === Node.TEXT_NODE && index <= at + length && !endsBlock) result = [node, index - at]
+      // On an empty line, or before a break that has no letters of its own look before it.
+      else if (node.nodeName === 'BR' && length === 1 && index === at) result = [node.parentNode!, [...node.parentNode!.childNodes].indexOf(node as ChildNode)]
       at += length
     })
     const last = el.lastChild instanceof HTMLElement && el.lastChild.hasAttribute(PARAGRAPH) ? el.lastChild : el

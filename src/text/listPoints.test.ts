@@ -70,4 +70,10 @@ describe('lists while typing', () => {
     expect(countsOn(two, 10)).toBe(false)
     expect(countsOn(countOn(two, 10, true), 8)).toBe(true)
   })
+
+  it('works on an empty first line', () => {
+    const text = layer([[''], ['words']])
+    expect(listRange(text, 0)).toEqual({ start: 0, end: 1 })
+    expect(looks(styleParagraphs(text, { start: 0, end: 1 }, dot))).toEqual(['bullet0', ''])
+  })
 })

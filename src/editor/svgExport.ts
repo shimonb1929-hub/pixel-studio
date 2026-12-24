@@ -21,8 +21,13 @@ const PICTURE_DETAIL = 2
 
 const n = (value: number) => String(Math.round(value * 1000) / 1000)
 
-function escape(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+// Hidden marks an SVG file isn't allowed to hold. They come along with words pasted from other
+// programs, and one of them alone would keep the whole file from opening.
+// oxlint-disable-next-line no-control-regex
+const NOT_ALLOWED = /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|\p{Surrogate}/gu
+
+export function escape(text: string): string {
+  return text.replace(NOT_ALLOWED, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 // The words of an SVG path, written the way a canvas path is drawn.

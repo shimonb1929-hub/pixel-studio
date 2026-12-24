@@ -9,7 +9,7 @@ import type { EditorDocument, Layer, ShapeLayer, TextLayer } from './types.ts'
 
 export function canLink(layer: Layer): layer is ShapeLayer | TextLayer {
   if (layer.kind === 'shape') return true
-  return layer.kind === 'text' && !layer.flow && !layer.along && !layer.pageNumber
+  return layer.kind === 'text' && !layer.flow && !layer.along && !layer.pageNumber && !layer.noteOf
 }
 
 export function isLinked(layer: Layer): boolean {

@@ -74,6 +74,21 @@ test('a chart grows with its numbers, takes pasted rows, and can be changed late
   await expect(change.getByLabel('Name 1', { exact: true })).toHaveValue('Bread')
 })
 
+test('a chart given another name can still be changed', async ({ page }) => {
+  await newDesign(page)
+  await page.keyboard.press('t')
+  await page.getByRole('button', { name: 'Chart', exact: true }).click()
+  const add = page.getByRole('dialog', { name: 'Add a chart' })
+  await add.getByLabel('Name 1', { exact: true }).fill('Bread')
+  await add.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: /^Kept together: / }).dblclick()
+  await page.keyboard.type('Sales')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Kept together: Sales' })).toBeVisible()
+  await page.getByRole('button', { name: 'Change the chart' }).click()
+  await expect(page.getByRole('dialog', { name: 'Change the chart' }).getByLabel('Name 1', { exact: true })).toHaveValue('Bread')
+})
+
 test('a bar given its own color keeps it when the numbers change', async ({ page }) => {
   const size = await newDesign(page)
   await page.keyboard.press('t')

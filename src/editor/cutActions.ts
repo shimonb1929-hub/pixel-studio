@@ -121,6 +121,7 @@ export function growShape(doc: EditorDocument, layerId: string, amount: number):
   if (!layer || !editable(layer) || !canFill(layer.geometry)) return { problem: t('Pick a closed shape to grow or shrink it.') }
   const area = grownArea(layer, amount)
   if (!area) return { problem: t('Shrinking that much leaves nothing of the shape.') }
-  const made = piece(layer, area)
+  // Faded parts grow with the shape, so its edge stays as faded as it was.
+  const made = { ...piece(layer, area), hide: layer.hide }
   return replace(doc, new Map([[layer.id, [{ ...made, id: layer.id }]]]))
 }

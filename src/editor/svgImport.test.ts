@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parsePathData } from './svgImport.ts'
+import { cornerNode, type ShapePath } from './path.ts'
+import { parsePathData, solidParts } from './svgImport.ts'
 
 const ends = (d: string) => parsePathData(d).map((o) => [o.start, ...o.curves.map((c) => c[2])].map((p) => [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]))
 
@@ -53,5 +54,37 @@ describe('fitting the view box', () => {
     expect(at(viewBoxMatrix([0, 0, 100, 100], 200, 100, 'xMaxYMid meet'), 0, 0)).toEqual([100, 0])
     expect(at(viewBoxMatrix([10, 10, 100, 100], 200, 100, 'xMinYMin slice'), 10, 10)).toEqual([0, 0])
     expect(at(viewBoxMatrix([10, 10, 100, 100], 200, 100, 'xMinYMin slice'), 110, 110)).toEqual([200, 200])
+  })
+})
+
+describe('arcs written the short way icons use', () => {
+  it('reads the two one-digit numbers written against the next one', () => {
+    expect(ends('M4 2a2 2 0 012 2v3')).toEqual(ends('M4 2 a 2 2 0 0 1 2 2 v3'))
+    expect(ends('M4 2a2 2 0 11-3.5-.5 2 2 0 00-1.5 1')).toEqual(ends('M4 2 a 2 2 0 1 1 -3.5 -0.5 a 2 2 0 0 0 -1.5 1'))
+    expect(ends('M4 2a2 2 0 012 2')[0].at(-1)).toEqual([6, 4])
+  })
+})
+
+describe('outlines that lie over each other', () => {
+  const square = (x: number, y: number, size: number, other = false): ShapePath => {
+    const nodes = [[x, y], [x + size, y], [x + size, y + size], [x, y + size]].map(([px, py]) => cornerNode({ x: px, y: py }))
+    return { closed: true, nodes: other ? nodes.reverse() : nodes }
+  }
+
+  it('become shapes of their own when they go the same way round, so no hole shows', () => {
+    const [a, b] = [square(0, 0, 10), square(5, 5, 10)]
+    expect(solidParts([a, b])).toEqual([[a], [b]])
+    const inner = square(2, 2, 4)
+    expect(solidParts([a, inner])).toEqual([[a], [inner]])
+  })
+
+  it('stay a hole when the inner one goes the other way, and a part again inside the hole', () => {
+    const paths = [square(0, 0, 20), square(4, 4, 12, true), square(8, 8, 4)]
+    expect(solidParts(paths)).toEqual([paths])
+  })
+
+  it('stay one shape when they are apart', () => {
+    const paths = [square(0, 0, 5), square(20, 0, 5)]
+    expect(solidParts(paths)).toEqual([paths])
   })
 })

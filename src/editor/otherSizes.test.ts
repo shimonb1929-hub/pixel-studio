@@ -186,3 +186,15 @@ describe('pages of different sizes', () => {
     expect(allPages(synced)[2].layers.some((l) => l.everyPage)).toBe(false)
   })
 })
+
+describe('a pattern and the space words keep', () => {
+  it('get bigger with the thing they are on', () => {
+    const fill = { kind: 'pattern', pattern: { type: 'dots', color: '#000000', background: null, size: 20, angle: 0 } } as unknown as ShapeLayer['fill']
+    const logo = shape('logo', 500, 500, 200, 200, { fill, textWrap: { mode: 'shape', gap: 12 } })
+    const [made] = layersForSize(square([logo]), 2000, 2000) as ShapeLayer[]
+    const scale = made.box.width / 200
+    expect(scale).toBeGreaterThan(1.2)
+    expect(made.fill.kind === 'pattern' && made.fill.pattern.size).toBeCloseTo(20 * scale)
+    expect(made.textWrap!.gap).toBeCloseTo(12 * scale)
+  })
+})
