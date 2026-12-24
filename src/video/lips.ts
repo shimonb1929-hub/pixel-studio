@@ -1,4 +1,4 @@
-import type { CharacterLook, CharacterMoment, MouthShape } from './character.ts'
+import { RESTING, type CharacterLook, type CharacterMoment, type MouthShape } from './character.ts'
 import type { Sound } from './types.ts'
 
 // Lip sync: the mouth shape for every moment of a voice, worked out from the sound itself in the
@@ -222,6 +222,11 @@ const MOOD_FACE: Record<Mood, { brows: number; smile: number }> = {
   happy: { brows: 0.25, smile: 0.85 },
   serious: { brows: -0.55, smile: -0.2 },
   surprised: { brows: 0.9, smile: 0.1 },
+}
+
+// How he looks standing quietly, for his picture on the page.
+export function restingMoment(look: CharacterLook): CharacterMoment {
+  return { ...RESTING, ...MOOD_FACE[look.mood ?? 'calm'] }
 }
 
 function faceAt(face: string | undefined, seconds: number): { brows: number; smile: number } {
