@@ -1,4 +1,4 @@
-import { FolderOpen, MonitorDown, Plus } from 'lucide-react'
+import { FolderOpen, Lightbulb, MonitorDown, Plus } from 'lucide-react'
 import { useEffect, useMemo, type ReactNode } from 'react'
 import type { SavedDesign } from '../editor/library.ts'
 import { useSavedDesigns } from '../hooks/useSavedDesigns.ts'
@@ -106,12 +106,14 @@ interface WelcomeScreenProps {
   onLayouts: (kind: 'all' | LayoutKind, layoutId?: string) => void
   // Puts Pixel Studio on this device as an app. Left out when it's already the installed app.
   onInstall?: () => void
+  // Asks for a photo and shows what it could become.
+  onIdeas: () => void
   // Starts a lesson, or opens the list of all of them.
   onLesson: (id: string) => void
   onLessons: () => void
 }
 
-export function WelcomeScreen({ onPreset, onCustom, onOpen, onOpenDesign, onLayouts, onInstall, onLesson, onLessons }: WelcomeScreenProps) {
+export function WelcomeScreen({ onPreset, onCustom, onOpen, onOpenDesign, onLayouts, onInstall, onIdeas, onLesson, onLessons }: WelcomeScreenProps) {
   const { designs, loadedAt, refresh } = useSavedDesigns()
   // People coming back see their designs first, then the ways to start something new.
   const returning = designs.length > 0
@@ -141,6 +143,24 @@ export function WelcomeScreen({ onPreset, onCustom, onOpen, onOpenDesign, onLayo
         )}
 
         <StartLessons onLesson={onLesson} onLessons={onLessons} />
+
+        <div className="mx-auto mt-3 flex max-w-[560px]">
+          <Tooltip title={t('Show me ideas')} description={t('Pick one photo and see what it could become: fixes it needs and looks that suit it. The photo stays on your computer.')} className="flex min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={onIdeas}
+              className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl border border-line bg-surface p-4 text-start shadow-card transition hover:border-accent/35 hover:shadow-float"
+            >
+              <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                <Lightbulb size={22} strokeWidth={1.75} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[12px] text-ink-3">{t('Have a photo? See what it could become')}</span>
+                <span className="block text-[15px] font-semibold text-ink group-hover:text-accent">{t('Show me ideas')}</span>
+              </span>
+            </button>
+          </Tooltip>
+        </div>
 
         {returning && (
           <>

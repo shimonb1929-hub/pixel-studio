@@ -90,7 +90,10 @@ import { setPointerSpot } from './hooks/usePointerSpot.ts'
 import { useRememberedChoice } from './hooks/useRememberedChoice.ts'
 import { DesignInfo, SelectionBar, StartHere, ToolHint, ZoomControls } from './components/WorkspaceOverlays.tsx'
 import { PhotoPanel } from './components/PhotoPanel.tsx'
+import { fixedCanvas } from './editor/photoFix.ts'
 import { photoToolsFor } from './components/photoToolList.ts'
+import { IdeasDialog } from './components/IdeasDialog.tsx'
+import type { PhotoIdea } from './ideas/photoIdeas.ts'
 import { PagePanel } from './components/PagePanel.tsx'
 import { GradientHandles } from './components/GradientHandles.tsx'
 import { EffectsPanel } from './components/EffectsPanel.tsx'
@@ -215,7 +218,7 @@ import { stepPair } from './editor/blend.ts'
 import { useCorners } from './hooks/useCorners.ts'
 import { CornerHandles, CornersPanel } from './components/CornersPanel.tsx'
 import { asCircle, cropPhoto, fillPageBox, frameInside, photoFrame, smartPhotoFrame, swapPhoto, uncropped, withRound } from './editor/cropPhoto.ts'
-import { photoOnMainThing, photoToPutInside, smartCropFrame } from './editor/smartPhoto.ts'
+import { boxedLayer, photoOnMainThing, photoToPutInside, smartCropFrame } from './editor/smartPhoto.ts'
 import { usePen } from './hooks/usePen.ts'
 import { useInstallApp } from './hooks/useInstallApp.ts'
 import { useElementSize } from './hooks/useElementSize.ts'
@@ -245,7 +248,7 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons' | 'ideas'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
@@ -749,6 +752,8 @@ export default function App() {
   const [layoutsKind, setLayoutsKind] = useState<KindChoice>('all')
   const [layoutsStart, setLayoutsStart] = useState<string | undefined>(undefined)
   // Bigger and sharper, or Words from a picture, open for a photo.
+  // The photo "Show me ideas" is about.
+  const [ideasFor, setIdeasFor] = useState<string | null>(null)
   const [pictureHelper, setPictureHelper] = useState<{ kind: PictureHelperKind; layerId: string } | null>(null)
   // What the Download window starts with.
   // The chart or code being changed (missing for a new one), and what kind a new code starts as.
@@ -858,7 +863,7 @@ export default function App() {
   const workspaceRef = useRef<HTMLElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // What the next picked file is for: opening a design, adding a photo, or filling a shape (its id).
-  const fileModeRef = useRef<'open' | 'place' | 'pages' | 'collage' | 'scenes' | { into: string } | { swap: string }>('open')
+  const fileModeRef = useRef<'open' | 'place' | 'pages' | 'collage' | 'scenes' | 'ideas' | { into: string } | { swap: string }>('open')
   // Whether something is being painted, dragged or drawn on the design right now (the canvas says).
   const busyRef = useRef(() => false)
   const pendingDiscardRef = useRef<(() => void) | null>(null)
@@ -2908,6 +2913,49 @@ export default function App() {
     })
   }
 
+  // Show me ideas for a photo from the computer: it opens as a design of its own, with its ideas.
+  async function ideasFromFile(file: File) {
+    try {
+      const canvas = await imageFileToCanvas(file)
+      const next = createDocumentFromImage(nameFromFile(file), canvas, canvas.width, canvas.height)
+      await leaveDesign(() => {
+        setTool('move')
+        showDocument(next)
+        setIdeasFor(next.activeLayerId)
+        setDialog('ideas')
+      })
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  // Does an idea on the photo itself, as one step.
+  async function applyIdea(idea: PhotoIdea, layerId: string) {
+    setDialog(null)
+    const layerNow = () => current()?.layers.find((l) => l.id === layerId)
+    const layer = layerNow()
+    const boxed = layer?.kind === 'raster' ? boxedLayer(layer) : null
+    if (!layer || !boxed) return
+    if (idea.then === 'upscale') return setPictureHelper({ kind: 'upscale', layerId })
+    try {
+      if (idea.then === 'scan') {
+        inform(t('Cleaning the page…'))
+        const canvas = await fixedCanvas(boxed.canvas, { kind: 'scan', look: 'color' })
+        // Only if the photo is still there, unchanged.
+        if (layerNow() !== layer) return setNotice(null)
+        editor.change(idea.name, (d) => replaceLayer(d, { ...boxed, canvas }), { bytes: canvasBytes(canvas) })
+      } else {
+        const page = current()!
+        const layers = idea.change(boxed, page)
+        const bytes = layers.reduce((sum, l) => (l.kind === 'raster' && l.canvas !== boxed.canvas ? sum + canvasBytes(l.canvas) : sum), 0)
+        editor.change(idea.name, (d) => ({ ...d, layers: d.layers.flatMap((l) => (l.id === layerId ? layers : [l])) }), { bytes })
+      }
+      inform(t('“{name}” is on your photo. Undo takes it back, and Adjust changes how much.', { name: idea.name }))
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
   // The pages of other files (designs, PDFs, Word documents, photos) after the open page, as one step.
   async function addFilePages(files: File[]) {
     const opened: EditorDocument[] = []
@@ -3064,7 +3112,7 @@ export default function App() {
   }
 
   // Opens the computer's file picker for one of the jobs a picked file can have.
-  function pickFile(mode: 'open' | 'place' | 'pages' | 'collage' | 'scenes' | { into: string } | { swap: string }) {
+  function pickFile(mode: 'open' | 'place' | 'pages' | 'collage' | 'scenes' | 'ideas' | { into: string } | { swap: string }) {
     const input = fileInputRef.current
     if (!input) return
     fileModeRef.current = mode
@@ -3081,6 +3129,7 @@ export default function App() {
     else if (mode === 'pages') void addFilePages(files)
     else if (mode === 'scenes') void mediaScenes(files)
     else if (mode === 'collage') void collageFiles(files)
+    else if (mode === 'ideas') void ideasFromFile(files[0])
     else if ('swap' in mode) void swapWith(files[0], mode.swap)
     else void photoInto(files[0], mode.into)
   }
@@ -4489,6 +4538,14 @@ export default function App() {
       editor.change(t('Paste the look'), (doc) => ({ ...doc, layers: doc.layers.map((l) => (ids.includes(l.id) ? withLook(l, look) : l)) }))
     },
     pasteLookBlocked: () => (lookRef.current ? null : t('Copy a look first: pick something and press Copy the look.')),
+    photoIdeas: () => {
+      if (!settle()) return
+      const layer = current() && activeLayer(current()!)
+      if (hasOwnPixels(layer) && layer.visible && !isBlank(layer.canvas)) {
+        setIdeasFor(layer.id)
+        setDialog('ideas')
+      } else pickFile('ideas')
+    },
     cropPhoto: () => {
       settle()
       setCropEdit(null)
@@ -6077,6 +6134,7 @@ export default function App() {
               onInstall={app.installed ? undefined : commands.installApp}
               onLesson={commands.lesson}
               onLessons={commands.lessons}
+              onIdeas={() => pickFile('ideas')}
               onLayouts={(kind, layoutId) => {
                 setLayoutsKind(kind)
                 setLayoutsStart(layoutId)
@@ -6210,6 +6268,7 @@ export default function App() {
                     name={pickedPhoto.name}
                     // On a narrow screen the panel lies over the design, so it steps aside to show what happens.
                     tools={photoToolsFor(arrangeBar, pickedPhoto.name).map((one) => ({ ...one, run: () => (setOpenPanel(null), one.run()) }))}
+                    onIdeas={pickedPhoto.visible ? () => (setOpenPanel(null), commands.photoIdeas()) : undefined}
                     onAdjust={pickedPhoto.visible ? () => setTool('adjust') : undefined}
                     colors={!colorUseful && <PhotoColors colors={smart.palette} fromPicked={smart.paletteFromPicked} current={color} onPick={onPanelColor} onMatch={smart.matchDesign} />}
                   />
@@ -6452,6 +6511,10 @@ export default function App() {
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog === 'ideas' && doc && (() => {
+        const photo = doc.layers.find((l) => l.id === ideasFor)
+        return photo?.kind === 'raster' ? <IdeasDialog photo={photo} onUse={(idea) => void applyIdea(idea, photo.id)} onClose={() => setDialog(null)} /> : null
+      })()}
       {dialog === 'layouts' && (
         <LayoutsDialog
           kind={layoutsKind}

@@ -1,4 +1,4 @@
-import { ChevronDown, CircleHelp, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, CircleHelp, Lightbulb, SlidersHorizontal } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useRememberedChoice } from '../hooks/useRememberedChoice.ts'
 import { t } from '../i18n/i18n.ts'
@@ -11,6 +11,8 @@ const EVERYDAY = ['crop', 'remove-background', 'blur-background', 'swap', 'fill'
 interface PhotoPanelProps {
   name: string
   tools: PhotoTool[]
+  // Shows what the photo could become, each idea on the photo itself.
+  onIdeas?: () => void
   // Opens Adjust, for light, colors and looks. Missing when the photo can't be changed now.
   onAdjust?: () => void
   // The photo's own colors, and giving the design those colors.
@@ -18,7 +20,7 @@ interface PhotoPanelProps {
 }
 
 // Shown while a photo is picked: everything that can be done with it, in plain sight.
-export function PhotoPanel({ name, tools, onAdjust, colors }: PhotoPanelProps) {
+export function PhotoPanel({ name, tools, onIdeas, onAdjust, colors }: PhotoPanelProps) {
   const [more, setMore] = useRememberedChoice('pixel-studio-photo-more')
   const everyday = EVERYDAY.flatMap((id) => tools.find((tool) => tool.id === id) ?? [])
   if (onAdjust) {
@@ -39,6 +41,18 @@ export function PhotoPanel({ name, tools, onAdjust, colors }: PhotoPanelProps) {
           <CircleHelp size={14} className="shrink-0 text-ink-3" aria-hidden />
         </h2>
       </Tooltip>
+      {onIdeas && (
+        <Tooltip title={t('Show me ideas')} description={t('See what this photo could become: fixes it needs and looks that suit it.')} className="mb-2 flex">
+          <button
+            type="button"
+            onClick={onIdeas}
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[13px] font-semibold text-accent transition-colors hover:bg-accent hover:text-white"
+          >
+            <Lightbulb size={18} strokeWidth={1.75} className="shrink-0" aria-hidden />
+            {t('Show me ideas')}
+          </button>
+        </Tooltip>
+      )}
       <div className="grid grid-cols-2 gap-2">
         {everyday.map(({ id, icon: Icon, label, description, run }) => (
           <Tooltip key={id} title={label} description={description} className="flex">
