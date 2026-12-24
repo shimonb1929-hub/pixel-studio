@@ -34,7 +34,7 @@ export function ToolHint({ tool, hint, extra, below, panelButtons, lesson }: { t
         <span className="shrink-0 whitespace-nowrap font-semibold text-ink">{info.name}</span>
         {/* Wraps rather than cutting the end off, so the whole hint can always be read. */}
         <span className="line-clamp-2 text-ink-2">
-          {hint ?? info.hint}
+          {hint ?? info.shortHint ?? info.hint}
           {extra && <span className="font-medium text-accent"> {extra}</span>}
         </span>
       </div>

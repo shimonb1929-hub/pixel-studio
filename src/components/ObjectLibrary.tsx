@@ -99,7 +99,7 @@ export function ObjectLibrary({ onPick, onClose }: { onPick: (data: IconData, id
           ) : found.length === 0 ? (
             <p className="text-[13px] text-ink-3">{t('Nothing found. Try another word.')}</p>
           ) : (
-            <ul aria-label={t('Objects')} className="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] gap-1.5">
+            <ul aria-label={t('Objects')} className="grid grid-cols-[repeat(auto-fill,minmax(5.25rem,1fr))] gap-1.5">
               {found.map((icon) => (
                 <li key={icon.id}>
                   <Tooltip title={icon.name} description={t('Click to add it to the page.')} className="flex">
@@ -107,12 +107,12 @@ export function ObjectLibrary({ onPick, onClose }: { onPick: (data: IconData, id
                       type="button"
                       aria-label={icon.name}
                       onClick={() => onPick(data, icon.id, icon.name)}
-                      className="flex h-[4.5rem] w-full flex-col items-center justify-center gap-1 rounded-lg border border-transparent text-ink hover:border-line hover:bg-subtle"
+                      className="flex h-20 w-full flex-col items-center justify-center gap-1 rounded-lg border border-transparent text-ink hover:border-line hover:bg-subtle"
                     >
                       <svg viewBox={`0 0 ${data.size} ${data.size}`} width={30} height={30} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                         {data.icons[icon.id]?.map(([tag, attrs], i) => createElement(tag, { key: i, ...attrs }))}
                       </svg>
-                      <span className="w-full truncate px-1 text-center text-[10px] text-ink-2">{icon.name}</span>
+                      <span className="line-clamp-2 w-full px-0.5 text-center text-[11px] leading-tight text-ink-2">{icon.name}</span>
                     </button>
                   </Tooltip>
                 </li>

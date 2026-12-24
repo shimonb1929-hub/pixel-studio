@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { clickAt, designPixel, drag, expectColor, newDesign, WHITE, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, newDesign, WHITE, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -91,15 +91,13 @@ test('pages come back from a project file', async ({ page }) => {
   await pageButtons(page).nth(0).click()
   await expectPixel(page, size, 200, 100, RED)
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   // The design takes a moment to close; opening the file before then would race it.
   await expect(page.getByRole('main').locator('canvas:not([data-preview])')).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles({ name: 'My design 1.pixel', mimeType: '', buffer: bytes })

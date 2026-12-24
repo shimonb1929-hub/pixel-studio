@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, newDesign } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, newDesign, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [220, 40, 40]
@@ -31,8 +31,7 @@ async function addPhoto(page: Page) {
     return btoa(text)
   })
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: 'halves.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
   await expect(page.getByRole('button', { name: 'Layer: halves' })).toBeVisible()
 }

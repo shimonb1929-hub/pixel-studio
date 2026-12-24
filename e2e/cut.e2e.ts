@@ -93,6 +93,7 @@ test('a line turns into a shape of its own, and a shape grows all round', async 
   const size = await newDesign(page, 400, 300)
   await draw(page, size, 'Line', [100, 60], [300, 60])
   const panel = page.getByRole('region', { name: 'Shape' })
+  await panel.getByRole('button', { name: 'Change its shape' }).click()
   await panel.getByRole('button', { name: 'Line into shape' }).click()
   expect(await undoLabel(page)).toContain('Undo line into shape')
   await expect(panel.getByRole('slider', { name: 'Grow or shrink' })).toBeVisible()

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, INK, newDesign, WHITE, type Size, pickBrush, screenPoint } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, INK, newDesign, WHITE, type Size, pickBrush, screenPoint, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -237,8 +237,7 @@ test('copy, paste and copy to new layer', async ({ page }) => {
   await page.keyboard.press('Control+c')
   await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Paste' }).click()
+  await fromMenu(page, 'Paste')
   expect(await names()).toEqual(['Pasted', 'Drawing 1'])
   await expect(page.getByRole('button', { name: 'Arrange tool' })).toHaveAttribute('aria-pressed', 'true')
   // The pasted copy lands where it came from; move it to prove it's separate.

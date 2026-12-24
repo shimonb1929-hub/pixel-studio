@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { clickAt, designPixel, expectColor, newDesign, WHITE, type Size, photoTool } from './helpers.ts'
+import { clickAt, designPixel, expectColor, newDesign, WHITE, type Size, photoTool, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // A drawn logo: a black ring and a red square on cream paper. No people, just shapes.
@@ -30,8 +30,7 @@ async function addLogo(page: Page) {
     return btoa(text)
   })
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
   await expect(page.getByRole('button', { name: 'Layer: logo' })).toBeVisible()
 }

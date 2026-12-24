@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { designPixel, drag, expectColor, newDesign, WHITE, type Size } from './helpers.ts'
+import { designPixel, drag, expectColor, newDesign, WHITE, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // A field of grass with a dark box (the "house") in it. No people, just shapes.
@@ -28,8 +28,7 @@ async function addField(page: Page) {
     return btoa(text)
   })
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: 'field.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
   await expect(page.getByRole('button', { name: 'Layer: field' })).toBeVisible()
 }

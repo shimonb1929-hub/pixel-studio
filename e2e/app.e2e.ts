@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { expectDesignSize } from './helpers.ts'
+import { expectDesignSize, fromMenu } from './helpers.ts'
 
 // Every test fails if the page logs an error or throws.
 let errors: string[] = []
@@ -345,7 +345,7 @@ test.describe('search and menu', () => {
   test('menu works with mouse and keyboard and explains items', async ({ page }) => {
     const menuButton = page.getByRole('button', { name: 'Menu' })
     await menuButton.click()
-    const menu = page.getByRole('menu')
+    const menu = page.getByRole('menu', { name: 'Menu', exact: true })
     await expect(menu).toBeVisible()
     await menu.getByRole('menuitem', { name: /^Download…/ }).hover()
     await expect(page.getByRole('tooltip')).toContainText('Start a new design or open a picture first.')
@@ -363,11 +363,31 @@ test.describe('search and menu', () => {
     await expect(page.getByRole('dialog', { name: 'New design' })).toBeVisible()
   })
 
+  test('menu topics open and close with the keys', async ({ page }) => {
+    await openPicture(page)
+    await page.getByRole('button', { name: 'Menu' }).press('Enter')
+    const menu = page.getByRole('menu', { name: 'Menu', exact: true })
+    await expect(menu.getByRole('menuitem').first()).toBeFocused()
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown')
+    await expect(menu.getByRole('menuitem', { name: 'Add', exact: true })).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(menu.getByRole('menuitem', { name: 'Add a photo…' })).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(menu.getByRole('menuitem', { name: 'Add', exact: true })).toBeFocused()
+    await expect(menu.getByRole('menuitem', { name: 'Add a photo…' })).toHaveCount(0)
+  })
+
   test('the menu starts with everyday choices and shows every choice when asked', async ({ page }) => {
     await openPicture(page)
     await page.getByRole('button', { name: 'Menu' }).click()
-    const menu = page.getByRole('menu')
+    const menu = page.getByRole('menu', { name: 'Menu', exact: true })
     await expect(menu.getByRole('menuitem', { name: 'Download…' })).toBeVisible()
+    // Topics open one at a time.
+    await expect(menu.getByRole('menuitem', { name: 'Zoom in' })).toHaveCount(0)
+    await menu.getByRole('menuitem', { name: 'View' }).click()
+    await expect(menu.getByRole('menuitem', { name: 'Zoom in' })).toBeVisible()
+    await menu.getByRole('menuitem', { name: 'This design' }).click()
+    await expect(menu.getByRole('menuitem', { name: 'Zoom in' })).toHaveCount(0)
     await expect(menu.getByRole('menuitem', { name: 'Flip design upside down' })).toHaveCount(0)
     await menu.getByRole('menuitem', { name: /^Show every choice \(\d+ more\)$/ }).click()
     await expect(menu.getByRole('menuitem', { name: 'Flip design upside down' })).toBeVisible()
@@ -376,6 +396,7 @@ test.describe('search and menu', () => {
     await page.reload()
     await openPicture(page)
     await page.getByRole('button', { name: 'Menu' }).click()
+    await menu.getByRole('menuitem', { name: 'This design' }).click()
     await expect(menu.getByRole('menuitem', { name: 'Flip design upside down' })).toBeVisible()
     await menu.getByRole('menuitem', { name: 'Show fewer choices' }).click()
     await expect(menu.getByRole('menuitem', { name: 'Flip design upside down' })).toHaveCount(0)
@@ -488,8 +509,7 @@ test.describe('downloading', () => {
 
 test('closing a design goes back to the start', async ({ page }) => {
   await openPicture(page)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   await expect(page.getByRole('heading', { name: 'What are you making today?' })).toBeVisible()
 })
 

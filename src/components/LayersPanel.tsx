@@ -708,6 +708,8 @@ export function LayersPanel(props: LayersPanelProps) {
         </ul>
       )}
 
+      {/* With only the page picked there is nothing to copy, move or delete, so the buttons wait. */}
+      {(active || several) && (
       <div className="shrink-0 border-t border-line px-3 pb-2 pt-3">
         {active && (
           <Slider
@@ -764,6 +766,7 @@ export function LayersPanel(props: LayersPanelProps) {
           </IconButton>
         </div>
       </div>
+      )}
     </section>
   )
 }

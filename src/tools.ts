@@ -14,6 +14,8 @@ export interface ToolInfo {
   description: string
   // Shown at the top of the canvas while the tool is in use. The Help guide shows it as "How".
   hint: string
+  // A shorter hint for over the canvas, when the full one is more than a line. Help has it all.
+  shortHint?: string
   // When to reach for this tool, for the Help guide.
   when: string
   // What Photoshop, Illustrator and InDesign call it, so people who know them find their way. Kept
@@ -22,7 +24,8 @@ export interface ToolInfo {
   // Extra words people might type into search to find this tool.
   keywords: string[]
   // The dock shows tools in small groups, each with a caption on tall screens: picking and moving
-  // things, adding things, painting, fixing photos, and looking around.
+  // things, adding things, painting, fixing photos, and looking around. The most used come first, as
+  // a phone shows only the first few without sliding.
   group: 'arrange' | 'add' | 'paint' | 'adjust' | 'view'
   // Not needed to make something: picking a color is in the Color panel, looking around is in the
   // zoom bar. The dock tucks these under "More tools"; their keys and search always reach them.
@@ -46,6 +49,9 @@ export const TOOLS: ToolInfo[] = [
     get hint() {
       return t('Click something to pick it, or drag a box around several. Drag to move; it lines up by itself (hold {mod} to move freely). Hold {alt} and drag to pull out a copy. Pull a corner to resize, the round handle to turn.', { alt: ALT_LABEL, mod: MOD_LABEL })
     },
+    get shortHint() {
+      return t('Click something to pick it. Drag it to move it, or pull a corner to resize it.')
+    },
     get when() {
       return t('Use it whenever you want to move, resize, turn or flip something you already added: a photo, a shape or some text.')
     },
@@ -54,50 +60,30 @@ export const TOOLS: ToolInfo[] = [
     group: 'arrange',
   },
   {
-    id: 'select',
+    id: 'text',
     get name() {
-      return t('Select')
+      return t('Text')
     },
     get label() {
-      return t('Select')
+      return t('Text')
     },
-    key: 'M',
-    icon: SquareDashed,
+    key: 'T',
+    icon: Type,
     get description() {
-      return t('Choose part of your design to work on. Painting, erasing, deleting and moving then only affect that part. Draw a rectangle, an oval or any shape by hand, or let it find things for you: the main thing, a thing you click, one color, or what you paint over.')
+      return t('Write words on your design, in English, Hebrew or Yiddish. Click where the text should start, or drag a box for a paragraph. Hebrew and Yiddish read right to left by themselves.')
     },
     get hint() {
-      return t('Drag over the part you want; it turns light blue. Hold Shift to add more, {alt} to take away. Click outside it or press Esc to let go.', { alt: ALT_LABEL })
+      return t('Click where your text starts, or drag a box for a paragraph. Click text to change it: pull a corner to make it bigger or smaller, or drag its edge to move it. Esc when you are done.')
+    },
+    get shortHint() {
+      return t('Click where your words should go, and type.')
     },
     get when() {
-      return t('Use it when only part of a picture should change, like brightening just the sky or cutting one thing out of a photo.')
+      return t('Use it for titles, words, paragraphs and anything you want people to read.')
     },
-    pro: 'Marquee, Lasso, Magic Wand, Quick Selection, Object Selection, Select Subject',
-    keywords: ['select', 'selection', 'marquee', 'lasso', 'choose area', 'cut out', 'rectangle', 'oval', 'circle', 'magic', 'magic wand', 'quick select', 'quick selection', 'select subject', 'object', 'object selection', 'paint', 'smart', 'main thing', 'ai'],
-    group: 'arrange',
-  },
-  {
-    id: 'crop',
-    get name() {
-      return t('Crop')
-    },
-    get label() {
-      return t('Crop')
-    },
-    key: 'C',
-    icon: Crop,
-    get description() {
-      return t('Cut your design, or just the picked photo, down to the part you want to keep. Nothing is thrown away: you can undo it, or crop again to bring parts back.')
-    },
-    get hint() {
-      return t('Drag the edges or corners to choose what to keep. Press Enter to crop, Esc to start over.')
-    },
-    get when() {
-      return t("Use it to cut away the edges you don't want, or to make your design square for a post.")
-    },
-    pro: 'Crop tool',
-    keywords: ['crop', 'trim', 'cut down', 'frame', 'canvas size', 'shape'],
-    group: 'arrange',
+    pro: 'Type tool',
+    keywords: ['text', 'type', 'write', 'words', 'letters', 'font', 'title', 'heading', 'headline', 'caption', 'quote', 'paragraph', 'hebrew', 'yiddish', 'right to left', 'rtl', 'typography', 'text color', 'font color', 'letter color', 'text size', 'font size'],
+    group: 'add',
   },
   {
     id: 'shape',
@@ -115,59 +101,15 @@ export const TOOLS: ToolInfo[] = [
     get hint() {
       return t('Drag to draw a shape, or click empty paper to drop one. Click a shape to pick it. Hold Shift for a perfect square or circle, or a straight line.')
     },
+    get shortHint() {
+      return t('Drag to draw a shape, or click an empty spot to drop one.')
+    },
     get when() {
       return t('Use it for boxes, circles, buttons, badges, lines and arrows, or a shape to put a photo in.')
     },
     pro: 'Rectangle, Ellipse, Polygon, Star, Line and Custom Shape tools',
     keywords: ['shape', 'rectangle', 'square', 'circle', 'oval', 'ellipse', 'triangle', 'polygon', 'hexagon', 'star', 'line', 'arrow', 'box', 'frame', 'vector', 'badge', 'button', 'rounded corners', 'round corners', 'heart', 'speech bubble', 'callout', 'custom shape', 'photo in a shape', 'round photo', 'photo frame', 'picture frame'],
     group: 'add',
-  },
-  {
-    id: 'pen',
-    get name() {
-      return t('Curve')
-    },
-    get label() {
-      return t('Curve')
-    },
-    key: 'P',
-    icon: Spline,
-    get description() {
-      return t('Draw any shape you like, point by point: click for sharp corners, or press and drag for smooth curves. Click the first point to close the shape. Afterwards, drag points and lines to reshape it any time. It stays sharp at any size.')
-    },
-    get hint() {
-      return t('Click to add points, or press and drag for a curve. Click the first point to close the shape, or press Enter to finish a line. Drag a point or a line to reshape; double-click a point to make it sharp or smooth.')
-    },
-    get when() {
-      return t('Use it to draw your own shape that no ready-made shape has, like a logo, a leaf or a speech bubble.')
-    },
-    pro: 'Pen tool (Bézier paths)',
-    keywords: ['pen', 'path', 'bezier', 'curve', 'vector', 'draw shape', 'custom shape', 'outline', 'trace', 'anchor', 'points', 'logo', 'icon', 'illustration', 'reshape', 'edit points', 'curved arrow'],
-    group: 'add',
-  },
-  {
-    id: 'cut',
-    get name() {
-      return t('Scissors')
-    },
-    get label() {
-      return t('Scissors')
-    },
-    key: 'K',
-    icon: Scissors,
-    get description() {
-      return t('Cut shapes and lines, like scissors. Click a line to cut it there, or drag across a shape to cut it in two. The pieces stay sharp and can be moved apart.')
-    },
-    get hint() {
-      return t('Click a line to cut it there. Drag a line across a shape to cut it in two along that line.')
-    },
-    get when() {
-      return t('Use it to split a shape into pieces, open up a circle into an arc, or cut a line in two. To join lines again, pick them and press Join ends.')
-    },
-    pro: 'Scissors tool, Knife tool',
-    keywords: ['cut', 'scissors', 'knife', 'split', 'slice', 'divide', 'break', 'open path', 'cut shape', 'cut line', 'cut in half', 'pieces'],
-    group: 'add',
-    extra: true,
   },
   {
     id: 'draw',
@@ -193,27 +135,55 @@ export const TOOLS: ToolInfo[] = [
     group: 'add',
   },
   {
-    id: 'text',
+    id: 'pen',
     get name() {
-      return t('Text')
+      return t('Curve')
     },
     get label() {
-      return t('Text')
+      return t('Curve')
     },
-    key: 'T',
-    icon: Type,
+    key: 'P',
+    icon: Spline,
     get description() {
-      return t('Write words on your design, in English, Hebrew or Yiddish. Click where the text should start, or drag a box for a paragraph. Hebrew and Yiddish read right to left by themselves.')
+      return t('Draw any shape you like, point by point: click for sharp corners, or press and drag for smooth curves. Click the first point to close the shape. Afterwards, drag points and lines to reshape it any time. It stays sharp at any size.')
     },
     get hint() {
-      return t('Click where your text starts, or drag a box for a paragraph. Click text to change it: pull a corner to make it bigger or smaller, or drag its edge to move it. Esc when you are done.')
+      return t('Click to add points, or press and drag for a curve. Click the first point to close the shape, or press Enter to finish a line. Drag a point or a line to reshape; double-click a point to make it sharp or smooth.')
+    },
+    get shortHint() {
+      return t('Click to add points. Click the first point to close the shape, or press Enter to finish.')
     },
     get when() {
-      return t('Use it for titles, words, paragraphs and anything you want people to read.')
+      return t('Use it to draw your own shape that no ready-made shape has, like a logo, a leaf or a speech bubble.')
     },
-    pro: 'Type tool',
-    keywords: ['text', 'type', 'write', 'words', 'letters', 'font', 'title', 'heading', 'headline', 'caption', 'quote', 'paragraph', 'hebrew', 'yiddish', 'right to left', 'rtl', 'typography', 'text color', 'font color', 'letter color', 'text size', 'font size'],
+    pro: 'Pen tool (Bézier paths)',
+    keywords: ['pen', 'path', 'bezier', 'curve', 'vector', 'draw shape', 'custom shape', 'outline', 'trace', 'anchor', 'points', 'logo', 'icon', 'illustration', 'reshape', 'edit points', 'curved arrow'],
     group: 'add',
+    extra: true,
+  },
+  {
+    id: 'cut',
+    get name() {
+      return t('Scissors')
+    },
+    get label() {
+      return t('Scissors')
+    },
+    key: 'K',
+    icon: Scissors,
+    get description() {
+      return t('Cut shapes and lines, like scissors. Click a line to cut it there, or drag across a shape to cut it in two. The pieces stay sharp and can be moved apart.')
+    },
+    get hint() {
+      return t('Click a line to cut it there. Drag a line across a shape to cut it in two along that line.')
+    },
+    get when() {
+      return t('Use it to split a shape into pieces, open up a circle into an arc, or cut a line in two. To join lines again, pick them and press Join ends.')
+    },
+    pro: 'Scissors tool, Knife tool',
+    keywords: ['cut', 'scissors', 'knife', 'split', 'slice', 'divide', 'break', 'open path', 'cut shape', 'cut line', 'cut in half', 'pieces'],
+    group: 'add',
+    extra: true,
   },
   {
     id: 'brush',
@@ -259,29 +229,6 @@ export const TOOLS: ToolInfo[] = [
     },
     pro: 'Eraser tool',
     keywords: ['erase', 'rub out', 'remove', 'delete paint', 'clean up', 'rubber'],
-    group: 'paint',
-  },
-  {
-    id: 'fade',
-    get name() {
-      return t('Fade')
-    },
-    get label() {
-      return t('Fade')
-    },
-    key: 'F',
-    icon: Eclipse,
-    get description() {
-      return t('Softly hide part of a photo, a shape or some words by brushing over it, so it fades into what is behind. Nothing is lost: switch to Bring back and brush to show it again. Ready-made fades are in the Fade panel.')
-    },
-    get hint() {
-      return t('Brush over the part of the picked thing you want to fade away. Hold {alt} to bring hidden parts back.', { alt: ALT_LABEL })
-    },
-    get when() {
-      return t('Use it to let a photo melt softly into the background, to blend two photos into one, or to give a picture soft edges.')
-    },
-    pro: 'Layer mask',
-    keywords: ['fade', 'hide', 'hide part', 'mask', 'layer mask', 'blend', 'blend edges', 'soft edges', 'vignette', 'feather', 'fade out', 'transparent', 'see-through', 'melt', 'merge photos', 'disappear', 'gradient mask'],
     group: 'paint',
   },
   {
@@ -399,6 +346,32 @@ export const TOOLS: ToolInfo[] = [
     group: 'adjust',
   },
   {
+    id: 'crop',
+    get name() {
+      return t('Crop')
+    },
+    get label() {
+      return t('Crop')
+    },
+    key: 'C',
+    icon: Crop,
+    get description() {
+      return t('Cut your design, or just the picked photo, down to the part you want to keep. Nothing is thrown away: you can undo it, or crop again to bring parts back.')
+    },
+    get hint() {
+      return t('Drag the edges or corners to choose what to keep. Press Enter to crop, Esc to start over.')
+    },
+    get shortHint() {
+      return t('Drag the edges to choose what to keep, then press Crop.')
+    },
+    get when() {
+      return t("Use it to cut away the edges you don't want, or to make your design square for a post.")
+    },
+    pro: 'Crop tool',
+    keywords: ['crop', 'trim', 'cut down', 'frame', 'canvas size', 'shape'],
+    group: 'adjust',
+  },
+  {
     id: 'heal',
     get name() {
       return t('Fix spots')
@@ -422,6 +395,56 @@ export const TOOLS: ToolInfo[] = [
     group: 'adjust',
   },
   {
+    id: 'select',
+    get name() {
+      return t('Select')
+    },
+    get label() {
+      return t('Select')
+    },
+    key: 'M',
+    icon: SquareDashed,
+    get description() {
+      return t('Choose part of your design to work on. Painting, erasing, deleting and moving then only affect that part. Draw a rectangle, an oval or any shape by hand, or let it find things for you: the main thing, a thing you click, one color, or what you paint over.')
+    },
+    get hint() {
+      return t('Drag over the part you want; it turns light blue. Hold Shift to add more, {alt} to take away. Click outside it or press Esc to let go.', { alt: ALT_LABEL })
+    },
+    get shortHint() {
+      return t('Drag over the part you want. Press Esc to let go.')
+    },
+    get when() {
+      return t('Use it when only part of a picture should change, like brightening just the sky or cutting one thing out of a photo.')
+    },
+    pro: 'Marquee, Lasso, Magic Wand, Quick Selection, Object Selection, Select Subject',
+    keywords: ['select', 'selection', 'marquee', 'lasso', 'choose area', 'cut out', 'rectangle', 'oval', 'circle', 'magic', 'magic wand', 'quick select', 'quick selection', 'select subject', 'object', 'object selection', 'paint', 'smart', 'main thing', 'ai'],
+    group: 'adjust',
+  },
+  {
+    id: 'fade',
+    get name() {
+      return t('Fade')
+    },
+    get label() {
+      return t('Fade')
+    },
+    key: 'F',
+    icon: Eclipse,
+    get description() {
+      return t('Softly hide part of a photo, a shape or some words by brushing over it, so it fades into what is behind. Nothing is lost: switch to Bring back and brush to show it again. Ready-made fades are in the Fade panel.')
+    },
+    get hint() {
+      return t('Brush over the part of the picked thing you want to fade away. Hold {alt} to bring hidden parts back.', { alt: ALT_LABEL })
+    },
+    get when() {
+      return t('Use it to let a photo melt softly into the background, to blend two photos into one, or to give a picture soft edges.')
+    },
+    pro: 'Layer mask',
+    keywords: ['fade', 'hide', 'hide part', 'mask', 'layer mask', 'blend', 'blend edges', 'soft edges', 'vignette', 'feather', 'fade out', 'transparent', 'see-through', 'melt', 'merge photos', 'disappear', 'gradient mask'],
+    group: 'adjust',
+    extra: true,
+  },
+  {
     id: 'clone',
     get name() {
       return t('Copy paint (Clone)')
@@ -436,6 +459,9 @@ export const TOOLS: ToolInfo[] = [
     },
     get hint() {
       return t('First click the part you want to copy. Then paint where the copy should go. Hold {alt} and click to copy from somewhere else.', { alt: ALT_LABEL })
+    },
+    get shortHint() {
+      return t('First click the part you want to copy. Then paint where the copy should go.')
     },
     get when() {
       return t('Use it when you want to choose exactly which part to copy over something, like more grass over a path.')
@@ -460,6 +486,9 @@ export const TOOLS: ToolInfo[] = [
     },
     get hint() {
       return t('Pick a photo, then drag over it to push that part along. Choose Bigger or Smaller to swell or shrink what is under the brush.')
+    },
+    get shortHint() {
+      return t('Pick a photo, then drag over it to push that part along.')
     },
     get when() {
       return t('Use it to gently reshape part of a photo or drawing without painting on it.')

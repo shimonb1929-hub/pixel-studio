@@ -55,6 +55,8 @@ for (const lang of ['en', 'he'] as const) {
 
       await page.getByRole('button', { name: tr('Menu'), exact: true }).click()
       await look('Menu')
+      await page.locator('[data-topic]').first().click()
+      await look('Menu topic')
       await page.keyboard.press('Escape')
 
       expect(problems).toEqual([])

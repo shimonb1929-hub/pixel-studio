@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
-import { drag, newDesign } from './helpers.ts'
+import { drag, newDesign, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // Your own video clips in the video studio. The test clip is 3 seconds of plain color with a tone:
@@ -140,8 +140,7 @@ test('clips are kept with the design, in the browser and in its project file', a
   await expect.poll(() => colorOf(page, 'Preview of this scene, playing')).toBe('blue')
 
   // The project file holds the clip, so it opens on any computer.
-  await page.getByRole('button', { name: 'Menu', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const download = page.waitForEvent('download')
   await page.getByRole('dialog').getByRole('button', { name: /^Download/ }).click()
   const file = await readFile(await (await download).path())

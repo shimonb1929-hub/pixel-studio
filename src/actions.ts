@@ -1,9 +1,11 @@
 import { msg, t } from './i18n/i18n.ts'
 
-export type ActionGroup = 'Design' | 'Edit' | 'Select' | 'Layers' | 'Photo' | 'Line up' | 'Whole design' | 'Pages' | 'View' | 'Tools' | 'Brush' | 'Looks'
+export type ActionGroup = 'Design' | 'Add' | 'Video' | 'Edit' | 'Select' | 'Layers' | 'Photo' | 'Line up' | 'Whole design' | 'Pages' | 'View' | 'Tools' | 'Brush' | 'Looks'
 
 const GROUP_NAMES: Record<ActionGroup, string> = {
   Design: msg('Design'),
+  Add: msg('Add'),
+  Video: msg('Video'),
   Edit: msg('Edit'),
   Select: msg('Select'),
   Layers: msg('Layers'),
@@ -36,7 +38,7 @@ export interface Action {
   // Set when the action can't be used right now, explaining why in plain words.
   disabledReason?: string
   // Rarely needed, or one click away somewhere else (the Download window, the Layers panel, the
-  // row of pages). The menu shows it only after "Show every choice"; search always finds it.
+  // row of pages). Its topic in the menu shows it only after "Show every choice"; search always finds it.
   extra?: boolean
   run: () => void
 }

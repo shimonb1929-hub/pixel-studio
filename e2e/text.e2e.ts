@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, drag, newDesign, screenPoint, type Size } from './helpers.ts'
+import { clickAt, drag, newDesign, screenPoint, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const layerNames = (page: Page) => page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: / }).allTextContents()
@@ -462,16 +462,14 @@ test('text comes back from a project file with its font, direction and color', a
     })
     .toBe(true)
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const { readFileSync } = await import('node:fs')
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   // The design takes a moment to close; opening the file before then would race it.
   await expect(page.getByRole('main').locator('canvas:not([data-preview])')).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles({ name: 'card.pixel', mimeType: '', buffer: bytes })
@@ -578,16 +576,14 @@ test('picked words get their own font, boldness and color, exactly as shown whil
   expect(await redPixels(page, size, 0, 50, middle, 120)).toBe(0)
 
   // Kept in a project file too.
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const { readFileSync } = await import('node:fs')
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   await page.locator('input[type=file]').setInputFiles({ name: 'sale.pixel', mimeType: '', buffer: bytes })
   await expect(page.locator('header')).toContainText('My design 1')
   await expect.poll(() => redPixels(page, size, middle, 50, ends.right - middle + 2, 120), { timeout: 15000 }).toBeGreaterThan(100)
@@ -726,16 +722,14 @@ test('an English list counts by itself and comes back from a project file', asyn
   await page.keyboard.press('Escape')
   await expect(textPanel(page).getByRole('radio', { name: 'Numbers' })).toHaveAttribute('aria-checked', 'true')
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const { readFileSync } = await import('node:fs')
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   await expect(page.getByRole('main').locator('canvas:not([data-preview])')).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles({ name: 'list.pixel', mimeType: '', buffer: bytes })
   await expect.poll(async () => (await layerNames(page))[0]).toBe('Bread')
@@ -1078,8 +1072,7 @@ test('a link asked for while typing goes on the words being typed', async ({ pag
   await clickAt(page, size, 60, 250)
   await page.keyboard.type('Second')
   const chooseLink = async () => {
-    await page.getByRole('button', { name: 'Menu' }).click()
-    await page.getByRole('menuitem', { name: 'Link to a website…' }).click()
+    await fromMenu(page, 'Link to a website…')
   }
   await chooseLink()
   const field = page.getByRole('dialog').getByRole('textbox')

@@ -38,7 +38,7 @@ for (const [lang, name] of [['yi', 'אידיש'], ['es', 'Español'], ['fr', 'Fr
     await newDesign(page)
     await pickLanguage(page, name)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
-    await expect(page.getByRole('button', { name: list['{tool} tool'].replace('{tool}', list['Curve']) })).toBeVisible()
+    await expect(page.getByRole('button', { name: list['{tool} tool'].replace('{tool}', list['Draw']) })).toBeVisible()
   })
 }
 
