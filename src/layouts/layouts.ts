@@ -74,6 +74,10 @@ interface TextOptions {
   // Where the middle of the text goes, as shares of the page's width and height.
   x?: number
   y: number
+  // `y` is the top of the text instead of its middle, for words of one line or more under a heading.
+  fromTop?: boolean
+  // Kept on one line: where a language says it with more letters, the words (and their style) get smaller.
+  oneLine?: boolean
   // How wide its box is, as a share of the page's width. Lines wrap inside it.
   width?: number
   // 'start' lines up on the side the language starts from (the right for Hebrew and Yiddish).
@@ -472,20 +476,26 @@ export function buildLayout(layout: LayoutPlan, chosen: string | LayoutColors = 
         styleId,
         ...linkFor(options.linked),
       }
-      const fitted = fitText(layer)
-      layers.push({ ...fitted, box: { ...fitted.box, cx, cy } })
+      let fitted = fitText(layer)
+      for (let tries = 0; options.oneLine && tries < 12 && fitted.box.height > fitted.style.size * fitted.style.lineHeight * 1.5; tries++) {
+        fitted = fitText({ ...layer, style: { ...style, size: Math.round(fitted.style.size * 0.94) } })
+      }
+      layers.push({ ...fitted, box: { ...fitted.box, cx, cy: options.fromTop ? cy + fitted.box.height / 2 : cy } })
       // The style keeps how its texts line up.
-      saved.style = { ...saved.style, align: style.align }
+      saved.style = { ...saved.style, align: style.align, size: fitted.style.size }
     },
     fade: (from, to, color) => {
       const stop = (at: number, opacity: number) => ({ at, opacity, color: colors[color] })
       shape('rectangle', 0.5, (from + to) / 2, 1, ((to - from) * H) / W, {}, { kind: 'gradient', gradient: { type: 'linear', angle: 90, stops: [stop(0, 0), stop(0.55, 0.6), stop(1, 1)] } })
     },
     table: (key, rows, { x, y, width, columns }) => {
-      const style = styles.find((s) => s.id === styleFor(key))!.style
+      const styleId = styleFor(key)
+      const { style } = styles.find((s) => s.id === styleId)!
       let table = newTable(rows.length, columns.length, { x: x * W, y: y * H }, width * W, { ...style, align: 'auto' }, rtl, t('Table'))
       rows.forEach((row, i) => row.forEach((words, c) => (table = withCell(table, i, c, words))))
-      const looks = { ...table, header: colors.main, stripes: colors.soft, background: colors.paper, padding: Math.round(style.size * 0.6), lines: { ...table.lines, color: colors.soft } }
+      // The heading row is the color of the words, and its own words turn light on it (or dark, on a dark page).
+      const cellColors = rows.map((row, i) => row.map(() => (i === 0 ? colors.ink : null)))
+      const looks = { ...table, header: colors.ink, cellColors, stripes: colors.soft, background: colors.paper, padding: Math.round(style.size * 0.6), lines: { ...table.lines, color: colors.soft } }
       const shaped = shareColumns(looks, columns)
       layers.push({ ...shaped, box: { ...shaped.box, cx: x * W, cy: y * H + Math.abs(shaped.box.height) / 2 } })
     },

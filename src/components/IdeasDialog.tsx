@@ -1,10 +1,16 @@
 import { ChevronDown, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { EditorDocument, PixelLayer } from '../editor/types.ts'
+import { extractPalette } from '../editor/palette.ts'
+import { smallPixels } from '../editor/smartPhoto.ts'
+import { adjustedLayer } from '../editor/compose.ts'
+import { useFontsVersion } from '../hooks/useFontsVersion.ts'
 import { useMediaQuery } from '../hooks/useMediaQuery.ts'
 import { t, useLanguage } from '../i18n/i18n.ts'
-import { factsOf, FIRST_IDEAS, fixesFor, IDEA_ROWS, looksFor, photoPage, smallPhoto, type IdeaRow, type PhotoFacts, type PhotoIdea } from '../ideas/photoIdeas.ts'
-import { DesignPreview } from './LayoutsDialog.tsx'
+import { factsOf, FIRST_IDEAS, fixesFor, IDEA_ROWS, looksFor, makeIdeas, photoPage, smallPhoto, type BoxedPhoto, type Idea, type IdeaRow, type PhotoFacts } from '../ideas/photoIdeas.ts'
+import { LAYOUT_COLORS, loadLayoutFonts, type LayoutColors, type LayoutPlan } from '../layouts/layouts.ts'
+import { buildPhotoLayout, layoutPhoto, PHOTO_LAYOUTS, photoColors, uprightPhoto } from '../layouts/photoLayouts.ts'
+import { ColorSets, DesignPreview } from './LayoutsDialog.tsx'
 import { Tooltip } from './Tooltip.tsx'
 import { Button } from './ui.tsx'
 
@@ -14,26 +20,38 @@ const BIG_SIDE = 900
 
 interface IdeasDialogProps {
   photo: PixelLayer
-  onUse: (idea: PhotoIdea) => void
+  // `colors` are the ones picked for something to make.
+  onUse: (idea: Idea, colors: LayoutColors) => void
   onClose: () => void
+}
+
+// A small photo with its adjustments done to its pixels, so things made with it are quick to draw.
+function asItLooks(small: BoxedPhoto): HTMLCanvasElement {
+  return adjustedLayer(photoPage(small, [small]), small)?.canvas ?? small.canvas
 }
 
 // Show me ideas: one photo, and rows of what it could become, each shown on the photo itself. Tap one
 // to see it large; nothing changes until "Use this one".
-export function IdeasDialog({ photo, onUse, onClose }: IdeasDialogProps) {
+export function IdeasDialog({ photo: layer, onUse, onClose }: IdeasDialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const pressedBackdropRef = useRef(false)
   const titleId = useId()
   const language = useLanguage()
+  const fonts = useFontsVersion()
   const roomy = useMediaQuery('(min-width: 768px)')
   const [facts, setFacts] = useState<PhotoFacts | null>(null)
   const [pickedId, setPickedId] = useState<string | null>(null)
   const [before, setBefore] = useState(false)
+  const [colorsId, setColorsId] = useState('photo')
   const [open, setOpen] = useState<Partial<Record<IdeaRow, boolean>>>({})
+
+  // As it stands on the page: turned and mirrored the way it is there.
+  const photo = useMemo(() => uprightPhoto(layer), [layer])
 
   useEffect(() => {
     const dialog = ref.current
     if (dialog && !dialog.open) dialog.showModal()
+    for (const layout of PHOTO_LAYOUTS) void loadLayoutFonts(layout)
   }, [])
 
   useEffect(() => {
@@ -47,13 +65,28 @@ export function IdeasDialog({ photo, onUse, onClose }: IdeasDialogProps) {
   }, [photo])
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const ideas = useMemo(() => (facts ? [...fixesFor(facts, photo.adjust), ...looksFor(facts, photo.adjust)] : []), [facts, photo, language])
+  const ideas = useMemo((): Idea[] => (facts ? [...fixesFor(facts, photo.adjust), ...looksFor(facts, photo.adjust), ...makeIdeas(facts, photo.adjust)] : []), [facts, photo, language])
   const tiny = useMemo(() => smallPhoto(photo, TILE_SIDE), [photo])
   const big = useMemo(() => smallPhoto(photo, BIG_SIDE), [photo])
   const picked = ideas.find((idea) => idea.id === pickedId) ?? ideas[0]
 
-  const tiles = useMemo(() => new Map(ideas.map((idea) => [idea.id, photoPage(tiny, idea.change(tiny, tiny.canvas))])), [ideas, tiny])
-  const shownBig = useMemo((): EditorDocument => photoPage(big, picked && !before ? picked.change(big, big.canvas) : [big]), [picked, before, big])
+  const [tinyLook, bigLook] = useMemo(() => {
+    const adjust = ideas.find((idea) => idea.row === 'make')?.adjust ?? photo.adjust
+    return [asItLooks({ ...tiny, adjust }), asItLooks({ ...big, adjust })]
+  }, [ideas, photo, tiny, big])
+  const colorSets = useMemo(
+    () => [photoColors(extractPalette(smallPixels(tinyLook, 160).data)), ...LAYOUT_COLORS],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tinyLook, language],
+  )
+  const colors = colorSets.find((set) => set.id === colorsId) ?? colorSets[0]
+
+  const [tiles, shownBig] = useMemo(() => {
+    const made = (layout: LayoutPlan, canvas: HTMLCanvasElement) => buildPhotoLayout(layout, colors, layoutPhoto(canvas, null, photo.canvas))
+    const shownBy = (idea: Idea, small: typeof tiny, look: HTMLCanvasElement): EditorDocument => (idea.row === 'make' ? made(idea.layout, look) : photoPage(small, idea.change(small, small.canvas)))
+    return [new Map(ideas.map((idea) => [idea.id, shownBy(idea, tiny, tinyLook)])), picked && !before ? shownBy(picked, big, bigLook) : photoPage(big, [big])]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ideas, picked, before, tiny, big, tinyLook, bigLook, colors, photo, fonts])
 
   return (
     <dialog
@@ -95,6 +128,7 @@ export function IdeasDialog({ photo, onUse, onClose }: IdeasDialogProps) {
                   <p className="text-[14px] font-semibold text-ink">{picked.name}</p>
                   <p className="mt-0.5 text-[12px] text-ink-2">{picked.description}</p>
                 </div>
+                {picked.row === 'make' && <ColorSets sets={colorSets} picked={colors.id} onPick={setColorsId} />}
                 <div className="flex w-full gap-2">
                   <Button
                     className="h-10 px-4"
@@ -107,8 +141,8 @@ export function IdeasDialog({ photo, onUse, onClose }: IdeasDialogProps) {
                   <Button
                     variant="primary"
                     className="h-10 flex-1 px-5"
-                    onClick={() => onUse(picked)}
-                    tip={{ title: t('Use this one'), description: t('Puts this idea on your photo. You can change it afterwards, and Undo takes it back.'), pro: false }}
+                    onClick={() => onUse(picked, colors)}
+                    tip={{ title: t('Use this one'), description: picked.row === 'make' ? t('Opens this as a new design. Click any word to change it, and drag anything to move it.') : t('Puts this idea on your photo. You can change it afterwards, and Undo takes it back.'), pro: false }}
                   >
                     {t('Use this one')}
                   </Button>
@@ -154,7 +188,7 @@ export function IdeasDialog({ photo, onUse, onClose }: IdeasDialogProps) {
                               setPickedId(idea.id)
                               setBefore(false)
                             }}
-                            onDoubleClick={() => onUse(idea)}
+                            onDoubleClick={() => onUse(idea, colors)}
                             className={`flex w-full min-w-0 flex-col items-center gap-2 rounded-card border p-2 transition ${
                               idea.id === picked?.id ? 'border-accent bg-accent-soft/60 ring-2 ring-accent/25' : 'border-line bg-surface hover:border-accent/35 hover:shadow-card'
                             }`}

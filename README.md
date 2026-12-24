@@ -299,6 +299,8 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   photo could become, each idea drawn on the photo itself: the fixes it needs first (worked out by
   measuring its light, colors, haze, grain and lean, on this computer), then the looks that suit it.
   Nothing changes until Use this one, and it all stays changeable afterwards (pro: Auto Enhance).
+  Make something with it puts the photo in twelve layouts (posters, flyers, invitations, a card, info
+  and price sheets, labels, a post, a story), in colors taken from the photo, as a new design.
 - **Ready layouts.** Invitations, flyers and posters to start from, on the start screen and under
   Menu › This design › Ready layouts…. Each is made only of shapes, words and colors (never pictures), so every part
   can be clicked, moved and retyped, and each can be tried in six color sets before it's kept.

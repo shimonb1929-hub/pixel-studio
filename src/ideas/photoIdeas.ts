@@ -6,19 +6,21 @@ import { levelingTurn } from '../editor/straightenBox.ts'
 import type { TransformBox } from '../editor/transform.ts'
 import type { EditorDocument, Layer, PixelLayer } from '../editor/types.ts'
 import { live, msg } from '../i18n/i18n.ts'
+import type { LayoutPlan } from '../layouts/layouts.ts'
+import { PHOTO_LAYOUTS } from '../layouts/photoLayouts.ts'
 import { grainFix, grainIn, hazeFix, hazeIn, isPageIn, photoFeel, type PhotoFeel } from './measure.ts'
 
 // Show me ideas: what one photo could become. Every idea is a small recipe that turns the photo into
 // the things that take its place on the page, so the very same recipe draws the preview on a small
 // copy and does the real thing on the photo itself. All of it stays changeable afterwards.
 
-export type IdeaRow = 'better' | 'look'
+export type IdeaRow = 'better' | 'look' | 'make'
 
 export type BoxedPhoto = PixelLayer & { box: TransformBox }
 
 export interface PhotoIdea {
   id: string
-  row: IdeaRow
+  row: Exclude<IdeaRow, 'make'>
   name: string
   description: string
   // What takes the photo's place.
@@ -28,9 +30,24 @@ export interface PhotoIdea {
   then?: 'scan' | 'upscale'
 }
 
+// Something to make with the photo: a poster, a card, a sheet of labels. It opens as a new design, so
+// the photo stays as it was.
+export interface MakeIdea {
+  id: string
+  row: 'make'
+  name: string
+  description: string
+  layout: LayoutPlan
+  // The photo's settings in it.
+  adjust: Adjustments | null
+}
+
+export type Idea = PhotoIdea | MakeIdea
+
 export const IDEA_ROWS: { value: IdeaRow; label: string; description: string }[] = live([
   { value: 'better', label: msg('Make it better'), description: msg('Fixes for this photo. The ones it needs most come first.') },
   { value: 'look', label: msg('Give it a look'), description: msg('A new mood for the photo. The ones that suit it come first.') },
+  { value: 'make', label: msg('Make something with it'), description: msg('Opens as a new design, so your photo stays as it is. Every part can be changed.') },
 ])
 
 // How many ideas a row shows before "More".
@@ -178,6 +195,14 @@ export function looksFor({ feel, light: fix }: Pick<PhotoFacts, 'feel' | 'light'
   return LOOKS.filter((look) => look.id !== 'original' && !pointless.includes(look.id) && !sameAdjustments(onFixedLight(look.settings, light), now ?? NO_ADJUSTMENTS))
     .sort((p, q) => (suits[q.id] ?? 0) - (suits[p.id] ?? 0))
     .map((look) => ({ id: `look-${look.id}`, row: 'look', name: look.name, description: look.description, change: (photo) => [{ ...photo, adjust: tidyAdjustments(onFixedLight(look.settings, light)) }] }))
+}
+
+// Things to make with the photo. A photo nobody has adjusted yet gets the light and color fixes it
+// needs in them, so a dim photo still makes a bright poster; they can be changed in Adjust.
+export function makeIdeas(facts: Pick<PhotoFacts, 'light' | 'colors' | 'haze'>, now: Adjustments | null): MakeIdea[] {
+  const fixes = { ...facts.light, ...facts.colors, ...facts.haze }
+  const adjust = now ?? (Object.keys(fixes).length > 0 ? tidyAdjustments({ ...NO_ADJUSTMENTS, ...fixes }) : null)
+  return PHOTO_LAYOUTS.map((layout) => ({ id: layout.id, row: 'make', name: layout.name, description: layout.use, layout, adjust }))
 }
 
 // --- Previews ---

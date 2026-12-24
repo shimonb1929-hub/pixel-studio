@@ -36,12 +36,12 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
       details: { name: msg('Details'), font: SANS, size: 0.036, weight: 700, color: 'onMain', lineHeight: 1.3 },
     },
     draw: (k) => {
-      const photo = k.photoHeight(1, 0.55, 0.72)
+      const photo = k.photoHeight(1, 0.6, 0.72)
       k.rect(0.5, 0.5, 1, tall(A3))
       k.photo(0.5, photo / 2, 1, photo * tall(A3))
       k.fade(photo - 0.2, photo + 0.002, 'main')
-      k.text('title', t('The big day'), { y: 0.775, width: 0.88 })
-      k.text('subtitle', t('Something special is coming. Tell everyone!'), { y: 0.86, width: 0.8 })
+      k.text('title', t('The big day'), { oneLine: true, y: 0.775, width: 0.88 })
+      k.text('subtitle', t('Something special is coming. Tell everyone!'), { oneLine: true, y: 0.86, width: 0.88 })
       k.line(0.5, 0.905, 0.12, 'accent', 0.005)
       k.text('details', t('Sunday, June 14 · 7:00 PM'), { y: 0.94, width: 0.88 })
     },
@@ -55,15 +55,15 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
     styles: {
       title: { name: msg('Title'), font: SANS, size: 0.115, weight: 900, color: 'main', lineHeight: 1.05 },
       body: { name: msg('Body text'), font: SANS, size: 0.036, weight: 400, color: 'ink', lineHeight: 1.45 },
-      badge: { name: msg('Badge'), font: SANS, size: 0.042, weight: 800, color: 'onMain', lineHeight: 1.1 },
+      badge: { name: msg('Badge'), font: SANS, size: 0.032, weight: 800, color: 'onMain', lineHeight: 1.15 },
       details: { name: msg('Details'), font: SANS, size: 0.036, weight: 700, color: 'onMain', lineHeight: 1.3 },
     },
     draw: (k) => {
       const photo = k.photoHeight(1, 0.46, 0.56)
       k.photo(0.5, photo / 2, 1, photo * tall(A4))
       k.oval(k.start(0.82), photo, 0.25, 0.25, { fill: 'main', outline: { color: 'page', width: 0.01 } })
-      k.text('badge', t('Free to join'), { x: k.start(0.82), y: photo, width: 0.19 })
-      k.text('title', t('Join us'), { x: k.start(0.37), y: 0.655, width: 0.6, align: 'start' })
+      k.text('badge', t('Free to join'), { x: k.start(0.82), y: photo, width: 0.215 })
+      k.text('title', t('Join us'), { oneLine: true, x: k.start(0.37), y: 0.655, width: 0.6, align: 'start' })
       k.text('body', t('An evening of learning, good talk and good company. Bring a friend and come as you are.'), { x: k.start(0.5), y: 0.775, width: 0.86, align: 'start' })
       k.rect(0.5, 0.93, 1, 0.14 * tall(A4))
       k.text('details', t('Sunday, June 14 · 7:00 PM'), { y: 0.91, width: 0.86 })
@@ -85,8 +85,8 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
       k.rect(0.5, 0.5, 0.9, 1.3, { fill: null, outline: { color: 'accent', width: 0.003 } })
       k.rect(0.5, 0.335, 0.56, 0.77, { fill: null, corners: 1, outline: { color: 'accent', width: 0.003 } })
       k.photo(0.5, 0.335, 0.52, 0.73, { corners: 1 })
-      k.text('small', t('With joy, we invite you'), { y: 0.655, width: 0.76 })
-      k.text('title', t('You are invited'), { y: 0.73, width: 0.8 })
+      k.text('small', t('With joy, we invite you'), { oneLine: true, y: 0.655, width: 0.76 })
+      k.text('title', t('You are invited'), { oneLine: true, y: 0.73, width: 0.8 })
       k.line(0.5, 0.79, 0.16, 'accent', 0.003)
       k.text('details', t('Sunday, June 14 · 7:00 PM'), { y: 0.84, width: 0.76 })
       k.text('details', t('Garden Hall, 12 Oak Street'), { y: 0.89, width: 0.76 })
@@ -109,8 +109,8 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
       k.photo(0.5, photo / 2, 1, photo)
       k.fade(photo - 0.22, photo + 0.003, 'main')
       k.rect(k.start(0.11), 0.735, 0.08, 0.01, { fill: 'accent' })
-      k.text('title', t('Big news!'), { x: k.start(0.5), y: 0.81, width: 0.86, align: 'start' })
-      k.text('subtitle', t('Something special is coming. Tell everyone!'), { x: k.start(0.5), y: 0.905, width: 0.86, align: 'start' })
+      k.text('title', t('Big news!'), { oneLine: true, x: k.start(0.5), y: 0.81, width: 0.86, align: 'start' })
+      k.text('subtitle', t('Something special is coming. Tell everyone!'), { oneLine: true, x: k.start(0.5), y: 0.905, width: 0.86, align: 'start' })
     },
   },
   {
@@ -131,8 +131,8 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
       k.rect(0.5, middle, 0.76, photo + 0.08, { fill: 'accent', rotation: 4 })
       k.rect(0.5, middle, 0.76, photo + 0.08, { fill: 'paper', rotation: -3, outline: { color: 'soft', width: 0.003 } })
       k.photo(0.5, middle, 0.68, photo, { rotation: -3 })
-      k.text('title', t('Thank you'), { y: 0.82, width: 0.84 })
-      k.text('subtitle', t('With warm wishes from all of us'), { y: 0.905, width: 0.8 })
+      k.text('title', t('Thank you'), { oneLine: true, y: 0.82, width: 0.84 })
+      k.text('subtitle', t('With warm wishes from all of us'), { oneLine: true, y: 0.905, width: 0.8 })
     },
   },
   {
@@ -150,7 +150,7 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
       const photo = k.photoHeight(1, 0.3, 0.34)
       k.photo(0.5, photo / 2, 1, photo * tall(A4))
       k.rect(0.5, photo, 1, 0.014, { fill: 'accent' })
-      k.text('title', t('Our prices'), { y: 0.42, width: 0.86 })
+      k.text('title', t('Our prices'), { oneLine: true, y: 0.42, width: 0.86 })
       const rows = [t('Coffee'), t('Tea'), t('Orange juice'), t('Fresh bread'), t('Cookies'), t('Chocolate cake')]
       const prices = ['$3', '$2', '$4', '$6', '$5', '$18']
       k.table('list', [[t('What'), t('Price')], ...rows.map((name, i) => [name, prices[i]])], { x: 0.5, y: 0.49, width: 0.84, columns: [3, 1] })
@@ -175,7 +175,7 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
       k.rect(0.5, 0.5, 1, tall(page))
       k.photo(0.5, photo / 2, 1, photo * tall(page))
       k.fade(photo - 0.2, photo + 0.002, 'main')
-      k.text('title', t('Big news!'), { y: 0.7, width: 0.86 })
+      k.text('title', t('Big news!'), { oneLine: true, y: 0.7, width: 0.86 })
       k.text('subtitle', t('Something special is coming. Tell everyone!'), { y: 0.785, width: 0.76 })
       k.rect(0.5, 0.87, 0.7, 0.11, { fill: 'page', corners: 1 })
       k.text('badge', t('Sunday, June 14 · 7:00 PM'), { y: 0.87, width: 0.64 })
@@ -196,7 +196,7 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
     draw: (k) => {
       const photo = k.photoHeight(0.84, 0.3, 0.4)
       const top = 0.18
-      k.text('title', t('Good to know'), { x: k.start(0.5), y: 0.09, width: 0.84, align: 'start' })
+      k.text('title', t('Good to know'), { oneLine: true, x: k.start(0.5), y: 0.09, width: 0.84, align: 'start' })
       k.rect(k.start(0.14), 0.14, 0.12, 0.012, { fill: 'accent' })
       k.photo(0.5, top + photo / 2, 0.84, photo * tall(A4), { corners: 0.06 })
       const parts = [
@@ -209,7 +209,7 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
         k.oval(k.start(0.13), y + 0.012, 0.1, 0.1)
         k.text('badge', String(i + 1), { x: k.start(0.13), y: y + 0.012, width: 0.08 })
         k.text('subtitle', heading, { x: k.start(0.57), y: y - 0.012, width: 0.7, align: 'start' })
-        k.text('body', words, { x: k.start(0.57), y: y + 0.037, width: 0.7, align: 'start' })
+        k.text('body', words, { x: k.start(0.57), y: y + 0.008, fromTop: true, width: 0.7, align: 'start' })
       })
     },
   },
@@ -220,7 +220,7 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
     ...A3,
     colors: 'night',
     styles: {
-      title: { name: msg('Title'), font: SERIF, size: 0.105, weight: 800, color: 'ink', lineHeight: 1.05 },
+      title: { name: msg('Title'), font: SERIF, size: 0.085, weight: 800, color: 'ink', lineHeight: 1.05 },
       small: { name: msg('Small words'), font: SANS, size: 0.028, weight: 600, color: 'ink', letterSpacing: 0.16, lineHeight: 1.3 },
     },
     draw: (k) => {
@@ -231,8 +231,8 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
       k.rect(0.5, top + photo / 2, 0.83, photo * tall(A3) + 0.03, { fill: null, outline: { color: 'accent', width: 0.003 } })
       k.photo(0.5, top + photo / 2, 0.8, photo * tall(A3))
       k.text('title', t('A night to remember'), { y: words + 0.1, width: 0.86 })
-      k.line(0.5, words + 0.165, 0.12, 'accent', 0.004)
-      k.text('small', t('Sunday, June 14 · 7:00 PM'), { y: words + 0.2, width: 0.86 })
+      k.line(0.5, words + 0.178, 0.12, 'accent', 0.004)
+      k.text('small', t('Sunday, June 14 · 7:00 PM'), { oneLine: true, y: words + 0.206, width: 0.86 })
     },
   },
   {
@@ -252,8 +252,8 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
       k.photo(k.start(0.55), 0.31, 0.78, 0.78, { round: true, outline: { color: 'page', width: 0.012 } })
       k.oval(k.start(0.88), 0.5, 0.12, 0.12, { fill: 'main' })
       k.oval(k.start(0.13), 0.53, 0.07, 0.07, { fill: 'main' })
-      k.text('title', t('Bake sale'), { y: 0.685, width: 0.88 })
-      k.text('subtitle', t('Homemade cakes, cookies and more'), { y: 0.785, width: 0.84 })
+      k.text('title', t('Bake sale'), { oneLine: true, y: 0.685, width: 0.88 })
+      k.text('subtitle', t('Homemade cakes, cookies and more'), { oneLine: true, y: 0.785, width: 0.84 })
       k.line(0.5, 0.84, 0.16, 'accent', 0.006)
       k.text('details', t('Sunday, June 14 · 7:00 PM'), { y: 0.88, width: 0.84 })
       k.text('details', t('Garden Hall, 12 Oak Street'), { y: 0.925, width: 0.84 })
@@ -262,7 +262,7 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
   {
     id: 'invitation-photo-card',
     name: msg('Invitation on a photo'),
-    use: msg('The photo fills the card, and the words sit on a plain panel.'),
+    use: msg('The photo fills the top of the card, and the words sit on a plain panel over it.'),
     ...CARD,
     colors: 'forest',
     styles: {
@@ -270,12 +270,12 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
       details: { name: msg('Details'), font: SANS, size: 0.038, weight: 500, color: 'ink', lineHeight: 1.35 },
     },
     draw: (k) => {
-      const photo = k.photoHeight(1, 0.7, 1)
+      const photo = k.photoHeight(1, 0.62, 0.7)
       k.rect(0.5, 0.5, 1, tall(CARD), { fill: 'soft' })
       k.photo(0.5, photo / 2, 1, photo * tall(CARD))
       k.rect(0.5, 0.76, 0.84, 0.5, { fill: 'paper' })
       k.rect(0.5, 0.76, 0.8, 0.46, { fill: null, outline: { color: 'accent', width: 0.003 } })
-      k.text('title', t('You are invited'), { y: 0.68, width: 0.74 })
+      k.text('title', t('You are invited'), { oneLine: true, y: 0.68, width: 0.74 })
       k.text('details', t('to our celebration'), { y: 0.755, width: 0.72 })
       k.line(0.5, 0.79, 0.14, 'accent', 0.003)
       k.text('details', t('Sunday, June 14 · 7:00 PM'), { y: 0.825, width: 0.72 })
@@ -303,7 +303,7 @@ export const PHOTO_LAYOUTS: LayoutPlan[] = live<LayoutPlan[]>([
           const at = (from: number) => (k.rtl ? left + 4 - from : left + from) * inch
           k.rect(at(2), y, 3.96 * inch, 1.96 * inch, { fill: 'paper', corners: 0.12, outline: { color: 'soft', width: 0.0015 }, linked: 'label' })
           k.photo(at(0.95), y, 1.5 * inch, 1.5 * inch, { corners: 0.2, linked: 'photo' })
-          k.text('title', t('Homemade'), { x: at(2.83), y: y - 0.22 * down, width: 2 * inch, align: 'start', linked: 'title' })
+          k.text('title', t('Homemade'), { oneLine: true, x: at(2.83), y: y - 0.22 * down, width: 2 * inch, align: 'start', linked: 'title' })
           k.rect(at(2.05), y + 0.12 * down, 0.4 * inch, 0.04 * inch, { fill: 'accent', linked: 'line' })
           k.text('small', t('Made with care'), { x: at(2.83), y: y + 0.4 * down, width: 2 * inch, align: 'start', linked: 'small' })
         }

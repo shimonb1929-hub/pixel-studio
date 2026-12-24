@@ -111,6 +111,72 @@ test('a photo of a page is offered a clean scan', async ({ page }) => {
   await expect.poll(async () => light(await designPixel(page, { width: 400, height: 300 }, 15, 15))).toBeGreaterThan(245)
 })
 
+test('making a poster from a photo opens a new design in the picked colors, all of it changeable', async ({ page }) => {
+  await fromStart(page, 'plain')
+  const dialog = ideas(page)
+  const make = dialog.getByRole('region', { name: 'Make something with it' })
+  await make.getByRole('button', { name: 'Big photo poster' }).click()
+  await expect(dialog.getByRole('img', { name: 'Larger preview of Big photo poster' })).toBeVisible()
+  const colors = dialog.getByRole('radiogroup', { name: 'Colors' })
+  await expect(colors.getByRole('radio', { name: 'From your photo' })).toHaveAttribute('aria-checked', 'true')
+  await colors.getByRole('radio', { name: 'Forest' }).click()
+  await dialog.getByRole('button', { name: 'Use this one' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expectDesignSize(page, 3508, 4961)
+  // The photo's blue sky on top, the picked green under the words (the page is shown small).
+  const shown = (y: number) =>
+    page.evaluate(async (y) => {
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+      const canvas = document.querySelector('main canvas') as HTMLCanvasElement
+      return Array.from(canvas.getContext('2d')!.getImageData(canvas.width / 2, Math.round(canvas.height * y), 1, 1).data)
+    }, y)
+  await expect.poll(async () => {
+    const [r, , b] = await shown(0.2)
+    return b - r
+  }).toBeGreaterThan(50)
+  // Around the words lower down.
+  const greens = await page.evaluate(() => {
+    const canvas = document.querySelector('main canvas') as HTMLCanvasElement
+    const { data } = canvas.getContext('2d')!.getImageData(0, Math.round(canvas.height * 0.72), canvas.width, 1)
+    let count = 0
+    for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - 47) < 4 && Math.abs(data[i + 1] - 107) < 4 && Math.abs(data[i + 2] - 79) < 4) count++
+    return count
+  })
+  expect(greens).toBeGreaterThan(50)
+  for (const name of ['Photo', 'The big day', 'Sunday, June 14 · 7:00 PM']) await expect(page.getByRole('button', { name: `Layer: ${name}` })).toBeVisible()
+})
+
+test('words in the photo layouts never run into each other or off the page, in any language', async ({ page }) => {
+  for (const lang of ['en', 'he', 'yi', 'es', 'fr']) {
+    await page.evaluate((l) => localStorage.setItem('pixel-studio-language', l), lang)
+    await page.reload()
+    await expect(page.getByRole('main').getByRole('button').first()).toBeVisible()
+    const problems = await page.evaluate(async () => {
+      const at = (path: string) => import(/* @vite-ignore */ path)
+      const { PHOTO_LAYOUTS, buildPhotoLayout } = (await at('/src/layouts/photoLayouts.ts')) as typeof import('../src/layouts/photoLayouts.ts')
+      const { LAYOUT_COLORS, loadLayoutFonts } = (await at('/src/layouts/layouts.ts')) as typeof import('../src/layouts/layouts.ts')
+      const found: string[] = []
+      for (const layout of PHOTO_LAYOUTS) {
+        await loadLayoutFonts(layout)
+        for (const [width, height] of [[1600, 700], [700, 1600]]) {
+          const doc = buildPhotoLayout(layout, LAYOUT_COLORS[0], { width, height, adjust: null, fill: () => ({ kind: 'none' }) })
+          const words = doc.layers.flatMap((l) => {
+            if (l.kind !== 'text' && l.kind !== 'table') return []
+            const { cx, cy, width: w, height: h } = l.box
+            return [{ name: l.name, left: cx - w / 2, right: cx + w / 2, top: cy - h / 2, bottom: cy + h / 2 }]
+          })
+          words.forEach((a, i) => {
+            if (a.left < 0 || a.top < 0 || a.right > doc.width || a.bottom > doc.height) found.push(`${layout.id}: ${a.name} is off the page`)
+            for (const b of words.slice(i + 1)) if (a.left < b.right && b.left < a.right && a.top < b.bottom - 2 && b.top < a.bottom - 2) found.push(`${layout.id}: ${a.name} over ${b.name}`)
+          })
+        }
+      }
+      return found
+    })
+    expect(problems, lang).toEqual([])
+  }
+})
+
 for (const [screen, width, height] of [['phone', 390, 844], ['small phone on its side', 667, 375], ['tablet', 820, 1180], ['laptop', 1280, 720]] as const) {
   for (const lang of ['en', 'yi'] as const) {
     test(`the ideas fit on a ${screen} in ${lang}`, async ({ page }) => {

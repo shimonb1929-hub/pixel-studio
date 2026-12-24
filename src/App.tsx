@@ -10,7 +10,8 @@ import { ColorPanel, type DesignColors } from './components/ColorPanel.tsx'
 import { applyTextStyle, colorUses, designColors, findTextStyle, forgetColor, keepColor, lookPatch, matchesStyle, newStyleId, nextStyleName, recolorEverywhere, removeTextStyle, renameTextStyle, saveTextStyle, textStyles, updateTextStyle } from './editor/designStyles.ts'
 import type { TextStylesProps } from './components/TextStyles.tsx'
 import { LayoutsDialog, type KindChoice } from './components/LayoutsDialog.tsx'
-import { buildLayout, loadLayoutFonts, type LayoutInfo } from './layouts/layouts.ts'
+import { buildLayout, loadLayoutFonts, type LayoutColors, type LayoutInfo } from './layouts/layouts.ts'
+import { buildPhotoLayout, layoutPhoto, uprightPhoto } from './layouts/photoLayouts.ts'
 import { CommandPalette } from './components/CommandPalette.tsx'
 import { HelpGuide } from './components/HelpGuide.tsx'
 import { Dialog } from './components/Dialog.tsx'
@@ -93,7 +94,7 @@ import { PhotoPanel } from './components/PhotoPanel.tsx'
 import { fixedCanvas } from './editor/photoFix.ts'
 import { photoToolsFor } from './components/photoToolList.ts'
 import { IdeasDialog } from './components/IdeasDialog.tsx'
-import type { PhotoIdea } from './ideas/photoIdeas.ts'
+import type { Idea } from './ideas/photoIdeas.ts'
 import { PagePanel } from './components/PagePanel.tsx'
 import { GradientHandles } from './components/GradientHandles.tsx'
 import { EffectsPanel } from './components/EffectsPanel.tsx'
@@ -2929,11 +2930,27 @@ export default function App() {
     }
   }
 
-  // Does an idea on the photo itself, as one step.
-  async function applyIdea(idea: PhotoIdea, layerId: string) {
+  // Does an idea on the photo itself, as one step, or opens what is made with it as a new design.
+  async function applyIdea(idea: Idea, colors: LayoutColors, layerId: string) {
     setDialog(null)
     const layerNow = () => current()?.layers.find((l) => l.id === layerId)
     const layer = layerNow()
+    if (idea.row === 'make') {
+      if (layer?.kind !== 'raster') return
+      try {
+        await loadLayoutFonts(idea.layout)
+        const photo = uprightPhoto(layer)
+        const next = buildPhotoLayout(idea.layout, colors, layoutPhoto(photo.canvas, idea.adjust), uniqueName(idea.name, await savedNames()))
+        await leaveDesign(() => {
+          setTool('move')
+          showDocument(next)
+          inform(t('“{name}” is a new design. Click any word to change it. Your photo is still in its own design.', { name: idea.name }))
+        })
+      } catch (e) {
+        problem(errorMessage(e))
+      }
+      return
+    }
     const boxed = layer?.kind === 'raster' ? boxedLayer(layer) : null
     if (!layer || !boxed) return
     if (idea.then === 'upscale') return setPictureHelper({ kind: 'upscale', layerId })
@@ -6513,7 +6530,7 @@ export default function App() {
       )}
       {dialog === 'ideas' && doc && (() => {
         const photo = doc.layers.find((l) => l.id === ideasFor)
-        return photo?.kind === 'raster' ? <IdeasDialog photo={photo} onUse={(idea) => void applyIdea(idea, photo.id)} onClose={() => setDialog(null)} /> : null
+        return photo?.kind === 'raster' ? <IdeasDialog photo={photo} onUse={(idea, colors) => void applyIdea(idea, colors, photo.id)} onClose={() => setDialog(null)} /> : null
       })()}
       {dialog === 'layouts' && (
         <LayoutsDialog
