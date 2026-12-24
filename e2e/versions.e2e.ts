@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { designPixel, drag, expectColor, INK, newDesign, WHITE, type Size } from './helpers.ts'
+import { designPixel, drag, expectColor, INK, newDesign, WHITE, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -25,8 +25,7 @@ async function shows(page: Page, size: Size, x: number, y: number, color: [numbe
 }
 
 async function openVersions(page: Page) {
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Earlier versions…' }).click()
+  await fromMenu(page, 'Earlier versions…')
   await expect(versionsDialog(page)).toBeVisible()
 }
 

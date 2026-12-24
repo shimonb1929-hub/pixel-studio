@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, newDesign } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, newDesign, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const SAND: [number, number, number] = [214, 180, 120]
@@ -32,8 +32,7 @@ async function spottedPhoto(page: Page): Promise<Buffer> {
 test('Fix spots fills a spot in from around it, and Undo brings it back', async ({ page }) => {
   const size = await newDesign(page)
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: 'sand.png', mimeType: 'image/png', buffer: await spottedPhoto(page) })
   await expect(page.getByRole('button', { name: 'Layer: sand' })).toBeVisible()
   expectColor(await designPixel(page, size, 200, 150), [32, 32, 32])

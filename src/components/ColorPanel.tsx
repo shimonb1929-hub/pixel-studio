@@ -99,9 +99,7 @@ function DesignColorsRow({ color, design, onChange }: { color: string; design: D
             <Swatch key={hex} hex={hex} name={t("This design's color")} selected={hex.toLowerCase() === color.toLowerCase()} onClick={() => onChange(hex)} />
           ))}
         </div>
-      ) : (
-        <p className="text-[11px] text-ink-3">{t('None yet. Press Keep to save the color you are using.')}</p>
-      )}
+      ) : null}
       {kept && (
         <div className="mt-2 flex items-center gap-1">
           <Tooltip
@@ -166,7 +164,7 @@ function PrintInks({ color, onChange }: { color: string; onChange: (hex: string)
   }
 
   return (
-    <div className="mt-2">
+    <div className="mt-3">
       <Tooltip
         title={t('Print inks')}
         description={t('The color as the four inks a printer uses, from 0 to 100. Print shops ask for these. Very bright screen colors look a little duller on paper.')}
@@ -318,7 +316,6 @@ export function ColorPanel({ color, recent, onChange, onPickFromDesign, design, 
           </label>
         </Tooltip>
       </div>
-      <PrintInks color={color} onChange={onChange} />
 
       {/* Ready colors first: one click and you have a color. Below them, the square and the strip
           fine-tune it. */}
@@ -396,6 +393,7 @@ export function ColorPanel({ color, recent, onChange, onPickFromDesign, design, 
           </div>
         </div>
       )}
+      <PrintInks color={color} onChange={onChange} />
     </section>
   )
 }

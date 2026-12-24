@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { clickAt, designPixel, drag, expectColor, expectPickedSize, newDesign, screenPoint, WHITE, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, expectPickedSize, newDesign, screenPoint, WHITE, type Size, fromMenu, turnMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const BLUE: [number, number, number] = [59, 91, 253]
@@ -215,15 +215,13 @@ test('things kept together come back from a project file', async ({ page }) => {
     [180, 120],
   ])
   await page.keyboard.press('Control+g')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   // The design takes a moment to close; opening the file before then would race it.
   await expect(page.getByRole('main').locator('canvas:not([data-preview])')).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles({ name: 'My design 1.pixel', mimeType: '', buffer: bytes })
@@ -254,7 +252,7 @@ test('several things grow and turn together from the frame around them', async (
   expect(await undoLabel(page)).toContain('Undo resize')
 
   // A quarter turn turns the whole arrangement: side by side becomes one above the other.
-  await bar(page).getByRole('button', { name: 'Turn right' }).click()
+  await turnMenu(page, 'Turn right')
   await expectPickedSize(page, 80, 240)
   // The frame turns around its middle (160, 80): it now runs from y -40 to 200 at x 120 to 200.
   expectColor(await designPixel(page, size, 160, 10), BLUE)

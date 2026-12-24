@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { designPixel, drag, expectColor, expectDesignSize, INK, newDesign, WHITE, type Size } from './helpers.ts'
+import { designPixel, drag, expectColor, expectDesignSize, INK, newDesign, WHITE, type Size, fromMenu, menuChoice } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -12,8 +12,7 @@ const welcome = (page: Page) => page.getByRole('heading', { name: 'What are you 
 const yourDesigns = (page: Page) => page.getByRole('region', { name: 'Your designs' })
 
 async function closeDesign(page: Page) {
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
 }
 
 // An ink line (which makes Drawing 1), and a red line on a new layer above it.
@@ -265,16 +264,14 @@ async function expectLayersBack(page: Page, size: Size) {
   await page.getByRole('button', { name: 'Show Drawing 2' }).click()
   expectColor(await designPixel(page, size, 200, 200), RED)
   await expect(page.getByRole('menuitem', { name: 'Let go' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Let go' })).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(await menuChoice(page, 'Let go')).not.toHaveAttribute('aria-disabled', 'true')
   await page.keyboard.press('Escape')
 }
 
 test('project files can be dropped onto the window', async ({ page }) => {
   const size = await newDesign(page)
   await drawTwoLayers(page, size)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
@@ -307,8 +304,7 @@ test('opening a project while a design is open keeps the open design', async ({ 
     [50, 100],
     [350, 100],
   ])
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),

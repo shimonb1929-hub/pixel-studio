@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, expectDesignSize, newDesign } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, expectDesignSize, newDesign, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
@@ -135,8 +135,7 @@ test('rows copied in a spreadsheet become a table', async ({ page }) => {
   await copyWordsFromElsewhere(page, 'Dish\tPrice\nSoup\t$5\nFish\t$12', '<table><tr><td>Dish</td></tr></table>')
   // The Paste button works too, not only the keys.
   await page.evaluate(() => window.dispatchEvent(new Event('blur')))
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Paste' }).click()
+  await fromMenu(page, 'Paste')
   await expect(page.getByRole('button', { name: 'Layer: Table' })).toBeVisible()
   await expect(page.getByRole('status').filter({ hasText: 'Pasted as a table' })).toBeVisible()
 })

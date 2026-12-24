@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect } from './setup.ts'
+import { fromMenu } from './helpers.ts'
 
 // Shared by the AI browser tests. They download the AI the first time, so they get more time.
 export const AI_TIMEOUT = 180_000
@@ -31,8 +32,7 @@ export async function addBallPhoto(page: Page, stripes = false) {
     return btoa(text)
   }, stripes)
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: 'ball.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
   await expect(page.getByRole('button', { name: 'Layer: ball' })).toBeVisible()
 }

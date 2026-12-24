@@ -20,6 +20,7 @@ test('bend a shape into an arch, and make it straight again', async ({ page }) =
   const size = await newDesign(page, 400, 300)
   await drawRectangle(page, size, [100, 100], [300, 200])
   await page.keyboard.press('v')
+  await page.getByRole('region', { name: 'Shape' }).getByRole('button', { name: 'Change its shape' }).click()
   const bend = page.getByRole('region', { name: 'Shape' }).getByRole('radiogroup', { name: 'Bend shape' })
   await bend.getByRole('radio', { name: 'Arch' }).click()
   // Up in the middle, so the top corners drop away; it stays inside its box.

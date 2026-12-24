@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, expectColor, newDesign, photoTool, WHITE, type Size } from './helpers.ts'
+import { clickAt, designPixel, expectColor, newDesign, photoTool, WHITE, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // Select the sky, Clear haze and Clean up a scan: plain math on the user's own pixels, no download.
@@ -59,8 +59,7 @@ async function drawn(page: Page, kind: Drawing): Promise<Buffer> {
 async function addPhoto(page: Page, kind: Drawing) {
   const buffer = await drawn(page, kind)
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: `${kind}.png`, mimeType: 'image/png', buffer })
   await expect(page.getByRole('button', { name: `Layer: ${kind}` })).toBeVisible()
 }

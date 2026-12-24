@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { clickAt, designPixel, drag, expectColor, INK, newDesign, screenPoint, WHITE, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, INK, newDesign, screenPoint, WHITE, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const BLUE: [number, number, number] = [59, 91, 253]
@@ -117,6 +117,7 @@ test('any shape can be reshaped point by point with Edit points', async ({ page 
     [100, 100],
     [300, 200],
   ])
+  await page.getByRole('region', { name: 'Shape' }).getByRole('button', { name: 'Change its shape' }).click()
   await shapePanel(page).getByRole('button', { name: 'Edit points' }).click()
   await expect(page.getByRole('button', { name: 'Curve tool' })).toHaveAttribute('aria-pressed', 'true')
   expectColor(await designPixel(page, size, 200, 150), BLUE)
@@ -172,15 +173,13 @@ test('drawn shapes and gradients come back from a project file', async ({ page }
   await shapePanel(page).getByRole('radio', { name: 'Ocean' }).click()
   const before = await designPixel(page, size, 200, 100)
 
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   // The design takes a moment to close; opening the file before then would race it.
   await expect(page.getByRole('main').locator('canvas:not([data-preview])')).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles({ name: 'My design 1.pixel', mimeType: '', buffer: bytes })

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { designPixel, drag, expectDesignSize, newDesign, type Size } from './helpers.ts'
+import { designPixel, drag, expectDesignSize, newDesign, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const RED: [number, number, number] = [239, 68, 68]
@@ -55,15 +55,13 @@ test('one click makes the design again at other sizes, each a page of its own si
   await expect(pageButtons(page)).toHaveCount(4)
 
   // Each page keeps its size in a project file.
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   await expect(page.getByRole('main').locator('canvas:not([data-preview])')).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles({ name: 'Sizes.pixel', mimeType: '', buffer: bytes })
   await expect(pageButtons(page)).toHaveCount(4)

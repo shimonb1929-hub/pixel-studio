@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, newDesign, WHITE, type Size, photoTool } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, newDesign, WHITE, type Size, photoTool, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // These tests download the AI the first time, so they get more time.
@@ -30,8 +30,7 @@ async function ballPhoto(page: Page) {
 async function addBallPhoto(page: Page) {
   const photo = await ballPhoto(page)
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles(photo)
   await expect(page.getByRole('button', { name: 'Layer: ball' })).toBeVisible()
 }

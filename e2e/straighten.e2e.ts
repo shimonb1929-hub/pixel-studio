@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, designPixel, drag, expectColor, expectDesignSize, newDesign, screenPoint, WHITE, type Size, photoTool } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, expectDesignSize, newDesign, screenPoint, WHITE, type Size, photoTool, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // Test pictures are drawn in code: plain shapes and colors, never real photos.
@@ -46,8 +46,7 @@ async function drawnPhoto(page: Page, drawing: Drawing): Promise<Buffer> {
 async function addPhoto(page: Page, drawing: Drawing) {
   const buffer = await drawnPhoto(page, drawing)
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: `${drawing}.png`, mimeType: 'image/png', buffer })
   await expect(page.getByRole('button', { name: `Layer: ${drawing}` })).toBeVisible()
 }

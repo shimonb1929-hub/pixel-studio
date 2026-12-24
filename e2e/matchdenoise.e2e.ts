@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { designPixel, newDesign, type Size } from './helpers.ts'
+import { designPixel, newDesign, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // Pictures are drawn here in code: a bluish one, a warm one, and a gray one full of speckles.
@@ -45,8 +45,7 @@ async function openPicture(page: Page, kind: Kind, width = 300, height = 200): P
 
 async function addPicture(page: Page, kind: Kind, width: number, height: number) {
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: `${kind}.png`, mimeType: 'image/png', buffer: await picture(page, kind, width, height) })
   await expect(page.getByRole('button', { name: `Layer: ${kind}` })).toBeVisible()
 }
