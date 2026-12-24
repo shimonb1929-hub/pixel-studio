@@ -60,7 +60,7 @@ async function runAction(page: Page, title: string) {
 
 const differs = (a: number[], b: [number, number, number]) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) > 30
 
-test('the Color panel shows the photo’s colors, and Match design recolors the page after a preview', async ({ page }) => {
+test('a photo’s colors are shown, and Match design recolors the page after a preview', async ({ page }) => {
   const size = await newDesign(page)
   await addPhoto(page, 200, 140)
   const row = page.getByTestId('photo-colors')
@@ -71,6 +71,8 @@ test('the Color panel shows the photo’s colors, and Match design recolors the 
   // A click uses the color.
   const label = (await swatches.first().getAttribute('aria-label'))!
   await swatches.first().click()
+  await expect(swatches.first()).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('b')
   await expect(page.getByRole('textbox', { name: 'Color code' })).toHaveValue(label.replace('Photo color #', ''))
 
   // A blue rectangle above the photo.

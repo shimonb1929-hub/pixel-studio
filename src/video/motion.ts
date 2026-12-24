@@ -327,6 +327,17 @@ function combine(a: Look, b: Look): Look {
   }
 }
 
+// A slide this long or longer is slow enough for a character to walk it.
+export const WALK_SECONDS = 1
+
+// Whether a move is a character walking in or out from a side.
+export function isWalk(layer: Layer, move: Move | null | undefined): boolean {
+  return layer.kind === 'raster' && !!layer.character && move?.kind === 'slide' && move.side !== 'top' && move.side !== 'bottom' && move.seconds >= WALK_SECONDS
+}
+
+// People walk at an even pace: they don't rush in and then slow down as sliding things do.
+const pace = (walks: boolean, p: number) => (walks ? 1 - Math.sqrt(1 - clamp(p, 0, 1)) : p)
+
 // How a thing looks `local` seconds into its scene, or null while it isn't showing.
 export function lookAt(layer: Layer, local: number, sceneSeconds: number, bounds: Rect, page: { width: number; height: number }, count = { letters: 0, words: 0 }): Look | null {
   if (!layer.motion) return STILL
@@ -339,11 +350,11 @@ export function lookAt(layer: Layer, local: number, sceneSeconds: number, bounds
   const room = end - start
   if (motion.enter) {
     const seconds = Math.min(motion.enter.seconds, room)
-    if (seconds > 0 && local < start + seconds) look = combine(look, moveLook(motion.enter, (local - start) / seconds, bounds, page, count))
+    if (seconds > 0 && local < start + seconds) look = combine(look, moveLook(motion.enter, pace(isWalk(layer, motion.enter), (local - start) / seconds), bounds, page, count))
   }
   if (motion.exit) {
     const seconds = Math.min(motion.exit.seconds, room)
-    if (seconds > 0 && local > end - seconds) look = combine(look, moveLook(motion.exit, (end - local) / seconds, bounds, page, count))
+    if (seconds > 0 && local > end - seconds) look = combine(look, moveLook(motion.exit, pace(isWalk(layer, motion.exit), (end - local) / seconds), bounds, page, count))
   }
   const before = motion.cut?.before ?? 0
   const whole = before + room + (motion.cut?.after ?? 0)

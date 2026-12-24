@@ -222,12 +222,13 @@ test('a talking character: pick him, he takes the voice, change his look, and he
 test('men’s voices through our own site: he says typed words, the words show, and a voice changes', async ({ page }) => {
   const wav = await readFile('e2e/files/hello-voice.wav')
   const asked: string[] = []
+  const spoken: unknown[] = []
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
     asked.push(url.pathname)
     if (url.pathname === '/api/voices') return route.fulfill({ json: { voices: [{ id: 'Voice123456', name: 'Liam', age: 'young', accent: 'american' }] } })
     if (url.pathname === '/api/speak') {
-      expect(route.request().postDataJSON()).toEqual({ text: 'Shalom friends', voice: 'Voice123456' })
+      spoken.push(route.request().postDataJSON())
       const chars = [...'Shalom friends']
       return route.fulfill({ json: { audio: wav.toString('base64'), letters: { chars, starts: chars.map((_, i) => i * 0.05), ends: chars.map((_, i) => i * 0.05 + 0.04) } } })
     }
@@ -243,10 +244,29 @@ test('men’s voices through our own site: he says typed words, the words show, 
   await character.getByRole('button', { name: 'Men’s voices' }).click()
   await expect(character.getByRole('combobox', { name: 'Man’s voice' })).toHaveValue('Voice123456')
   await character.getByRole('textbox', { name: 'Words he says' }).fill('Shalom friends')
-  await character.getByRole('button', { name: 'Say it' }).click()
+  await character.getByRole('button', { name: 'Say it', exact: true }).click()
   await expect(character.getByRole('combobox', { name: 'His voice' }).locator('option:checked')).toHaveText('Shalom friends')
   // The words are shown on the video, each in time.
   await expect(sounds(page).getByRole('checkbox', { name: 'Show the words' })).toBeChecked()
+
+  // Another line, said happily, waits its turn; then the first one is said again another way.
+  await character.getByRole('textbox', { name: 'Words he says' }).fill('Shalom friends')
+  await character.getByRole('combobox', { name: 'He says it' }).selectOption({ label: 'Happily' })
+  await character.getByRole('button', { name: 'Say it', exact: true }).click()
+  const lines = character.getByRole('list', { name: 'What he says' })
+  await expect(lines.getByRole('listitem')).toHaveCount(2)
+  await lines.getByRole('button', { name: 'Take out “Shalom friends”' }).last().click()
+  await expect(lines).toHaveCount(0)
+  await character.getByRole('button', { name: 'Say it instead' }).click()
+  await character.getByRole('button', { name: 'Say it', exact: true }).click()
+  await expect(character.getByRole('button', { name: 'Say more after' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(lines).toHaveCount(0)
+
+  // He walks in and nods.
+  await character.getByRole('button', { name: 'Walks in from the left' }).click()
+  await expect(character.getByRole('button', { name: 'Walks in from the left' })).toHaveAttribute('aria-pressed', 'true')
+  await character.getByRole('button', { name: 'Nods yes' }).click()
+  await expect(character.getByRole('button', { name: 'Nods yes' })).toHaveAttribute('aria-pressed', 'true')
 
   // The voice said again in another man's voice.
   await character.getByRole('button', { name: 'Change to this voice' }).click()
@@ -255,7 +275,9 @@ test('men’s voices through our own site: he says typed words, the words show, 
   // A face for when he is quiet.
   await character.getByRole('button', { name: 'Happy' }).click()
   await expect(character.getByRole('button', { name: 'Happy' })).toHaveAttribute('aria-pressed', 'true')
-  expect(asked).toEqual(['/api/voices', '/api/speak', '/api/change-voice'])
+  expect(asked).toEqual(['/api/voices', '/api/speak', '/api/speak', '/api/speak', '/api/change-voice'])
+  const plain = { text: 'Shalom friends', voice: 'Voice123456' }
+  expect(spoken).toEqual([plain, { ...plain, feeling: 'happy' }, { ...plain, feeling: 'happy' }])
 })
 
 test('voice settings on this computer: a ready voice, listen, keep it, and undo', async ({ page, context }) => {

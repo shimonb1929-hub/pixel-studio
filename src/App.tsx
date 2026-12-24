@@ -5416,7 +5416,7 @@ export default function App() {
     <CharacterPanel
       doc={doc}
       layer={characterNow}
-      at={videoScene.start}
+      pageId={videoScene.page.id}
       onCharacter={(change, label, mergeKey) => {
         const id = characterNow.id
         editor.change(label, (d) => ({ ...d, layers: d.layers.map((l) => (l.id === id && l.kind === 'raster' ? withCharacter(l, change) : l)) }), mergeKey ? { mergeKey } : undefined)
@@ -5501,7 +5501,7 @@ export default function App() {
   panelColorRef.current = onPanelColor
   // The Color panel steps aside where a color would do nothing: with a photo picked, or a tool that
   // doesn't use one. On a narrow screen panels only open when asked for, so there it stays.
-  const colorUseful = panelColor !== null || !!recolor || !(pickedPhoto || (wide && (COLORLESS_TOOLS.has(tool) || (tool === 'select' && !doc?.selection))))
+  const colorUseful = panelColor !== null || !!recolor || !(pickedPhoto || (wide && COLORLESS_TOOLS.has(tool)))
 
   // Changing a color everywhere: the Color panel shows it, and every pick changes it in the whole design.
   const recolorOn = recolor && doc && doc.id === recolor.before.id && doc.activeLayerId === recolor.activeLayerId && tool === recolor.tool && !textEdit ? recolor : null
@@ -6224,7 +6224,10 @@ export default function App() {
             setTool('move')
             const d = current()
             if (!d) return
-            const voice = d.video?.sounds?.find((s) => s.kind === 'voice')?.id ?? null
+            // He takes a voice nobody on the page speaks with yet.
+            const taken = new Set(d.layers.map((l) => (l.kind === 'raster' ? l.character?.voice : null)))
+            const free = d.video?.sounds?.find((s) => s.kind === 'voice' && !taken.has(s.piece ?? s.id))
+            const voice = free ? (free.piece ?? free.id) : null
             const name = presetName(preset)
             const layer = characterLayer(CHARACTER_PRESETS[preset], name, { width: d.width, height: d.height }, voice)
             editor.change(t('Add {name}', { name }), (doc) => ({ ...insertLayerAboveActive(doc, layer), selection: null }))
