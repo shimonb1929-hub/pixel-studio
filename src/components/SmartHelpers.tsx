@@ -1,9 +1,7 @@
 import { CircleAlert, Palette } from 'lucide-react'
-import { useEffect } from 'react'
 import type { PaletteColor } from '../editor/palette.ts'
 import type { Readability, ReadableFix } from '../editor/readable.ts'
 import { fixDescription, fixName, type SmartPreview } from '../hooks/useSmartDesign.ts'
-import { isTypingTarget } from '../keys.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Button } from './ui.tsx'
 import { t } from '../i18n/i18n.ts'
@@ -92,22 +90,8 @@ export function ReadableNote({ check, fixes, onFix, onHover }: { check: Readabil
   )
 }
 
-// Over the design while a helper's result is shown: what will change, Apply (Enter) and Cancel (Esc).
+// Over the design while a helper's result is shown: what will change, Apply (Enter) and Cancel (Esc). The keys are seen to in App.
 export function SmartPreviewBar({ preview, onApply, onCancel }: { preview: SmartPreview; onApply: () => void; onCancel: () => void }) {
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (isTypingTarget(event.target)) return
-      if (event.key !== 'Escape' && event.key !== 'Enter') return
-      // Before the app's own keys, so Esc doesn't also let go of what is picked.
-      event.preventDefault()
-      event.stopPropagation()
-      if (event.key === 'Enter') onApply()
-      else onCancel()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [onApply, onCancel])
-
   return (
     <div
       role="dialog"

@@ -96,7 +96,8 @@ export function useCollage(editor: Editor, onProblem: (message: string) => void)
   // Keeps the collage. The photos in it, or null when there was none.
   function apply(): string[] | null {
     setSession(null)
-    if (!live || !layout) return null
+    // Not twice, when the same click asks again.
+    if (!live || !layout || live.base !== editor.getDoc()) return null
     editor.change(t('Photo collage'), place)
     return live.ids
   }
