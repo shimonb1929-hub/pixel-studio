@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { clickAt, designPixel, drag, expectColor, newDesign, WHITE, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, expectColor, newDesign, WHITE, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // The design helpers: colors from a photo, matching the design to it, words that are always
@@ -30,8 +30,7 @@ async function addPhoto(page: Page, width: number, height: number, name = 'sunse
     [width, height],
   )
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: `${name}.png`, mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
   await expect(page.getByRole('button', { name: `Layer: ${name}` })).toBeVisible()
 }

@@ -1,12 +1,11 @@
 import type { Page } from '@playwright/test'
-import { designPixel, drag, expectColor, newDesign, screenPoint, WHITE, type Size } from './helpers.ts'
+import { designPixel, drag, expectColor, newDesign, screenPoint, WHITE, type Size, fromMenu, menuChoice } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const BLUE: [number, number, number] = [59, 91, 253]
 
 async function menu(page: Page, item: string) {
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: item }).click()
+  await fromMenu(page, item)
 }
 
 // The color of the overlay (where guides and the grid are drawn) at a point of the design.
@@ -64,8 +63,7 @@ test('the grid shows squared paper, and things click onto its lines', async ({ p
   await expect.poll(async () => (await overlayPixel(page, size, 100, 150))[3]).toBeGreaterThan(0)
   await page.keyboard.press("ControlOrMeta+'")
   await expect.poll(async () => (await overlayPixel(page, size, 100, 150))[3]).toBe(0)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Show the grid' })).toBeVisible()
+  await expect(await menuChoice(page, 'Show the grid')).toBeVisible()
 })
 
 test('rulers measure from the corner of the page, in the unit chosen for sizes', async ({ page }) => {

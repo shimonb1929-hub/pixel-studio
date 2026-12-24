@@ -247,7 +247,7 @@ test.describe('a message on a phone', () => {
     await page.keyboard.press('s')
     await page.getByRole('main').tap({ position: { x: 187, y: 320 } })
     await expect(page.getByRole('alert')).toBeVisible()
-    for (const tool of ['Arrange tool', 'Shapes tool', 'Curve tool']) await expectReachable(page, page.getByRole('button', { name: tool }), tool)
+    for (const tool of ['Arrange tool', 'Shapes tool', 'Draw tool']) await expectReachable(page, page.getByRole('button', { name: tool }), tool)
   })
 })
 

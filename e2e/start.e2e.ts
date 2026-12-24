@@ -1,4 +1,5 @@
 import { expect, test } from './setup.ts'
+import { fromMenu } from './helpers.ts'
 
 // The first minute, as someone who has never used a design program meets it.
 test('an empty page says how to start, and the first step works', async ({ page }) => {
@@ -65,7 +66,6 @@ test('the start screen offers the app for the desktop, with the steps for this b
   await expect(dialog).toBeHidden()
 
   // Menu has it too, without having to show every choice first.
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: /Install as an app/ }).click()
+  await fromMenu(page, /Install as an app/)
   await expect(page.getByRole('dialog', { name: 'Get the Pixel Studio app' })).toBeVisible()
 })

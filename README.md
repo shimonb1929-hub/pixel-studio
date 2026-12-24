@@ -21,10 +21,13 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   People coming back see their own designs first, with a preview of each. A new, empty page shows
   what can go on it first (Add words, Add a photo, Add a shape, Draw), and starts on Arrange, so a
   first click never paints by surprise. Photo has its own button in the tool column.
-- **Everyday choices first.** The Menu starts with what people reach for every day; "Show every
-  choice" at its bottom adds the rest (flipping the whole design, moving pages, other download
-  kinds…) and is remembered. The tool column does the same: Picker, Copy paint, Hand and Zoom wait
-  under "More", so the column fits a laptop screen. Nothing is taken away: search, keys and the
+- **Everyday choices first.** The Menu is one short list: New, Open, Download, Print, then eight
+  topics (Add, Edit, Photo, Layers, Pages, This design, Video, View) that each open to show what is in
+  them (`src/components/MainMenu.tsx`). A topic starts with what people reach for every day; "Show
+  every choice" at its bottom adds the rest and is remembered. A new action goes in the topic of its
+  `group`, and is `extra` when rarely needed. The tool column does the same: Arrange, Text, Photo and
+  Shapes come first (a phone shows only the first few without sliding), and Curve, Fade, Picker, Copy
+  paint, Hand and Zoom wait under "More", so the column fits a laptop screen. Nothing is taken away: search, keys and the
   panels reach everything, and a tucked-away tool still shows while it's in use.
 - **Ask in your own words.** The "What do you want to do?" search (Ctrl+K) finds any action from
   everyday words: "save" finds Download, "bigger" finds Zoom in, "photo" finds Open. Whole
@@ -86,10 +89,14 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   offers Make a copy, Copy the look, To front and Delete (hover for names); More opens every other
   choice, like a right-click.
   It steps aside while things are dragged.
-- **Grid and rulers.** Menu › Show the grid puts squared paper over the page (squares sized to the
+- **A picked photo shows what you can do with it.** Crop, Light and colors, Remove background, Blur the
+  background, Swap and Fill the page are big buttons beside the design (`PhotoPanel.tsx`); the rest are
+  under More for photos. The Color panel steps aside where a color would do nothing (a photo, or tools
+  like Crop, Eraser and Fix), and a shape's bending and reshaping wait under Change its shape.
+- **Grid and rulers.** Menu › View › Show the grid puts squared paper over the page (squares sized to the
   design), and things click onto its lines as they move; Ctrl+' turns it on and off. Rulers measure
   from the page's corner in the unit chosen for sizes. Both are remembered for next time.
-- **Earlier versions.** Menu › Earlier versions… shows how the design looked along the way (the
+- **Earlier versions.** Menu › This design › Earlier versions… shows how the design looked along the way (the
   last of every ten minutes of work, up to twenty), and goes back to any of them. How it is now
   is kept first, so going back can be taken back too.
 - **Scans open.** TIFF pictures from scanners, fax programs, print shops and Photoshop open in every
@@ -286,7 +293,7 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   Add page numbers puts a number at the bottom of every page that counts itself. The Layers panel
   marks these, and one click keeps a thing on its own page again.
 - **Ready layouts.** Invitations, flyers and posters to start from, on the start screen and under
-  Menu › Ready layouts…. Each is made only of shapes, words and colors (never pictures), so every part
+  Menu › This design › Ready layouts…. Each is made only of shapes, words and colors (never pictures), so every part
   can be clicked, moved and retyped, and each can be tried in six color sets before it's kept.
 - **The design's own colors and text styles.** Colors kept under "This design's colors" are one click
   away anywhere in the design, and "Change it everywhere…" changes a color in every place it's used, on
@@ -345,7 +352,7 @@ or Netlify work too: build command `npm run build`, output folder `dist`. `publi
 may be kept long and which must always be checked for updates; `.node-version` picks Node 22.
 
 Once online, Pixel Studio can be installed as an app with its own icon on the desktop or home
-screen: press "Get the app for your desktop" on the start screen (or Menu → Install as an app). In
+screen: press "Get the app for your desktop" on the start screen (or Menu → This design → Install as an app). In
 Chrome and Edge that installs it in one click; on iPhone, iPad, Android, Safari on a Mac and Firefox
 it shows the few steps for that device (`src/editor/installSteps.ts`). The installed app opens in its own window, works without internet (`pwa/service-worker.js`
 keeps every file of the current version), and opens pictures and `.pixel` projects double-clicked

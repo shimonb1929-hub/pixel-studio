@@ -1,7 +1,7 @@
 import { brushShapes, removeBrushShape, shapePreset, subscribeBrushShapes } from '../editor/brushShapes.ts'
 import type { PushMode, PushSettings } from '../editor/push.ts'
-import { Aperture, Layers, X, ImageUpscale, Ruler, VectorSquare, ScanText, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareRoundCorner, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Eraser, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, CalendarDays, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, FileText, Crop, File, Image, Maximize, Replace, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { Layers, X, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareRoundCorner, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, CalendarDays, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, File, Image, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BRUSH_PRESETS,
@@ -36,6 +36,7 @@ import { FadeBar } from './FadeOptions.tsx'
 import type { HideBrush, HideMode } from '../editor/hide.ts'
 import { BlurBackgroundBar } from './BlurBackgroundBar.tsx'
 import type { BlurBackgroundControls } from '../ai/useBlurBackground.ts'
+import { photoToolsFor, type PhotoTool } from './photoToolList.ts'
 import { Tooltip } from './Tooltip.tsx'
 import { Button, Slider } from './ui.tsx'
 import { inSentence, live, msg, t } from '../i18n/i18n.ts'
@@ -1026,6 +1027,17 @@ function useFloatingMenu(...focusFirst: string[]) {
   return { open, setOpen, position, setPosition, buttonRef, menuRef }
 }
 
+// Up and Down go through the choices of an open menu.
+function arrowThrough(event: ReactKeyboardEvent, menu: HTMLElement | null) {
+  const choices = Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+  const index = choices.indexOf(document.activeElement as HTMLElement)
+  const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+  if (step === 0 || choices.length === 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  choices[(index + step + choices.length) % choices.length]?.focus()
+}
+
 // Where the menu goes. What doesn't fit above the bottom of a small screen is reached by scrolling.
 function menuPlace(position: { left: number; top: number } | null): CSSProperties {
   if (!position) return { left: 0, top: 0, visibility: 'hidden' }
@@ -1039,18 +1051,10 @@ const COMBINES: { mode: CombineMode; label: string; description: string; icon: L
   { mode: 'apart', label: msg('Apart'), description: msg('Keep everything except where they overlap, which becomes a hole.'), icon: SquaresExclude },
 ])
 
-interface PhotoTool {
-  icon: LucideIcon
-  label: string
-  description: string
-  run: () => void
-}
-
 // The smart one-click helpers for a picked photo, in one small menu so the bar stays calm however
 // many there are. Each one says what it does, and none changes anything until it's kept.
-function PhotoToolsMenu({ name, items }: { name: string; items: (PhotoTool | false | undefined)[] }) {
+function PhotoToolsMenu({ name, tools }: { name: string; tools: PhotoTool[] }) {
   const { open, setOpen, position, setPosition, buttonRef, menuRef } = useFloatingMenu('[role="menuitem"]')
-  const tools = items.filter((item): item is PhotoTool => !!item)
   return (
     <>
       <Tooltip
@@ -1070,7 +1074,7 @@ function PhotoToolsMenu({ name, items }: { name: string; items: (PhotoTool | fal
           className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-colors ${open ? 'bg-subtle text-ink' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}
         >
           <WandSparkles size={15} />
-          <span className="hidden 2xl:inline">{t('Photo tools')}</span>
+          <span className="hidden xl:inline">{t('Photo tools')}</span>
           <ChevronDown size={13} />
         </button>
       </Tooltip>
@@ -1080,15 +1084,7 @@ function PhotoToolsMenu({ name, items }: { name: string; items: (PhotoTool | fal
             ref={menuRef}
             role="menu"
             aria-label={t('Photo tools')}
-            onKeyDown={(event) => {
-              const choices = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
-              const index = choices.indexOf(document.activeElement as HTMLElement)
-              const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
-              if (step === 0 || choices.length === 0) return
-              event.preventDefault()
-              event.stopPropagation()
-              choices[(index + step + choices.length) % choices.length]?.focus()
-            }}
+            onKeyDown={(event) => arrowThrough(event, menuRef.current)}
             className="fixed z-40 w-80 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-float"
             style={menuPlace(position)}
           >
@@ -1480,79 +1476,71 @@ const PAGE_PLACES: Record<LineUpEdge, string> = live({
 // The smart helpers for a picked photo. They show for a locked photo too (an opened picture starts
 // locked), since none of them moves it by accident.
 function PhotoTools({ controls, name }: { controls: ArrangeBarControls; name: string }) {
-  if (!(controls.cropPhoto || controls.swapPhoto || controls.straighten || controls.moveCorners || controls.cleanScan || controls.removeBackground || controls.blurBackground || controls.turnIntoShapes || controls.upscale || controls.findWords)) return null
+  const tools = photoToolsFor(controls, name)
+  // "Fill the page" alone is no reason for a menu.
+  return tools.some((tool) => tool.id !== 'fill') ? <PhotoToolsMenu name={name} tools={tools} /> : null
+}
+
+// Turning and mirroring: four choices behind one button, so the bar stays short.
+function TurnMenu({ several, onFlip, onTurn }: { several: boolean; onFlip: (axis: 'horizontal' | 'vertical') => void; onTurn: (direction: 1 | -1) => void }) {
+  const { open, setOpen, position, setPosition, buttonRef, menuRef } = useFloatingMenu('[role="menuitem"]')
+  const choices: { icon: LucideIcon; title: string; description: string; run: () => void }[] = [
+    { icon: RotateCcw, title: t('Turn left'), description: several ? t('Turn them a quarter turn to the left.') : t('Turn it a quarter turn to the left.'), run: () => onTurn(-1) },
+    { icon: RotateCw, title: t('Turn right'), description: several ? t('Turn them a quarter turn to the right.') : t('Turn it a quarter turn to the right.'), run: () => onTurn(1) },
+    // The icon names describe the mirror line: a vertical line flips left to right.
+    { icon: FlipVertical2, title: t('Flip left to right'), description: several ? t('Mirror them, so the left side becomes the right side.') : t('Mirror it, so the left side becomes the right side.'), run: () => onFlip('horizontal') },
+    { icon: FlipHorizontal2, title: t('Flip upside down'), description: several ? t('Mirror them top to bottom, so the top becomes the bottom.') : t('Mirror it top to bottom, so the top becomes the bottom.'), run: () => onFlip('vertical') },
+  ]
   return (
-    <PhotoToolsMenu
-      name={name}
-      items={[
-        controls.cropPhoto && {
-          icon: Crop,
-          label: t('Crop this photo'),
-          description: t('Cut “{name}” down to the part you want to see. Nothing is lost: crop it again any time to show another part.', { name }),
-          run: controls.cropPhoto,
-        },
-        controls.swapPhoto && {
-          icon: Replace,
-          label: t('Swap the photo'),
-          description: t('Put another photo in the place of “{name}”, with the same size, spot and effects.', { name }),
-          run: controls.swapPhoto,
-        },
-        controls.fillPage && {
-          icon: Maximize,
-          label: t('Fill the page'),
-          description: t('Make “{name}” the background: as big as the page and behind everything else.', { name }),
-          run: controls.fillPage,
-        },
-        controls.straighten && {
-          icon: Ruler,
-          label: t('Straighten'),
-          description: t('Finds the horizon, walls or other long straight lines in “{name}” and turns it so they are level (pro: Auto Straighten). You see it first and can fine-tune it.', { name }),
-          run: controls.straighten,
-        },
-        controls.moveCorners && {
-          icon: VectorSquare,
-          label: t('Move the corners'),
-          description: t('Drag the four corners of “{name}” to put it onto a sign, a screen or a box, or to make a slanted page or sign face front. You see it before you keep it.', { name }),
-          run: controls.moveCorners,
-        },
-        controls.cleanScan && {
-          icon: FileText,
-          label: t('Clean up a scan'),
-          description: t('Makes “{name}”, a photo of a page or a drawing, look scanned: white paper, no shadows, dark and crisp writing (pro: document enhance). You see it before you keep it.', { name }),
-          run: controls.cleanScan,
-        },
-        controls.removeBackground && {
-          icon: Eraser,
-          label: t('Remove background'),
-          description: t('AI finds the main thing in “{name}” and makes everything around it see-through. The first time, the AI is downloaded, which takes a moment. You can undo it.', { name }),
-          run: controls.removeBackground,
-        },
-        controls.blurBackground && {
-          icon: Aperture,
-          label: t('Blur the background'),
-          description: t('AI finds the main thing in “{name}” and softly blurs everything behind it, like a portrait from an expensive camera (pro: Lens Blur, depth of field). You choose how much and see it before you keep it. The first time, the AI is downloaded, which takes a moment.', { name }),
-          run: controls.blurBackground,
-        },
-        controls.turnIntoShapes && {
-          icon: Shapes,
-          label: t('Turn into shapes'),
-          description: t('Makes sharp shapes out of “{name}” that stay crisp at any size and can be recolored. Best for logos, drawings, signatures and sketches. You see the shapes first. (pro: Image Trace)', { name }),
-          run: controls.turnIntoShapes,
-        },
-        controls.upscale && {
-          icon: ImageUpscale,
-          label: t('Bigger and sharper'),
-          description: t('Gives “{name}” more pixels so it looks and prints sharp, especially a small photo shown big. It stays the same size on your design. Choose AI for the most detail. You see it before you keep it.', { name }),
-          run: controls.upscale,
-        },
-        controls.findWords && {
-          icon: ScanText,
-          label: t('Words from a picture'),
-          description: t('Finds the words in “{name}” (a scanned flyer, a sign) and turns them into real text you can change, in English, Hebrew or Yiddish.', { name }),
-          run: controls.findWords,
-        },
-      ]}
-    />
+    <>
+      <Tooltip title={t('Turn and flip')} description={several ? t('Turn them a quarter turn, or mirror them.') : t('Turn it a quarter turn, or mirror it. To turn it freely, drag its round handle.')}>
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-label={t('Turn and flip')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => {
+            setPosition(null)
+            setOpen(!open)
+          }}
+          className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-colors ${open ? 'bg-subtle text-ink' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}
+        >
+          <RotateCw size={15} />
+          <span className="hidden xl:inline">{t('Turn and flip')}</span>
+          <ChevronDown size={13} />
+        </button>
+      </Tooltip>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={t('Turn and flip')}
+            onKeyDown={(event) => arrowThrough(event, menuRef.current)}
+            className="fixed z-40 w-52 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-float"
+            style={menuPlace(position)}
+          >
+            {choices.map(({ icon: Icon, title, description, run }) => (
+              <Tooltip key={title} side="right" title={title} description={description} className="flex">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false)
+                    run()
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-[13px] text-ink outline-none hover:bg-subtle focus-visible:bg-subtle"
+                >
+                  <Icon size={16} className="shrink-0 text-ink-2" />
+                  {title}
+                </button>
+              </Tooltip>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
   )
 }
 
@@ -1620,13 +1608,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
           <Divider />
         </>
       )}
-      <div className="flex shrink-0 items-center">
-        {/* The icon names describe the mirror line: a vertical line flips left to right. */}
-        <BarButton icon={FlipVertical2} roomy label={t("Mirror")} title={t("Flip left to right")} description={several ? t('Mirror them, so the left side becomes the right side.') : t('Mirror it, so the left side becomes the right side.')} onClick={() => controls.flip('horizontal')} />
-        <BarButton icon={FlipHorizontal2} roomy label={t("Upside down")} title={t("Flip upside down")} description={several ? t('Mirror them top to bottom, so the top becomes the bottom.') : t('Mirror it top to bottom, so the top becomes the bottom.')} onClick={() => controls.flip('vertical')} />
-        <BarButton icon={RotateCcw} label={t("Left")} title={t("Turn left")} description={several ? t('Turn them a quarter turn to the left.') : t('Turn it a quarter turn to the left.')} onClick={() => controls.rotate90(-1)} />
-        <BarButton icon={RotateCw} label={t("Right")} title={t("Turn right")} description={several ? t('Turn them a quarter turn to the right.') : t('Turn it a quarter turn to the right.')} onClick={() => controls.rotate90(1)} />
-      </div>
+      <TurnMenu several={several} onFlip={controls.flip} onTurn={controls.rotate90} />
       {!several && (
         <Tooltip
           title={t("Keep shape")}

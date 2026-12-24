@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, inkIn, newDesign, photoTool } from './helpers.ts'
+import { clickAt, inkIn, newDesign, photoTool, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // Words from a picture reads the words with files from our own site only. These tests block every
@@ -49,8 +49,7 @@ async function addFlyer(page: Page, lines: { text: string; size: number; color?:
     { lines, width, height },
   )
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: 'flyer.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
   await expect(page.getByRole('button', { name: 'Layer: flyer' })).toBeVisible()
 }

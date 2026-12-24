@@ -266,7 +266,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'add-photo',
-      group: 'Design',
+      group: 'Add',
       title: t('Add a photo…'),
       description:
         t('Put one or more pictures from your computer into this design, each on a layer of its own. They keep all their quality, however often you resize them. Dropping a picture onto a shape fills the shape with it.'),
@@ -277,7 +277,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'color-page',
-      group: 'Design',
+      group: 'Whole design',
       title: t('Color the page'),
       description: t('Picks the page, so the Color panel colors it. You can also click an empty spot on the page.'),
       keywords: ['background', 'background color', 'page color', 'paper color', 'backdrop', 'fill page'],
@@ -286,7 +286,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     ...(['heading', 'subheading', 'body'] as const).map((kind) => ({
       id: `add-${kind}`,
-      group: 'Design' as const,
+      group: 'Add' as const,
       title: TEXT_KINDS[kind].addTitle,
       description: t('{description} Type in English, Hebrew or Yiddish; Hebrew and Yiddish read right to left by themselves.', { description: TEXT_KINDS[kind].description }),
       keywords: ['text', 'type', 'write', 'words', 'letters', 'font', 'title', kind, kind === 'body' ? 'paragraph' : 'headline', 'hebrew', 'yiddish', 'caption'],
@@ -295,7 +295,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     })),
     {
       id: 'write-inside',
-      group: 'Design',
+      group: 'Add',
       title: t('Write inside the shape'),
       description: t('Puts words in the middle of the picked shape, like on a button or a sign. They stay with the shape when it moves. Double-clicking a shape does the same.'),
       keywords: ['text in shape', 'words in a shape', 'button', 'label', 'area type', 'sticker', 'badge', 'speech bubble words', 'type inside'],
@@ -305,7 +305,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'add-table',
-      group: 'Design',
+      group: 'Add',
       title: t('Add a table'),
       description: t('Rows and columns of words, for menus, price lists and timetables. Tab goes to the next cell; Hebrew and Yiddish tables read from the right.'),
       keywords: ['table', 'grid', 'rows', 'columns', 'cells', 'menu', 'price list', 'timetable', 'schedule', 'spreadsheet'],
@@ -314,7 +314,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'add-calendar',
-      group: 'Design',
+      group: 'Add',
       title: t('Add a calendar'),
       description: t('A month or a whole year, with everyday or Hebrew dates and the Jewish holidays. Double-click a day to write in it.'),
       keywords: ['calendar', 'luach', 'month', 'year', 'planner', 'schedule', 'dates', 'hebrew date', 'jewish calendar', 'holidays', 'yom tov', 'wall calendar'],
@@ -323,7 +323,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'add-chart',
-      group: 'Design',
+      group: 'Add',
       title: t('Add a chart'),
       description: t('Type names and numbers, and get bars, a line or slices that show them. You can change the numbers later.'),
       keywords: ['chart', 'graph', 'bar chart', 'column', 'pie', 'donut', 'line graph', 'numbers', 'statistics', 'compare', 'percent', 'report', 'infographic', 'spreadsheet', 'data'],
@@ -332,7 +332,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'add-qr',
-      group: 'Design',
+      group: 'Add',
       title: t('Add a QR code'),
       description: t('A square that phones read with their camera, to open a web page, call a number or show words. Barcodes are here too.'),
       keywords: ['qr', 'qr code', 'code', 'scan', 'link', 'website', 'phone', 'camera', 'square'],
@@ -341,7 +341,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'add-barcode',
-      group: 'Design',
+      group: 'Add',
       extra: true,
       title: t('Add a barcode'),
       description: t('The stripes shops scan, from a product number or from English letters and digits.'),
@@ -351,7 +351,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'change-chart',
-      group: 'Design',
+      group: 'Add',
       extra: true,
       title: t('Change the chart…'),
       description: t('Change its names and numbers, or show them another way. It stays where it is.'),
@@ -362,7 +362,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'change-code',
-      group: 'Design',
+      group: 'Add',
       extra: true,
       title: t('Change the code…'),
       description: t('Change the link, number or words inside it. It stays where it is.'),
@@ -373,7 +373,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'signs',
-      group: 'Design',
+      group: 'Add',
       title: t('Letters and signs'),
       description: t('Signs that aren’t on your keyboard: ₪, ©, ½, gershayim, vowel points, arrows and more. Click one to put it in your words.'),
       keywords: ['symbol', 'symbols', 'special characters', 'glyphs', 'shekel', 'copyright', 'euro', 'fraction', 'arrow', 'nikud', 'nekudos', 'vowels', 'gershayim', 'accent', 'check mark', 'star', 'bullet', 'dash', 'quotes', 'character map', 'insert'],
@@ -402,7 +402,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'full-screen',
-      group: 'Design',
+      group: 'View',
       title: t('Show full screen'),
       description: t('Look at your design on the whole screen with nothing around it, or show it to a room. Turn the pages with a click or the arrow keys.'),
       keywords: ['full screen', 'fullscreen', 'present', 'presentation', 'slideshow', 'slides', 'show', 'preview', 'projector', 'view', 'play'],
@@ -472,7 +472,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'video-studio',
-      group: 'Design',
+      group: 'Video',
       title: t('Make a video'),
       description: t('Turn your design into a video: each page is a scene, and things come in, go out and move. Press again to go back to designing.'),
       keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'motion', 'timeline', 'scenes', 'transition', 'mp4', 'animaker', 'reel', 'story'],
@@ -481,7 +481,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'more-shapes',
-      group: 'Design',
+      group: 'Add',
       title: t('Hearts, arrows, speech bubbles and more shapes…'),
       description: t('Opens the ready shapes: signs, speech bubbles, arrows, badges and labels. Pick one, then drag on the page to draw it.'),
       keywords: ['shape', 'shapes', 'heart', 'speech bubble', 'callout', 'thought bubble', 'cloud', 'block arrow', 'check mark', 'tick', 'x mark', 'lightning', 'moon', 'drop', 'leaf', 'flower', 'egg', 'gear', 'cog', 'burst', 'starburst', 'badge', 'seal', 'shield', 'ribbon', 'banner', 'bookmark', 'price tag', 'ticket', 'coupon', 'ring', 'donut', 'half circle', 'semicircle', 'pie', 'arch', 'diamond', 'parallelogram', 'trapezoid', 'plus', 'frame', 'custom shape'],
@@ -490,7 +490,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'add-object',
-      group: 'Design',
+      group: 'Add',
       title: t('Add an object or icon…'),
       description: t('Pick from hundreds of plain drawings of things, like a tree, a car or a cake, and add one as a shape you can color and move.'),
       keywords: ['icon', 'icons', 'object', 'objects', 'clipart', 'clip art', 'sticker', 'symbol', 'drawing', 'element', 'graphic', 'library'],
@@ -499,7 +499,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'add-character',
-      group: 'Design',
+      group: 'Video',
       title: t('Add a talking character…'),
       description: t('A drawn man or boy, fully dressed, whose mouth moves with a voice you add or record. Chassidim, a grandfather, a boy and more.'),
       keywords: ['character', 'characters', 'avatar', 'cartoon', 'talking', 'lip sync', 'lipsync', 'chassid', 'hasid', 'speaker', 'animaker', 'puppet'],
@@ -508,7 +508,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'add-scenes',
-      group: 'Design',
+      group: 'Video',
       title: t('Make scenes from photos and clips…'),
       description: t('Pick photos and videos from your computer. Each one becomes a scene of a video, filling the page, in order. Good for a slideshow, or for joining clips.'),
       keywords: ['slideshow', 'slide show', 'video clip', 'clips', 'join videos', 'merge videos', 'combine', 'import video', 'footage', 'montage', 'film', 'mp4', 'mov'],
@@ -517,7 +517,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'download-video',
-      group: 'Design',
+      group: 'Video',
       title: t('Download video…'),
       description: t('Make an MP4 video file of your design, with its moves and scene changes, right here in your browser.'),
       keywords: ['mp4', 'video', 'export video', 'render', 'save video', 'movie', 'webm'],
@@ -526,7 +526,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     },
     {
       id: 'download-gif',
-      group: 'Design',
+      group: 'Video',
       extra: true,
       title: t('Download as a moving picture…'),
       description: t('Save your design as a GIF. With several pages, it plays them one after another, like a little film.'),
@@ -547,6 +547,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'change-many-photos',
       group: 'Photo',
+      extra: true,
       title: t('Change many photos at once…'),
       description: t('Do the same thing to a whole folder of photos: the look of the picked photo, the background taken away, the same shape or a smaller size. You get them all back in one zip file.'),
       keywords: ['batch', 'many photos', 'all photos', 'folder', 'bulk', 'actions', 'automate', 'resize all', 'same look', 'watermark', 'convert', 'remove background all'],
@@ -555,6 +556,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'add-link',
       group: 'Layers',
+      extra: true,
       title: t('Link to a website…'),
       description: t('Make what is picked open a website, or write an email, when someone clicks it in the downloaded PDF.'),
       keywords: ['link', 'hyperlink', 'url', 'website', 'web', 'click', 'button', 'email', 'mailto', 'interactive pdf'],
@@ -708,7 +710,6 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'copy-look',
       group: 'Edit',
-      extra: true,
       title: t('Copy the look'),
       description: t('Remember how the picked thing looks (its colors, outline, shadow and how solid it is), to give the same look to other things.'),
       keywords: ['copy style', 'copy look', 'copy format', 'format painter', 'eyedropper', 'same look', 'match style', 'copy effects'],
@@ -720,7 +721,6 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'paste-look',
       group: 'Edit',
-      extra: true,
       title: t('Paste the look'),
       description: t('Give the picked things the look you copied. They keep their own place, size, words and pictures.'),
       keywords: ['paste style', 'paste look', 'paste format', 'apply style', 'same look', 'match style', 'paste effects'],
@@ -960,6 +960,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'steps-between',
       group: 'Layers',
+      extra: true,
       title: t('Steps between…'),
       description: t('Shapes in between the two picked ones, slowly turning one into the other: place, size, color and even shape. Good for color ramps, rainbows and 3D letters. You see them before you keep them.'),
       keywords: ['blend', 'blend tool', 'make blend', 'morph', 'tween', 'in between', 'steps', 'transition', 'ramp', 'rainbow', '3d', 'extrude', 'shape blend'],
@@ -970,6 +971,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'linked-copy',
       group: 'Layers',
+      extra: true,
       title: t('Linked copy'),
       description: t('A copy that changes together with the picked thing: change the color, shape or words of one, and the other changes too. Each keeps its own place and size.'),
       keywords: ['symbol', 'symbols', 'instance', 'linked', 'link', 'component', 'smart object', 'clone', 'copy', 'duplicate', 'change together', 'same'],
@@ -980,6 +982,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'unlink-copies',
       group: 'Layers',
+      extra: true,
       title: t('Stop changing together'),
       description: t('The picked thing changes on its own again, and the copies it was linked with no longer follow it.'),
       keywords: ['unlink', 'break link', 'detach', 'expand symbol', 'own', 'separate', 'symbol', 'instance'],
@@ -1183,6 +1186,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'fill-pages',
       group: 'Pages',
+      extra: true,
       title: t('Go on over new pages'),
       description: t('Ends a long text at the bottom of its page and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.'),
       keywords: ['autoflow', 'auto flow', 'smart text reflow', 'long text', 'story', 'overflow', 'overset', 'more pages', 'book', 'chapter', 'fill pages', 'thread'],
@@ -1245,6 +1249,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'contents-list',
       group: 'Pages',
+      extra: true,
       title: t('Contents list'),
       description: t('A list of the headings in your design, each with the number of its page. Headings are the words bigger than the rest. Make it again any time to bring it up to date.'),
       keywords: ['table of contents', 'toc', 'contents', 'index', 'chapters', 'headings', 'book', 'magazine', 'booklet'],
@@ -1565,6 +1570,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'words-into-shapes',
       group: 'Layers',
+      extra: true,
       title: t('Words into shapes'),
       description: t('Turns the letters of the picked words into shapes, so you can bend and pull each letter, fill it with a pattern, and the design looks the same on any computer. The words stay hidden below.'),
       keywords: ['create outlines', 'outlines', 'convert to outlines', 'convert to shapes', 'text to shapes', 'text to path', 'letters', 'logo', 'vector', 'expand'],
@@ -1575,6 +1581,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'turn-into-shapes',
       group: 'Photo',
+      extra: true,
       title: t('Turn into shapes'),
       description: t('Makes sharp shapes out of the picked picture that stay crisp at any size and can be recolored. Best for logos, drawings, signatures and sketches. (pro: Image Trace)'),
       keywords: ['image trace', 'live trace', 'trace', 'vectorize', 'vectorise', 'vector', 'svg', 'turn into shapes', 'convert to vector', 'outline', 'logo', 'signature', 'sketch', 'bitmap to vector', 'potrace', 'sharp', 'crisp'],
@@ -1595,6 +1602,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'clean-scan',
       group: 'Photo',
+      extra: true,
       title: t('Clean up a scan'),
       description: t('Makes the picked photo of a page, a letter or a drawing look scanned: the paper turns white, shadows and uneven light go away, and the writing becomes dark and crisp (pro: document enhance, scan cleanup). You see it first; press Apply to keep it.'),
       keywords: ['scan', 'scanner', 'document', 'enhance', 'clean up', 'cleanup', 'paper', 'page', 'letter', 'receipt', 'whiteboard', 'notes', 'homework', 'shadow', 'white background', 'black and white', 'photocopy', 'camscanner', 'whiten'],
@@ -1605,6 +1613,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'move-corners',
       group: 'Photo',
+      extra: true,
       title: t('Move the corners'),
       description: t('Drag the four corners of the picked photo to put it onto a sign, a screen or a box, or to make a page or sign photographed at a slant face front, flat and square. You see it first and press Apply to keep it.'),
       keywords: ['distort', 'perspective', 'perspective crop', 'free distort', 'corner pin', 'mockup', 'mock-up', 'skew', 'slant', 'slanted', 'angle', 'keystone', 'scan', 'document', 'flatten', 'face front', 'fit', 'screen', 'sign', 'billboard', 'corners', 'upright'],
@@ -1645,6 +1654,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
     {
       id: 'find-words',
       group: 'Photo',
+      extra: true,
       title: t('Words from a picture…'),
       description: t('Find the words in the picked photo (a scanned flyer, a photo of a sign) and turn them into real text you can change, in English, Hebrew or Yiddish. (pro: OCR, text recognition)'),
       keywords: ['ocr', 'text recognition', 'recognize text', 'scan', 'scanned', 'read text', 'copy text', 'extract text', 'image to text', 'picture to text', 'words', 'letters', 'flyer', 'sign', 'document', 'hebrew', 'yiddish', 'editable text'],

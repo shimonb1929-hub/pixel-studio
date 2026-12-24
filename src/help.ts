@@ -548,7 +548,7 @@ export const GOALS: Goal[] = [
   {
     id: 'find-change',
     goal: msg('Change a word everywhere at once'),
-    how: msg('Open the Menu and choose Find and change words. Type the word to find and what to put instead, then press Change.'),
+    how: msg('Open the Menu, press Edit and choose Find and change words. Type the word to find and what to put instead, then press Change.'),
     action: 'find-and-change',
     pro: 'Find/Change, Find and Replace',
     keywords: ['find', 'replace', 'search', 'typo', 'name', 'date', 'everywhere'],
@@ -804,7 +804,7 @@ export const GOALS: Goal[] = [
   {
     id: 'copy-look',
     goal: msg('Give something the same look as another thing'),
-    how: msg('Pick the thing whose look you like and press Copy the look in the Menu. Then pick the other things and press Paste the look. Colors, outline, shadow and how solid it is all come along.'),
+    how: msg('Pick the thing whose look you like and press Copy the look in Menu › Edit. Then pick the other things and press Paste the look. Colors, outline, shadow and how solid it is all come along.'),
     action: 'copy-look',
     pro: 'Copy Style, Paste Style, Eyedropper, Copy Layer Style',
     keywords: ['copy style', 'paste style', 'same look', 'format painter', 'match', 'copy effects', 'eyedropper'],
@@ -828,7 +828,7 @@ export const GOALS: Goal[] = [
   {
     id: 'earlier-versions',
     goal: msg('Go back to how my design looked earlier'),
-    how: msg('Menu › Earlier versions… shows how the design looked along the way, kept every ten minutes of work. Pick one to see it, then Go back to this. How it is now is kept too, so nothing is lost.'),
+    how: msg('Menu › This design › Earlier versions… shows how the design looked along the way, kept every ten minutes of work. Pick one to see it, then Go back to this. How it is now is kept too, so nothing is lost.'),
     action: 'earlier-versions',
     pro: 'Version History, History panel, Revert',
     keywords: ['version', 'history', 'earlier', 'restore', 'revert', 'go back', 'older', 'lost my work', 'yesterday', 'backup'],
@@ -836,7 +836,7 @@ export const GOALS: Goal[] = [
   {
     id: 'grid-rulers',
     goal: msg('Measure things and place them evenly'),
-    how: msg("Menu › Show the grid puts squared paper over the page, and things click onto its lines as you move them (Ctrl+' turns it on and off). Menu › Show the rulers adds rulers in the unit you chose for sizes."),
+    how: msg("Menu › View › Show the grid puts squared paper over the page, and things click onto its lines as you move them (Ctrl+' turns it on and off). Menu › View › Show the rulers adds rulers in the unit you chose for sizes."),
     action: 'grid',
     pro: 'Grid, Snap to Grid, Rulers',
     keywords: ['grid', 'ruler', 'rulers', 'measure', 'snap', 'graph paper', 'even', 'inches', 'centimeters', 'place exactly'],
@@ -844,7 +844,7 @@ export const GOALS: Goal[] = [
   {
     id: 'guides',
     goal: msg('Add my own lines to line things up with'),
-    how: msg('Menu › Show the rulers, then drag from the top ruler or the left ruler onto your design. Things click onto the line as you move them. With Arrange, drag a line to move it, or back onto its ruler to take it away. Guide lines are never printed or downloaded.'),
+    how: msg('Menu › View › Show the rulers, then drag from the top ruler or the left ruler onto your design. Things click onto the line as you move them. With Arrange, drag a line to move it, or back onto its ruler to take it away. Guide lines are never printed or downloaded.'),
     action: 'rulers',
     pro: 'Guides, Smart Guides, Snap to Guides',
     keywords: ['guide', 'guides', 'guide line', 'guide lines', 'line up', 'snap', 'ruler', 'margin', 'straight line', 'align'],
@@ -988,7 +988,7 @@ export const GOALS: Goal[] = [
   {
     id: 'install',
     goal: msg('Put Pixel Studio on my desktop as an app'),
-    how: msg('On the start screen, press Get the app for your desktop, or choose Install as an app in Menu. It gets its own icon and works without internet.'),
+    how: msg('On the start screen, press Get the app for your desktop, or choose Install as an app in Menu › This design. It gets its own icon and works without internet.'),
     action: 'install',
     pro: 'Install app, desktop shortcut, PWA',
     keywords: ['install', 'download', 'desktop', 'shortcut', 'icon', 'home screen', 'offline', 'app'],
@@ -1012,7 +1012,7 @@ export const GOALS: Goal[] = [
   {
     id: 'my-layout',
     goal: msg('Use my design again as a starting point'),
-    how: msg('Open the Menu and choose Keep as my layout. Next time, open Ready layouts, choose Mine, and start a new design from it.'),
+    how: msg('Open the Menu, press This design and choose Keep as my layout. Next time, open Ready layouts, choose Mine, and start a new design from it.'),
     action: 'save-as-layout',
     pro: 'Save as Template',
     keywords: ['template', 'templates', 'reuse', 'again', 'same', 'start from', 'copy', 'my layout'],
@@ -1020,7 +1020,7 @@ export const GOALS: Goal[] = [
   {
     id: 'from-list',
     goal: msg('Make name tags or certificates for a whole list of names'),
-    how: msg('Make one name tag, then open the Menu and choose Make one for each. Type or paste the names, one on each line, and check the preview. Each name gets its own page.'),
+    how: msg('Make one name tag, then open the Menu, press Pages and choose Make one for each. Type or paste the names, one on each line, and check the preview. Each name gets its own page.'),
     action: 'make-from-list',
     pro: 'Data Merge, Mail Merge, Variable Data',
     keywords: ['names', 'list', 'name tags', 'badges', 'certificates', 'invitations', 'place cards', 'labels', 'merge', 'csv', 'spreadsheet', 'excel'],
@@ -1028,7 +1028,7 @@ export const GOALS: Goal[] = [
   {
     id: 'many-photos',
     goal: msg('Change a whole folder of photos the same way'),
-    how: msg('Open the Menu and choose Change many photos at once. Pick the photos and what should happen to them, check the before and after, and get them all back in one zip file.'),
+    how: msg('Open the Menu, press Photo and choose Change many photos at once. Pick the photos and what should happen to them, check the before and after, and get them all back in one zip file.'),
     action: 'change-many-photos',
     pro: 'Batch, Actions, Image Processor',
     keywords: ['batch', 'many', 'all', 'folder', 'bulk', 'resize', 'convert', 'same look', 'background'],

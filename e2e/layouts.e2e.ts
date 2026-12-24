@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { clickAt, expectDesignSize, newDesign } from './helpers.ts'
+import { clickAt, expectDesignSize, newDesign, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 const layerNames = (page: Page) => page.getByRole('list', { name: 'Layer list' }).getByRole('button', { name: /^Layer: / }).allTextContents()
@@ -102,13 +102,11 @@ test('a text style gives texts the same look, and changing it changes them all',
 test('my own design can be saved as a layout and used to start new designs', async ({ page }) => {
   await startFromLayout(page, 'Big news')
   const before = await layerNames(page)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Keep as my layout' }).click()
+  await fromMenu(page, 'Keep as my layout')
   await expect(page.getByText(/is saved as your layout/)).toBeVisible()
 
   // Back on the start screen, Ready layouts shows it under Mine.
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   await page.getByRole('button', { name: /All layouts/ }).click()
   const dialog = page.getByRole('dialog', { name: 'Ready layouts' })
   await dialog.getByRole('tab', { name: 'Mine' }).click()
@@ -123,8 +121,7 @@ test('my own design can be saved as a layout and used to start new designs', asy
   expect(await layerNames(page)).toEqual(before)
 
   // The new design can save itself from the dialog too, and a layout can be removed.
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Ready layouts…' }).click()
+  await fromMenu(page, 'Ready layouts…')
   await dialog.getByRole('tab', { name: 'Mine' }).click()
   await dialog.getByRole('button', { name: 'Save my design as a layout' }).click()
   await expect(mine).toHaveCount(2)

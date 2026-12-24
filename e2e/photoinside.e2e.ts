@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { clickAt, designPixel, drag, newDesign, screenPoint, type Size } from './helpers.ts'
+import { clickAt, designPixel, drag, newDesign, screenPoint, type Size, fromMenu } from './helpers.ts'
 import { expect, test } from './setup.ts'
 
 // A photo inside words, and softly fading parts of things away.
@@ -68,15 +68,13 @@ function countColor(page: Page, size: Size, area: [number, number, number, numbe
 }
 
 async function reopen(page: Page) {
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Download project…' }).click()
+  await fromMenu(page, 'Download project…')
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('dialog', { name: 'Download your design' }).getByRole('button', { name: 'Download' }).click(),
   ])
   const bytes = readFileSync((await download.path())!)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Close design' }).click()
+  await fromMenu(page, 'Close design')
   await expect(page.getByRole('main').locator('canvas:not([data-preview])')).toHaveCount(0)
   await page.locator('input[type=file]').setInputFiles({ name: 'My design 1.pixel', mimeType: '', buffer: bytes })
   await expect(page.locator('header')).toContainText('My design 1')
@@ -222,8 +220,7 @@ test('a photo on the design goes inside the shape under it with one click, right
     [300, 250],
   ])
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: 'beach.png', mimeType: 'image/png', buffer: await photo(page) })
   await expect(page.getByRole('button', { name: 'Layer: beach' })).toBeVisible()
 

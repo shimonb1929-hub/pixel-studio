@@ -206,8 +206,39 @@ export async function addPlainPhoto(page: Page, name: string, width: number, hei
     [width, height, color],
   )
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.getByRole('menuitem', { name: 'Add a photo…' }).click()
+  await fromMenu(page, 'Add a photo…')
   await (await chooser).setFiles({ name: `${name}.png`, mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') })
   await expect(page.getByRole('button', { name: `Layer: ${name}` })).toBeVisible()
+}
+
+// Finds a choice in the Menu, opening the topic it is in. Shows every choice of that topic if needed.
+export async function menuChoice(page: Page, name: string | RegExp) {
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'Menu', exact: true })
+  const choice = menu.getByRole('menuitem', { name }).first()
+  if (await choice.isVisible()) return choice
+  const topics = menu.locator('[data-topic]')
+  for (const every of [false, true]) {
+    const names = await topics.evaluateAll((all) => all.map((topic) => (topic as HTMLElement).dataset.topic!))
+    for (const topic of names) {
+      // On a phone a topic takes the place of the list.
+      const back = menu.getByRole('menuitem', { name: 'Back to the menu' })
+      if (await back.isVisible()) await back.click()
+      await menu.locator(`[data-topic="${topic}"]`).click()
+      const all = menu.getByRole('menuitem', { name: /^Show every choice/ })
+      if (every && (await all.isVisible())) await all.click()
+      if (await choice.isVisible()) return choice
+    }
+  }
+  throw new Error(`Nothing called ${name} in the Menu`)
+}
+
+export async function fromMenu(page: Page, name: string | RegExp) {
+  await (await menuChoice(page, name)).click()
+}
+
+// Turning and mirroring what is picked, from the Arrange bar's menu.
+export async function turnMenu(page: Page, name: string) {
+  await page.getByRole('toolbar').getByRole('button', { name: 'Turn and flip' }).click()
+  await page.getByRole('menu', { name: 'Turn and flip' }).getByRole('menuitem', { name }).click()
 }
