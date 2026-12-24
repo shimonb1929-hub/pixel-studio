@@ -1,3 +1,5 @@
+import { withPrintSize } from './printSize.ts'
+import { documentPpi } from './units.ts'
 import { loadDesignFonts } from '../text/textLayer.ts'
 import { flattenDocument, pickedDocument } from './compose.ts'
 import { createCanvas, createDocumentFromImage, createId, getContext2d, MAX_DOCUMENT_SIDE } from './document.ts'
@@ -194,7 +196,10 @@ async function pagePicture(doc: EditorDocument, format: 'png' | 'jpeg' | 'webp',
   const blob = await canvasToBlob(canvas, EXPORT_FORMATS[format].mime, quality)
   // Browsers that can't make a kind of file quietly make a PNG instead.
   if (blob.type !== EXPORT_FORMATS[format].mime) throw new Error(t('This browser can’t make WebP files. Try Chrome, Edge or Firefox, or pick Best quality.'))
-  return blob
+  if (format === 'webp') return blob
+  // The size on paper that the rest of the app shows for this design, however many pixels it's saved with.
+  const sized = withPrintSize(new Uint8Array(await blob.arrayBuffer()), documentPpi(doc) * scale)
+  return new Blob([sized as BlobPart], { type: blob.type })
 }
 
 // Every page drawn the size of the first, for the frames of a moving picture.

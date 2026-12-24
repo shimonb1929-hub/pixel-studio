@@ -370,6 +370,8 @@ export function renderScene(
   viewport: Viewport,
   override?: LayerOverride | null,
   facing?: FacingPage | null,
+  // While cropping, everything shows, so what was cropped off can be brought back.
+  cropping = false,
 ): void {
   const { dpr } = surface
   ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -443,12 +445,20 @@ export function renderScene(
         continue
       }
       if (!layer.visible || layer.opacity <= 0) continue
+      target.save()
+      // A locked picture can't be pulled back onto the page, so what was cropped off is just gone.
+      if (layer.locked && !cropping) {
+        target.beginPath()
+        target.rect(0, 0, doc.width, doc.height)
+        target.clip()
+      }
       target.globalAlpha = layer.opacity
       const adjusted = adjustedOnScreen(doc, layer, screenScale)
       if (adjusted) drawWithEffects(target, layer.effects, layer.blend, partsBounds(adjusted), (c) => drawParts(c, adjusted), adjusted, 0)
       // Effects are worked out again once a sharp copy is ready. (The screen's count never matches
       // a download's, so a download never reuses what the screen drew before the copy was ready.)
       else drawWithEffects(target, layer.effects, layer.blend, layerBounds(layer), (c) => drawLayerContent(c, layer), layer, layerVersion(layer) + (sharpVersion() + 1) * 1e6, { together: partsOverlap(layer) })
+      target.restore()
     }
   })
   target.restore()

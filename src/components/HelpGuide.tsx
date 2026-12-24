@@ -2,9 +2,8 @@ import { GraduationCap, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { actionBlocker, NEEDS_DOCUMENT_HINT, type Action } from '../actions.ts'
 import type { ToolId } from '../editor/types.ts'
-import { GOALS, type Goal } from '../help.ts'
+import { goalHow, GOALS, type Goal } from '../help.ts'
 import { t } from '../i18n/i18n.ts'
-import { ALT_LABEL, shortcut } from '../keys.ts'
 import { PRO_NAMES } from '../proNames.ts'
 import { TOOLS, type ToolInfo } from '../tools.ts'
 import { Button } from './ui.tsx'
@@ -39,8 +38,6 @@ function isNamed(query: string, tool: (typeof TOOLS)[number]): boolean {
   const typed = normalize(query.trim())
   return normalize(tool.name) === typed || normalize(tool.pro).split(/\s*[,(]\s*/).includes(typed)
 }
-
-const goalHow = (goal: Goal) => t(goal.how, { alt: ALT_LABEL, undo: shortcut('mod', 'Z') })
 
 // The plain word and the pro word for everything that has one, tools first.
 function wordList(): { plain: string; english: string; pro: string }[] {

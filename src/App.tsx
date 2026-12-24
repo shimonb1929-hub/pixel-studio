@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
-import type { Action } from './actions.ts'
+import { actionBlocker, type Action } from './actions.ts'
+import { goalHow, GOALS } from './help.ts'
 import { ContextMenu } from './components/ContextMenu.tsx'
 import { buildActions, type AppCommands } from './appActions.ts'
 import { AdjustPanel } from './components/AdjustPanel.tsx'
@@ -70,7 +71,7 @@ import { VideoTabs } from './components/video/VideoTabs.tsx'
 import { ClipPanel } from './components/video/ClipPanel.tsx'
 import { readVideo } from './video/clipFrames.ts'
 import { clipSeconds, hasOwnPixels, isClip, isVideoFile, MAX_CLIP_FILE, sceneForClip, VIDEO_FILES, withClip, type ClipLayer } from './video/clips.ts'
-import { changeEverywhere, copyScene, cutScene, mediaLayer, scenesFromMedia, type SceneMedia } from './video/scenes.ts'
+import { addScenes, changeEverywhere, copyScene, cutScene, isVideo, mediaLayer, scenesFromMedia, type SceneMedia } from './video/scenes.ts'
 import { SoundPanel } from './components/video/SoundPanel.tsx'
 import { ObjectLibrary } from './components/ObjectLibrary.tsx'
 import { iconShape } from './video/icons.ts'
@@ -234,7 +235,7 @@ import { shapePreset } from './editor/brushShapes.ts'
 import { canBeShapes, placeWordShapes, traceWords, wordPictures, wordShapes } from './editor/wordShapes.ts'
 import { fillPages, runsOffPage } from './text/fillPages.ts'
 import { changeTexts, continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
-import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textName } from './text/textLayer.ts'
+import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textLocalPoint, textName } from './text/textLayer.ts'
 import { straighten, textAlongShape } from './text/textAlong.ts'
 import { countOn, countsOn, hasList, listKey, listRange, movePoints, paragraphAt, styleParagraphs } from './text/listPoints.ts'
 import { pastedWords, putWords, type PastedWords } from './text/pastedWords.ts'
@@ -527,10 +528,31 @@ function typeInCell(table: TableLayer, row: number, column: number, caret: numbe
   return { layer: placedCell(table, row, column), isNew: false, caret, original: null, cell: { table, row, column, original } }
 }
 
+// Clicking under a day's date (or any words at the top of a tall cell) writes on a new line there,
+// never in the middle of what the cell says. Null when there is no empty room under its words.
+function lineBelow(table: TableLayer, row: number, column: number, original: TableLayer): TextEditState | null {
+  const words = table.cells[row][column]
+  if (table.place !== 'top' || !words.trim() || words.endsWith('\n')) return null
+  const longer = withCell(table, row, column, `${words}\n`)
+  // No room: the row would have to grow.
+  if (longer.box.height !== table.box.height) return null
+  return typeInCell(longer, row, column, words.length + 1, original)
+}
+
+// The table being typed in, without the new line of `lineBelow` when nothing was written on it.
+function typedTable({ table, row, column, original }: NonNullable<TextEditState['cell']>): TableLayer {
+  const before = original.cells[row]?.[column]
+  return before && table.cells[row][column] === `${before}\n` ? withCell(table, row, column, before) : table
+}
+
 // What keeping the typed words does to the design: new text joins it, changed text is updated, and
 // text with every letter taken out is removed. Null when nothing was changed.
 function keepTyping({ layer: typed, original, isNew, cell, inside }: TextEditState): { label: string; update: (d: EditorDocument) => EditorDocument } | null {
-  if (cell) return cell.table === cell.original ? null : { label: t('Edit table'), update: (d) => replaceLayer(d, keepingOthers(d, cell.table, cell.original)) }
+  if (cell) {
+    const table = typedTable(cell)
+    if (table === cell.original || JSON.stringify(table.cells) === JSON.stringify(cell.original.cells)) return null
+    return { label: t('Edit table'), update: (d) => replaceLayer(d, keepingOthers(d, table, cell.original)) }
+  }
   const { emptyEnd: _, ...layer } = typed
   const words = layer.noteOf ? noteWords(layer) : layer.text
   const empty = !words.trim()
@@ -854,7 +876,7 @@ export default function App() {
 
   // Confirmations like "Copied" go away by themselves; problems stay until dismissed.
   useEffect(() => {
-    if (notice?.tone !== 'info') return
+    if (notice?.tone !== 'info' || notice.stays) return
     const timer = window.setTimeout(() => setNotice(null), NOTICE_MS)
     return () => window.clearTimeout(timer)
   }, [notice])
@@ -1865,7 +1887,9 @@ export default function App() {
     }
     const cell = cellAt(table, point) ?? { row: 0, column: 0 }
     pickOne(layerId)
-    setTextEdit(typeInCell(table, cell.row, cell.column, textIndexAt(placedCell(table, cell.row, cell.column), point), table))
+    const words = placedCell(table, cell.row, cell.column)
+    const under = textLocalPoint(words, point).y > Math.abs(words.box.height)
+    setTextEdit((under && lineBelow(table, cell.row, cell.column, table)) || typeInCell(table, cell.row, cell.column, textIndexAt(words, point), table))
   }
 
   // A new table in the middle of the design, ready for typing in its first cell. It reads right to
@@ -2019,8 +2043,9 @@ export default function App() {
     const edit = textEditRef.current
     if (edit?.cell) {
       const { row, column, original } = edit.cell
-      const table = change(edit.cell.table, { row, column })
-      if (table === edit.cell.table) return
+      const typed = typedTable(edit.cell)
+      const table = change(typed, { row, column })
+      if (table === typed) return
       // The words typed so far and this change are a step each, so Undo never takes back both.
       keepCell()
       editor.change(label, (d) => replaceLayer(d, keepingOthers(d, table, original)), { mergeKey: mergeKey && `${mergeKey}:${table.id}` })
@@ -2055,7 +2080,8 @@ export default function App() {
   function nextCell(step: 1 | -1) {
     const cell = textEditRef.current?.cell
     if (!cell) return
-    let table = cell.table
+    const typed = typedTable(cell)
+    let table = typed
     const columns = table.columnWidths.length
     // Cells joined to another have no words of their own, so they're passed over.
     const covered = (i: number) => {
@@ -2072,8 +2098,9 @@ export default function App() {
     }
     // Each cell is a step of its own, so Undo takes back one cell and not the whole table.
     keepCell()
-    if (table !== cell.table) editor.change(t('Add a row'), (d) => replaceLayer(d, keepingOthers(d, table, cell.table)))
-    setTextEdit(typeInCell(table, Math.floor(index / columns), index % columns, 'all', table))
+    if (table !== typed) editor.change(t('Add a row'), (d) => replaceLayer(d, keepingOthers(d, table, typed)))
+    const [row, column] = [Math.floor(index / columns), index % columns]
+    setTextEdit(lineBelow(table, row, column, table) ?? typeInCell(table, row, column, 'all', table))
   }
 
   // Keeps the words typed in a cell so far.
@@ -2482,11 +2509,11 @@ export default function App() {
     setCropEdit(null)
   }
 
-  // Crop's own button and Enter. A cropped photo goes right back to Arrange, ready to be moved.
+  // Crop's own button and Enter. Cropping is done then, so it goes right back to Arrange, where the
+  // result shows without what was cut away.
   function finishCrop() {
-    const photo = !!crop?.photo
     applyCrop()
-    if (photo) setTool('move')
+    setTool('move')
   }
 
   // Unfinished resizing or cropping is applied before doing anything else, so nothing gets mixed up.
@@ -2603,6 +2630,8 @@ export default function App() {
 
   // `stored` means the design is already kept in this browser (it was opened from Your designs).
   function showDocument(next: EditorDocument, stored = false) {
+    // A video opens in the video studio, and a poster doesn't, whatever was made last.
+    if (current()?.id !== next.id) setVideoMode(isVideo(next))
     editor.load(next)
     autosave.start(next, stored)
     // Things picked in the design that was open before don't carry over, even when the same
@@ -4805,6 +4834,33 @@ export default function App() {
   const quickKnob = quickBox && rotationKnob(frameAround(quickBox, viewport.zoom), viewport.zoom)
 
   // The right-click menu: the everyday things to do with what was clicked, in short sections.
+  // What people come to do, for the search box. Choosing one gets the right tool or window ready and
+  // leaves the steps on the screen, to follow at their own pace.
+  function goalActions(): Action[] {
+    return GOALS.map((goal) => {
+      const action = goal.action ? actions.find((a) => a.id === goal.action) : undefined
+      const how = goalHow(goal)
+      return {
+        id: `goal-${goal.id}`,
+        goal: true,
+        leadsTo: goal.action,
+        group: 'Tools',
+        title: t(goal.goal),
+        description: how,
+        keywords: [...goal.keywords, goal.pro],
+        needsDocument: action ? action.needsDocument : true,
+        run: () => {
+          if (goal.tool) setTool(goal.tool)
+          else if (action && actionBlocker(action, !!doc) === null) {
+            action.run()
+            // A window that opens says what to do itself, and would cover the steps.
+            if (action.title.endsWith('…')) return
+          }
+          setNotice({ message: how, tone: 'info', stays: true })
+        },
+      }
+    })
+  }
   const actionsById = (ids: string[]) => ids.map((id) => actions.find((a) => a.id === id)).filter((a): a is Action => !!a)
   // Choices that only fit some things (a photo, several things) are left out when they don't fit.
   const fitting = (ids: string[]) => actionsById(ids).filter((a) => !a.disabledReason)
@@ -5450,6 +5506,8 @@ export default function App() {
     editor.change(t('Change letters'), (d) => changeCaseOf(d, ids, kind))
   }
   const pickedTexts = picked && doc ? doc.layers.filter((l) => picked.includes(l.id) && l.kind === 'text').length : 0
+  // Text that runs off the bottom of its page can go on over new ones.
+  const carryOnPages = doc && !tableTarget && pickedText && !textEdit && pickedTexts <= 1 && runsOffPage(doc, pickedText) ? goOnOverPages : undefined
   // With several things picked, it colors every shape and text among them.
   const manyColored = picked && doc && !textEdit ? [...doc.layers].reverse().filter((l) => picked.includes(l.id) && (l.kind === 'shape' || l.kind === 'text')) : []
   const manyColor = manyColored.length > 0 ? colorOfThing(manyColored[0], shapeTarget, color) : null
@@ -5796,6 +5854,7 @@ export default function App() {
                   height={workspace.height}
                   actions={actions}
                   onMore={(x, y) => setContextMenu({ x, y, thing: true })}
+                  onFillPages={carryOnPages}
                 />
               )}
               {showRulers && <Rulers doc={doc} viewport={viewport} width={workspace.width} height={workspace.height} />}
@@ -6020,7 +6079,7 @@ export default function App() {
                     points={pointControls()}
                     onLetterCase={pickedText && !tableTarget && !pickedText.pageNumber && hasCase(pickedText.flow?.full ?? pickedText.text) ? changeLetterCase : undefined}
                     onContinue={!tableTarget && pickedText && !pickedText.everyPage && !textEdit && pickedTexts <= 1 && !pickedText.along && !pickedText.style.bend ? continueInAnotherBox : undefined}
-                    onFillPages={doc && !tableTarget && pickedText && !textEdit && pickedTexts <= 1 && runsOffPage(doc, pickedText) ? goOnOverPages : undefined}
+                    onFillPages={carryOnPages}
                     along={textTarget?.along ? { at: textTarget.along.at, flip: textTarget.along.flip } : null}
                     onAlong={changeAlong}
                     onStraighten={textTarget && pickedTexts <= 1 ? straightenText : undefined}
@@ -6206,7 +6265,7 @@ export default function App() {
               const d = current()
               if (!d) return
               const made = readyScene(kind, { width: d.width, height: d.height }, newTextStyle(d))
-              editor.change(t('Add a ready scene'), (doc) => withScene(insertPages(doc, [made.page]), made.page.id, made.scene))
+              editor.change(t('Add a ready scene'), (doc) => addScenes(doc, [made]))
             }}
             onCopyScene={commands.copyPage}
             onAddMedia={commands.addScenes}
@@ -6333,7 +6392,7 @@ export default function App() {
           }}
         />
       )}
-      {dialog === 'search' && <CommandPalette actions={actions} hasDocument={!!doc} onClose={() => setDialog(null)} />}
+      {dialog === 'search' && <CommandPalette actions={actions} goals={goalActions()} hasDocument={!!doc} onClose={() => setDialog(null)} />}
       {traceShapes.dialog}
       {dialog === 'versions' && doc && <VersionsDialog designId={doc.id} onRestore={(version) => void restoreVersion(version)} onClose={() => setDialog(null)} />}
       {dialog === 'install' && (

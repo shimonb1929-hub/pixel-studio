@@ -390,6 +390,16 @@ export function TextEditBox({ editing, viewport }: { editing: TextEditing; viewp
           if (copyWords(event)) document.execCommand('delete')
         }}
         onDrop={(event) => event.preventDefault()}
+        onDoubleClick={(event) => {
+          // Browsers pick the nearest word even when the empty room beside it is double-clicked, and
+          // the next letter would wipe it out. Only a word right under the pointer is picked.
+          const el = ref.current
+          const picked = el && selectedRange(el)
+          if (!picked || picked.start === picked.end) return
+          const { clientX: x, clientY: y } = event
+          const over = [...getSelection()!.getRangeAt(0).getClientRects()].some((r) => x >= r.left - 3 && x <= r.right + 3 && y >= r.top - 3 && y <= r.bottom + 3)
+          if (!over) selectRange(el, picked.end, picked.end)
+        }}
         onKeyDown={(event) => {
           // Keys that change the picked letters (Ctrl+B) need to know which they are right now.
           const picked = (event.ctrlKey || event.metaKey) && ref.current && selectedRange(ref.current)

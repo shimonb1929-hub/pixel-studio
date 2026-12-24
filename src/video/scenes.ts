@@ -134,6 +134,22 @@ function sceneLayer(media: SceneMedia, page: { width: number; height: number }):
   return { ...layer, box: { ...layer.box!, width: width * fit, height: height * fit } }
 }
 
+// Whether a design has been worked on as a video: scenes, sounds, moves, clips or characters.
+export function isVideo(doc: EditorDocument): boolean {
+  return !!doc.video || allPages(doc).some((page) => page.layers.some((l) => !!l.motion || (l.kind === 'raster' && (!!l.clip || !!l.character))))
+}
+
+// New scenes after the one being worked on, going to the first of them. When that one is still empty
+// they take its place, so a video never starts with a blank moment nobody asked for.
+export function addScenes(doc: EditorDocument, added: { page: DesignPage; scene: Scene }[]): EditorDocument {
+  if (!added.length) return doc
+  const empty = doc.layers.every((l) => l.kind === 'raster' && !isClip(l) && isBlank(l.canvas))
+  const at = pageIndex(doc)
+  // The scenes are set while the pages still have these names (a page left alone gets another).
+  const next = added.reduce<EditorDocument>((d, { page, scene }) => withScene(d, page.id, scene), insertPages(doc, added.map(({ page }) => page)))
+  return empty ? goToPage(removePage(goToPage(next, at)), at) : next
+}
+
 // Photos and clips, each as a scene of its own filling the page, in order: photos move slowly,
 // clips play to their end, and each scene melts into the next. An empty scene being worked
 // on is used for the first one.
@@ -146,10 +162,5 @@ export function scenesFromMedia(doc: EditorDocument, media: SceneMedia[]): Edito
     if (isClip(layer)) return { layers: [layer], scene: { seconds: Math.max(MIN_SCENE_SECONDS, sceneForClip(layer)), change: { kind: 'fade', seconds: 0.5 } } }
     return { layers: [withMotion(layer, { loop: { kind: PHOTO_MOVES[photos++ % PHOTO_MOVES.length], seconds: PHOTO_SECONDS } })], scene: { seconds: PHOTO_SECONDS, change: { kind: 'fade', seconds: 0.8 } } }
   })
-  const pages = scenes.map(({ layers }): DesignPage => ({ id: createId('page'), width: size.width, height: size.height, background: '#000000', pageGradient: null, layers, activeLayerId: layers[0].id }))
-  const empty = doc.layers.every((l) => l.kind === 'raster' && !isClip(l) && isBlank(l.canvas))
-  const at = pageIndex(doc)
-  // The scenes are set while the pages still have these names (a page left alone gets another).
-  const next = pages.reduce<EditorDocument>((d, page, i) => withScene(d, page.id, scenes[i].scene), insertPages(doc, pages))
-  return empty ? goToPage(removePage(goToPage(next, at)), at) : next
+  return addScenes(doc, scenes.map(({ layers, scene }) => ({ page: { id: createId('page'), width: size.width, height: size.height, background: '#000000', pageGradient: null, layers, activeLayerId: layers[0].id }, scene })))
 }
