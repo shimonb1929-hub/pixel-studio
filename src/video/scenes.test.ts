@@ -5,7 +5,7 @@ import { clipMoment, clipSeconds, clipSounds, isClip, withClip, type ClipLayer }
 import { mixBox, sameThings } from './glide.ts'
 import { lookAt, timeline, videoLength, withMotion, withScene } from './motion.ts'
 import { readClip, readClipFile, readMotion, readSound } from './read.ts'
-import { changeEverywhere, copyScene, cutScene } from './scenes.ts'
+import { addScenes, changeEverywhere, copyScene, cutScene, isVideo } from './scenes.ts'
 import { soundLength } from './audio.ts'
 import { CHARACTER_PRESETS } from './character.ts'
 import { stepsOf } from './frame.ts'
@@ -88,6 +88,26 @@ describe('cutting a scene in two', () => {
 })
 
 describe('whole scenes', () => {
+  const added = (id: string): { page: DesignPage; scene: { seconds: number; change: null } } => ({ page: { id, ...page, background: '#000000', pageGradient: null, layers: [shape(id)], activeLayerId: '' }, scene: { seconds: 6, change: null } })
+
+  it('a new scene takes the place of one that is still empty, and comes after one that is not', () => {
+    const first = addScenes(design([]), [added('title')])
+    expect(allPages(first)).toHaveLength(1)
+    expect(first.layers[0].name).toBe('title')
+    expect(videoLength(first)).toBe(6)
+    const second = addScenes(first, [added('end')])
+    expect(allPages(second).map((p) => p.layers[0].name)).toEqual(['title', 'end'])
+    expect(pageIndex(second)).toBe(1)
+    expect(videoLength(second)).toBe(12)
+  })
+
+  it('make a design a video, and so does anything that moves', () => {
+    expect(isVideo(design([shape('a')]))).toBe(false)
+    expect(isVideo(design([withMotion(shape('a'), { start: 1 })]))).toBe(true)
+    expect(isVideo(withScene(design([]), 'd-page', { seconds: 3 }))).toBe(true)
+    expect(isVideo(design([clipLayer()]))).toBe(true)
+  })
+
   it('a copy lasts as long as the scene it was made from', () => {
     const d = copyScene(withScene(design([shape('A')]), 'd-page', { seconds: 7 }))
     expect(videoLength(d)).toBe(14)

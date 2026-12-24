@@ -40,6 +40,10 @@ export interface Action {
   // Rarely needed, or one click away somewhere else (the Download window, the Layers panel, the
   // row of pages). Its topic in the menu shows it only after "Show every choice"; search always finds it.
   extra?: boolean
+  // Something people come to do (from the Help guide), with how to do it: only the search box has these.
+  goal?: boolean
+  // The action a goal starts with.
+  leadsTo?: string
   run: () => void
 }
 
@@ -63,7 +67,7 @@ const WORD_SPLIT = /[^\p{L}\p{N}%]+/u
 
 // Little words people type in a sentence ("make it bigger", "color of the text"). They count when
 // they match, but never stop an action from being found.
-const FILLER = new Set(['a', 'an', 'the', 'it', 'its', 'my', 'me', 'i', 'to', 'of', 'for', 'on', 'in', 'into', 'with', 'make', 'do', 'how', 'can', 'want', 'please', 'this', 'that', 'some', 'is', 'more', 'way'])
+const FILLER = new Set(['a', 'an', 'the', 'it', 'its', 'my', 'me', 'i', 'to', 'of', 'for', 'on', 'in', 'into', 'with', 'make', 'do', 'how', 'can', 'want', 'please', 'this', 'that', 'some', 'is', 'more', 'way', 'add', 'put', 'change', 'get', 'give', 'use', 'set', 'new', 'old', 'and', 'from', 'something', 'thing'])
 
 // Every typed word has to match the action somewhere (little words don't have to). Matches at the start of a title word
 // count most, then the keywords, then the middle of the title or the description. Middle-of-word
@@ -84,15 +88,33 @@ export function searchActions(actions: Action[], query: string): Action[] {
     const description = normalize(action.description)
     let score = 0
     for (const word of words) {
-      if (titleWords.some((w) => w.startsWith(word))) score += 4
-      else if (keywordWords.some((w) => w.startsWith(word))) score += 3
-      else if (word.length >= 3 && title.includes(word)) score += 2
-      else if (word.length >= 3 && description.includes(word)) score += 1
+      let points = 0
+      // A goal is a whole sentence, so one of its words says less than a word of a short name.
+      if (titleWords.some((w) => w.startsWith(word))) points = action.goal ? 3 : 4
+      else if (keywordWords.some((w) => w.startsWith(word))) points = 3
+      else if (word.length >= 3 && title.includes(word)) points = 2
+      else if (word.length >= 3 && description.includes(word)) points = 1
       else if (!optional(word)) return
+      // The very word, not just the start of a longer one: "star" is not "start".
+      if (titleWords.includes(word) || keywordWords.includes(word)) points += 0.5
+      score += optional(word) ? points / 4 : points
     }
-    if (title.startsWith(typed)) score += 1
+    if (!action.goal && title.startsWith(typed)) score += 1
     matches.push({ action, score, index })
   })
 
   return matches.sort((a, b) => b.score - a.score || a.index - b.index).map((match) => match.action)
+}
+
+// How many ways to do something the search box lists: enough to find it, not enough to drown the rest.
+const MOST_GOALS = 4
+
+// The search box: what can be done right away, and how to do what is more than one press. A goal
+// that only leads to an action already in the list is left out.
+export function searchEverything(actions: Action[], goals: Action[], query: string): Action[] {
+  if (!query.trim()) return actions
+  const found = searchActions([...actions, ...goals], query)
+  const there = new Set(found.map((action) => action.id))
+  let shown = 0
+  return found.filter((action) => !action.goal || (!there.has(action.leadsTo ?? '') && shown++ < MOST_GOALS))
 }

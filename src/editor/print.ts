@@ -58,7 +58,9 @@ export async function printDesign(doc: EditorDocument): Promise<void> {
   const root = document.createElement('div')
   root.id = PRINT_ROOT_ID
   const style = document.createElement('style')
-  style.textContent = PRINT_CSS
+  // A wide design lies down on the paper by itself, so it doesn't print small across the middle.
+  const lies = pageDocuments(doc).every((page) => page.width > page.height)
+  style.textContent = lies ? `@page { size: landscape; }${PRINT_CSS}` : PRINT_CSS
   root.appendChild(style)
   const cleanUp = () => {
     root.remove()

@@ -1040,7 +1040,7 @@ export function CanvasView(props: CanvasViewProps) {
     const dpr = window.devicePixelRatio || 1
     sizeCanvas(canvas, p.width, p.height, dpr)
     const ctx = canvas.getContext('2d')
-    if (ctx) renderScene(ctx, { width: p.width, height: p.height, dpr }, p.doc, p.viewport, sceneOverride(), facingOf(p.doc))
+    if (ctx) renderScene(ctx, { width: p.width, height: p.height, dpr }, p.doc, p.viewport, sceneOverride(), facingOf(p.doc), p.tool === 'crop')
   }
 
   function drawSelection(ctx: CanvasRenderingContext2D, p: CanvasViewProps) {
@@ -1253,9 +1253,10 @@ export function CanvasView(props: CanvasViewProps) {
   const fontsVersion = useFontsVersion()
   // Pictures shown bigger are drawn again once their sharp copy is ready.
   const sharpVersion = useSharpVersion()
+  const cropping = tool === 'crop'
   useLayoutEffect(() => {
     drawScene()
-  }, [doc, revision, viewport, width, height, props.override, fontsVersion, sharpVersion])
+  }, [doc, revision, viewport, width, height, props.override, fontsVersion, sharpVersion, cropping])
 
   // Handles disappear at once while something else (like moving a photo's corners) takes over.
   const arrangeOff = !props.arrange

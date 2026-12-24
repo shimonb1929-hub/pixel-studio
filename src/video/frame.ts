@@ -287,11 +287,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, doc: EditorDocument, sc
 // differs from the video's.
 function drawSceneFitted(ctx: CanvasRenderingContext2D, doc: EditorDocument, scene: TimedScene, local: number, width: number, height: number, screen: string, before?: TimedScene, glide?: number) {
   const page = scene.page
-  const scale = Math.min(width / page.width, height / page.height)
+  const fits = Math.min(width / page.width, height / page.height)
+  // Making the size even can leave a sliver beside the page, which would show as a dark line along
+  // the edge of the video. A page of the same shape fills it instead.
+  const sliver = Math.max(width - page.width * fits, height - page.height * fits) <= 2
+  const scale = sliver ? Math.max(width / page.width, height / page.height) : fits
   const x = (width - page.width * scale) / 2
   const y = (height - page.height * scale) / 2
   ctx.save()
-  if (Math.abs(page.width * scale - width) > 0.5 || Math.abs(page.height * scale - height) > 0.5) {
+  if (!sliver) {
     ctx.fillStyle = '#000000'
     ctx.fillRect(0, 0, width, height)
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actionBlocker, NEEDS_DOCUMENT_HINT, searchActions, type Action } from './actions.ts'
+import { actionBlocker, NEEDS_DOCUMENT_HINT, searchActions, searchEverything, type Action } from './actions.ts'
 
 const noop = () => {}
 
@@ -57,6 +57,36 @@ describe('searchActions', () => {
   it('puts a title that starts with what was typed first', () => {
     const undo: Action = { id: 'undo', group: 'Edit', title: 'Undo zoom out', description: 'Take back your last change.', keywords: ['undo'], run: noop }
     expect(searchActions([undo, ...ACTIONS], 'zoom out').map((a) => a.id)).toEqual(['zoom-out', 'undo'])
+  })
+})
+
+describe('searchEverything', () => {
+  const goal = (id: string, title: string, keywords: string[], leadsTo?: string): Action => ({ id, goal: true, leadsTo, group: 'Tools', title, description: '', keywords, run: noop })
+  const GOALS = [
+    goal('goal-bend', 'Bend words or put them around a circle', ['curve', 'curved text'], 'none'),
+    goal('goal-share', 'Send my design to someone', ['share'], 'download'),
+    ...Array.from({ length: 6 }, (_, i) => goal(`goal-many-${i}`, 'Print many cards', ['cards'])),
+  ]
+  const found = (query: string) => searchEverything(ACTIONS, GOALS, query).map((a) => a.id)
+
+  it('finds how to do what no single action does', () => {
+    expect(found('curve text')).toEqual(['goal-bend'])
+    expect(found('put words around a circle')).toEqual(['goal-bend'])
+  })
+
+  it('leaves out ways to do what is already in the list, and never lists many', () => {
+    expect(found('share')).toEqual(['download'])
+    expect(found('cards')).toHaveLength(4)
+  })
+
+  it('lists only the actions before anything is typed', () => {
+    expect(found('')).toEqual(ACTIONS.map((a) => a.id))
+  })
+
+  it('puts the very word before longer words that start like it', () => {
+    const shapes: Action = { ...ACTIONS[0], id: 'shapes', title: 'More shapes', keywords: ['star'] }
+    const start: Action = { ...ACTIONS[0], id: 'start', title: 'New design', keywords: ['start'] }
+    expect(searchActions([start, shapes], 'star').map((a) => a.id)).toEqual(['shapes', 'start'])
   })
 })
 

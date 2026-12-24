@@ -1,4 +1,4 @@
-import { BringToFront, CopyPlus, Ellipsis, LayoutDashboard, Paintbrush, Trash2, Type, type LucideIcon } from 'lucide-react'
+import { BookCopy, BringToFront, CopyPlus, Ellipsis, LayoutDashboard, Paintbrush, Trash2, Type, type LucideIcon } from 'lucide-react'
 import type { Action } from '../actions.ts'
 import type { Rect } from '../editor/geometry.ts'
 import type { Point } from '../editor/types.ts'
@@ -14,6 +14,8 @@ const GAP = 12
 // A finger needs more room around the handles than a mouse, so the bar keeps further away.
 const FINGER_GAP = 26
 const KNOB_RADIUS = 7
+// About how wide the button with words on it is, so the bar stays in view.
+const FILL_WIDTH = 190
 
 interface QuickBarProps {
   // Where the picked thing is, in the view's own pixels.
@@ -33,6 +35,8 @@ interface QuickBarProps {
   // Several photos are picked: they can be laid out together.
   photos: boolean
   onMore: (x: number, y: number) => void
+  // The picked text runs off the bottom of its page: this carries it on over new pages.
+  onFillPages?: () => void
 }
 
 const ITEMS: { id: string; label: () => string; icon: LucideIcon; danger?: boolean }[] = [
@@ -44,7 +48,7 @@ const ITEMS: { id: string; label: () => string; icon: LucideIcon; danger?: boole
   { id: 'layer-delete', label: () => t('Delete'), icon: Trash2, danger: true },
 ]
 
-export function QuickBar({ around, knob, topRoom, bottomRoom, width, height, actions, one, photos, onMore }: QuickBarProps) {
+export function QuickBar({ around, knob, topRoom, bottomRoom, width, height, actions, one, photos, onMore, onFillPages }: QuickBarProps) {
   const gap = useMediaQuery('(pointer: coarse)') ? FINGER_GAP : GAP
   // Under the thing when there is room, otherwise above it. Something that fills the view has the
   // bar on it, near the bottom.
@@ -56,7 +60,7 @@ export function QuickBar({ around, knob, topRoom, bottomRoom, width, height, act
   if (around.x >= width || around.y >= height || around.x + around.width <= 0 || around.y + around.height <= 0) return null
   const items = ITEMS.filter((item) => (item.id === 'collage' ? photos : item.id === 'write-inside' ? one : true)).map((item) => ({ ...item, action: actions.find((a) => a.id === item.id) })).filter((item) => item.action && !item.action.disabledReason)
   // Half of the bar: its buttons (32 wide, 2 apart), its edge, and a little room beside it.
-  const half = Math.min(((items.length + 1) * 34 + 8) / 2 + 8, width / 2)
+  const half = Math.min(((items.length + 1) * 34 + 8 + (onFillPages ? FILL_WIDTH : 0)) / 2 + 8, width / 2)
   const middle = Math.min(Math.max(around.x + around.width / 2, half), width - half)
   return (
     <div
@@ -67,6 +71,14 @@ export function QuickBar({ around, knob, topRoom, bottomRoom, width, height, act
       className="pointer-events-auto absolute z-[2] flex w-max -translate-x-1/2 items-center gap-0.5 rounded-xl border border-line bg-surface/95 p-1 shadow-float backdrop-blur"
       style={{ left: middle, top, height: BAR_HEIGHT, maxWidth: width - 16 }}
     >
+      {onFillPages && (
+        <Tooltip side="top" title={t('Go on over new pages')} description={t('This text runs off the bottom of its page. This ends it there and adds as many pages as the rest of it needs. The words keep running from page to page when you change them.')}>
+          <button type="button" onClick={onFillPages} className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent-soft px-2.5 text-[12px] font-medium text-accent transition-colors hover:brightness-95">
+            <BookCopy size={15} />
+            {t('Go on over new pages')}
+          </button>
+        </Tooltip>
+      )}
       {items.map(({ id, label, icon: Icon, danger, action }) => (
         <Tooltip key={id} side="top" title={action!.title} description={action!.description} shortcut={action!.shortcut}>
           <button

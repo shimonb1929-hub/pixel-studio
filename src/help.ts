@@ -1,5 +1,6 @@
 import type { ToolId } from './editor/types.ts'
-import { msg } from './i18n/i18n.ts'
+import { msg, t } from './i18n/i18n.ts'
+import { ALT_LABEL, shortcut } from './keys.ts'
 
 // "I want to…": what people come to do, in their words, and the way to do it here. The Help guide
 // lists these; "Show me" picks the tool or does the action. `pro` is what the professional programs
@@ -15,6 +16,9 @@ export interface Goal {
   // Other words people might search for.
   keywords: string[]
 }
+
+// How to do it, with the keys of this computer.
+export const goalHow = (goal: Goal) => t(goal.how, { alt: ALT_LABEL, undo: shortcut('mod', 'Z') })
 
 export const GOALS: Goal[] = [
   {
@@ -95,7 +99,7 @@ export const GOALS: Goal[] = [
     how: msg('Open Add an object or icon (search for it with the magnifying glass at the top, or press the shapes button on the video timeline). Click a drawing to add it, then color it and size it like any shape.'),
     action: 'add-object',
     pro: 'Icons, Clip art, Elements, Stickers',
-    keywords: ['icon', 'icons', 'object', 'clipart', 'clip art', 'sticker', 'symbol', 'drawing', 'element', 'graphic'],
+    keywords: ['icon', 'icons', 'emoji', 'object', 'clipart', 'clip art', 'sticker', 'symbol', 'drawing', 'element', 'graphic'],
   },
   {
     id: 'video-clips',
@@ -527,7 +531,7 @@ export const GOALS: Goal[] = [
     how: msg('Choose Text and click where the words should start, or drag a box for a paragraph. Then type.'),
     tool: 'text',
     pro: 'Type tool',
-    keywords: ['title', 'heading', 'type', 'write', 'caption'],
+    keywords: ['title', 'heading', 'type', 'write', 'caption', 'text on photo', 'words on a picture'],
   },
   {
     id: 'text-size',
@@ -535,7 +539,7 @@ export const GOALS: Goal[] = [
     how: msg('Click the words (or double-click them with Arrange). Pull a corner to make them bigger or smaller, a side to make the lines longer or shorter, and drag the edge of the box to move them. To make just one word bigger, pick it while typing and slide Size.'),
     tool: 'text',
     pro: 'Type tool, Free Transform',
-    keywords: ['text size', 'font size', 'bigger text', 'smaller text', 'move text', 'resize text', 'one word bigger', 'stretch', 'handles', 'text box'],
+    keywords: ['text size', 'font size', 'make text bigger', 'bigger text', 'smaller text', 'move text', 'resize text', 'one word bigger', 'stretch', 'handles', 'text box'],
   },
   {
     id: 'rtl',
@@ -591,7 +595,7 @@ export const GOALS: Goal[] = [
     how: msg('Click the text, open the font list in the Text panel and press See all fonts big. Every font writes your words side by side; click the one you like.'),
     tool: 'text',
     pro: 'Font browser, Typeface',
-    keywords: ['font', 'fonts', 'typeface', 'letters', 'style', 'גופן'],
+    keywords: ['font', 'fonts', 'change font', 'text', 'typeface', 'letters', 'style', 'גופן'],
   },
   {
     id: 'spacing',
