@@ -52,14 +52,16 @@ export function fitViewport(
   docHeight: number,
   viewWidth: number,
   viewHeight: number,
-  { allowUpscale = true, padding = 40, paddingX }: { allowUpscale?: boolean; padding?: number; paddingX?: number } = {},
+  { allowUpscale = true, padding = 40, paddingX, top = 0 }: { allowUpscale?: boolean; padding?: number; paddingX?: number; top?: number } = {},
 ): Viewport {
   if (viewWidth <= 0 || viewHeight <= 0) return { zoom: 1, panX: 0, panY: 0 }
   const availableWidth = Math.max(1, viewWidth - (paddingX ?? padding) * 2)
-  const availableHeight = Math.max(1, viewHeight - padding * 2)
+  const availableHeight = Math.max(1, viewHeight - top - padding * 2)
   let zoom = Math.min(availableWidth / docWidth, availableHeight / docHeight)
   if (!allowUpscale) zoom = Math.min(zoom, 1)
-  return centeredViewport(docWidth, docHeight, viewWidth, viewHeight, zoom)
+  // `top` is extra room kept free above, for something that sits there.
+  const fit = centeredViewport(docWidth, docHeight, viewWidth, viewHeight - top, zoom)
+  return top ? { ...fit, panY: fit.panY + top } : fit
 }
 
 export function screenToDocument(viewport: Viewport, x: number, y: number): Point {

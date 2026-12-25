@@ -3,6 +3,7 @@ import { useEffect, useRef, type MouseEvent } from 'react'
 import { Tooltip } from '../components/Tooltip.tsx'
 import { Button } from '../components/ui.tsx'
 import { t } from '../i18n/i18n.ts'
+import { TOOLS } from '../tools.ts'
 import { CHAPTERS, LESSONS, nextLesson } from './lessons.ts'
 import type { Lesson } from './lesson.ts'
 import { useDoneLessons } from './progress.ts'
@@ -12,6 +13,8 @@ interface LessonsDialogProps {
   onStart: (lesson: Lesson, watch: boolean) => void
   onClose: () => void
 }
+
+const toolNames = (lesson: Lesson) => TOOLS.filter((tool) => lesson.tools.includes(tool.id)).map((tool) => tool.name).join(', ')
 
 // Every lesson, in the order they are best taken, with a check on the finished ones.
 export function LessonsDialog({ onStart, onClose }: LessonsDialogProps) {
@@ -79,6 +82,7 @@ export function LessonsDialog({ onStart, onClose }: LessonsDialogProps) {
                         {isDone && <span className="sr-only"> {t('Done')}</span>}
                       </h4>
                       <p className="text-[12px] leading-snug text-ink-2">{lesson.about()}</p>
+                      {lesson.tools.length > 0 && <p className="mt-0.5 text-[12px] leading-snug text-ink-3">{t('Tools you learn: {tools}', { tools: toolNames(lesson) })}</p>}
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <Tooltip title={t('Just watch')} description={t('The guide does every step while you look. You can take over any time.')} pro={false}>

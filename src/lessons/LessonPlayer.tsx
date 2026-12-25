@@ -376,7 +376,7 @@ export function LessonPlayer({ lesson, host, watch = false, next, onNext, onAll,
 // Keeps the bar at the top of the design, where the tool's own hint usually sits, so it never
 // covers a button or a panel.
 // Over the top of the page. `low` puts it at the bottom on a phone, so what was made stays in view.
-function LessonBar({ children, low = false }: { children: React.ReactNode; low?: boolean }) {
+function LessonBar({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     let frame = 0
@@ -388,18 +388,16 @@ function LessonBar({ children, low = false }: { children: React.ReactNode; low?:
       // On a small screen the buttons that open the panels come first.
       const buttons = findOnScreen('main [data-tour="open-settings"]')?.getBoundingClientRect()
       const top = buttons ? buttons.bottom + 12 : main.top + 12
-      const under = low && buttons
-      const place = `${main.left + 12}px ${under ? main.bottom : top}px ${main.width - 24}px`
+      const place = `${main.left + 12}px ${top}px ${main.width - 24}px`
       if (place === last) return
       last = place
       ref.current.style.left = `${main.left + 12}px`
-      ref.current.style.top = under ? 'auto' : `${top}px`
-      ref.current.style.bottom = under ? `${window.innerHeight - main.bottom + 12}px` : 'auto'
+      ref.current.style.top = `${top}px`
       ref.current.style.width = `${main.width - 24}px`
     }
     follow()
     return () => cancelAnimationFrame(frame)
-  }, [low])
+  }, [])
   return (
     <div ref={ref} className="pointer-events-none fixed z-[45] flex justify-center">
       {children}
@@ -584,26 +582,16 @@ function Finished({ lesson, next, onNext, onAll, onClose, motion }: { lesson: Le
           })}
         </div>
       )}
-      <LessonBar low>
+      <LessonBar>
         <section role="dialog" aria-label={lesson.end()} className={`pointer-events-auto relative w-full max-w-[860px] rounded-2xl border border-line bg-surface p-4 shadow-float ${motion ? 'lesson-card' : ''}`}>
-          <div className="flex items-center gap-3 sm:items-start md:gap-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 md:gap-x-4">
             <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success/12 text-success">
               <Sparkles size={20} />
             </span>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-48">
               <h2 className="text-[18px] font-semibold leading-tight tracking-tight text-ink md:text-[20px]">{lesson.end()}</h2>
-              <div className="mt-1.5 hidden flex-wrap items-center gap-1.5 sm:flex">
-                <span className="text-[13px] text-ink-2">{t('Now you know:')}</span>
-                {lesson.learn().map((word) => (
-                  <span key={word} className="flex items-center gap-1 rounded-full bg-subtle px-2.5 py-0.5 text-[13px] font-medium text-ink">
-                    <Check size={13} strokeWidth={3} className="text-success" aria-hidden />
-                    {word}
-                  </span>
-                ))}
-              </div>
             </div>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {next && (
               <Button variant="primary" className="h-10 px-5" onClick={onNext} tip={{ title: t('Next lesson'), description: next.about(), pro: false }}>
                 {t('Next: {lesson}', { lesson: next.title() })}
@@ -615,6 +603,16 @@ function Finished({ lesson, next, onNext, onAll, onClose, motion }: { lesson: Le
             <Button variant="ghost" className="h-10 px-4" onClick={onAll} tip={{ title: t('All lessons'), description: t('See every lesson, and which ones you finished.'), pro: false }}>
               {t('All lessons')}
             </Button>
+          </div>
+              <div className="hidden basis-full flex-wrap items-center gap-1.5 sm:flex">
+                <span className="text-[13px] text-ink-2">{t('Now you know:')}</span>
+                {lesson.learn().map((word) => (
+                  <span key={word} className="flex items-center gap-1 rounded-full bg-subtle px-2.5 py-0.5 text-[13px] font-medium text-ink">
+                    <Check size={13} strokeWidth={3} className="text-success" aria-hidden />
+                    {word}
+                  </span>
+                ))}
+              </div>
           </div>
         </section>
       </LessonBar>

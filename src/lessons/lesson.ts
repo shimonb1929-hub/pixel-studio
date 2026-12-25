@@ -12,6 +12,8 @@ export interface LessonHost {
   getTool: () => ToolId
   // Goes up with every brush stroke, eraser stroke and fill.
   getRevision: () => number
+  // Everything picked with Arrange: one thing, or several picked together.
+  pickedIds: () => string[]
   // The words being typed right now, or null when nothing is being typed.
   typing: () => string | null
   canRedo: () => boolean
@@ -76,6 +78,9 @@ export interface Lesson {
   minutes: number
   // What it teaches, as short names.
   learn: () => string[]
+  // The tools this lesson explains and shows all of. Every tool has exactly one such lesson; other
+  // lessons may use it too, without explaining it again.
+  tools: ToolId[]
   // The page it starts on.
   page: { width: number; height: number } | (() => Promise<EditorDocument>)
   // Things already on that page, by the names the steps use for them.
@@ -85,7 +90,7 @@ export interface Lesson {
   end: () => string
 }
 
-export type ChapterId = 'first' | 'real' | 'big'
+export type ChapterId = 'first' | 'photos' | 'real'
 
 const visible = (el: Element) => el.getClientRects().length > 0
 

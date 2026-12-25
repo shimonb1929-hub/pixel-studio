@@ -277,13 +277,15 @@ const fitRoom = (width: number) => ({ padding: FIT_PADDING, paddingX: width < 56
 const LOW_ROOM = 340
 const LOW_EDGE = 14
 const LOW_CORNERS = 192
-function fitPage(page: { width: number; height: number }, area: { width: number; height: number }, allowUpscale: boolean): Viewport {
-  const fit = (room: { padding: number; paddingX: number }) => fitViewport(page.width, page.height, area.width, area.height, { allowUpscale, ...room })
+function fitPage(page: { width: number; height: number }, area: { width: number; height: number }, allowUpscale: boolean, top = 0): Viewport {
+  const fit = (room: { padding: number; paddingX: number }) => fitViewport(page.width, page.height, area.width, area.height, { allowUpscale, top, ...room })
   if (area.height >= LOW_ROOM || area.width < area.height) return fit(fitRoom(area.width))
   const tall = fit({ padding: LOW_EDGE, paddingX: LOW_CORNERS })
   const wide = fit({ padding: 56, paddingX: LOW_EDGE })
   return tall.zoom >= wide.zoom ? tall : wide
 }
+// A lesson's bar sits at the top, taller on a phone; the page starts under it.
+const lessonRoom = (width: number) => (width < 640 ? 130 : 36)
 const MAX_RECENT_COLORS = 9
 const NOTICE_MS = 3500
 
@@ -760,6 +762,7 @@ export default function App() {
   const [lessonOn, setLesson] = useState<{ lesson: Lesson; watch: boolean; go: number; docId: string } | null>(null)
   // Opening another design, or closing this one, ends it.
   const lesson = lessonOn && lessonOn.docId === doc?.id ? lessonOn : null
+  const roomOnTop = (width: number) => (lesson ? lessonRoom(width) : 0)
   // Wide screens keep the panels beside the design; narrower ones open one over it when asked.
   const wide = useMediaQuery(WIDE_SCREEN)
   const phone = useMediaQuery(PHONE_SCREEN)
@@ -949,7 +952,7 @@ export default function App() {
     setViewport((v) => {
       for (const allowUpscale of [false, true]) {
         if (!design || !workspace.width || !workspace.height || textEditRef.current) break
-        const fit = (size: { width: number; height: number }) => fitPage(design, size, allowUpscale)
+        const fit = (size: { width: number; height: number }) => fitPage(design, size, allowUpscale, roomOnTop(size.width))
         const was = fit(last)
         if (Math.abs(was.zoom / v.zoom - 1) < 1e-6 && Math.hypot(was.panX - v.panX, was.panY - v.panY) < 1) return fit(workspace)
       }
@@ -2776,7 +2779,7 @@ export default function App() {
     // The newest size, even when called after waiting (opening a file), when `workspace` from
     // back then may be out of date.
     const area = lastWorkspaceRef.current
-    return fitPage(next, area, allowUpscale)
+    return fitPage(next, area, allowUpscale, roomOnTop(area.width))
   }
 
   // The whole open page in view, with the one that faces it when pages show side by side.
@@ -2825,7 +2828,7 @@ export default function App() {
     const element = workspaceRef.current
     const size = element ? { width: element.clientWidth, height: element.clientHeight } : workspace
     if (!fitPending || !size.width || !size.height) return
-    setViewport(fitPage(fitPending, size, false))
+    setViewport(fitPage(fitPending, size, false, roomOnTop(size.width)))
     // When `workspace` catches up, the view is already right for it.
     lastWorkspaceRef.current = size
     setFitPending(null)
@@ -3359,6 +3362,10 @@ export default function App() {
     getDoc: editor.getDoc,
     getTool: () => tool,
     getRevision: () => editor.revision,
+    pickedIds: () => {
+      const d = editor.getDoc()
+      return manyIn(d) ?? (d?.activeLayerId ? [d.activeLayerId] : [])
+    },
     typing: () => textEditRef.current?.layer.text ?? null,
     canRedo: () => editor.redoLabel !== null,
     copying: () => !!copySource,
@@ -6849,7 +6856,7 @@ export default function App() {
         />
       )}
       {dialog === 'lessons' && <LessonsDialog onStart={(next, watch) => void startLesson(next, watch)} onClose={() => setDialog(null)} />}
-      {dialog === 'help' && <HelpGuide actions={actions} hasDocument={!!doc} onPickTool={setTool} onClose={() => setDialog(null)} onLessons={commands.lessons} />}
+      {dialog === 'help' && <HelpGuide actions={actions} hasDocument={!!doc} onPickTool={setTool} onClose={() => setDialog(null)} onLessons={commands.lessons} onLesson={commands.lesson} />}
       {dialog === 'find' && doc && (
         <FindDialog
           doc={doc}
