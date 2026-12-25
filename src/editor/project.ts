@@ -23,7 +23,7 @@ import { tidyGroups } from './layers.ts'
 import { allPages, pageIndex } from './pages.ts'
 import { hasLayout } from './pageLayout.ts'
 import { hasGuides, MAX_GUIDES } from './guides.ts'
-import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, PageNumbering, LayerGroup, NoteOf, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableJoin, TableLayer, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
+import type { ArrowLook, DesignPage, EditorDocument, Guides, Layer, LayerHide, PageLayout, PageNumbering, RefillInfo, LayerGroup, NoteOf, SavedTextStyle, Point, ShapeGeometry, ShapeOutline, ShapeType, SpanStyle, TableJoin, TableLayer, TableLines, TabLeader, TextFlow, TextSpan, TextStyle, TextWrap, WholePhoto } from './types.ts'
 import type { Gradient, GradientStop } from './gradient.ts'
 import { PATTERN_KINDS, type Pattern, type PatternKind } from './pattern.ts'
 import { paintPage } from './gradient.ts'
@@ -160,6 +160,7 @@ export interface ProjectTextLayer extends ProjectLayerBase {
   photo?: ProjectPhoto
   styleId?: string
   along?: TextPath
+  refill?: RefillInfo
 }
 
 export interface ProjectTableLayer extends ProjectLayerBase {
@@ -179,6 +180,7 @@ export interface ProjectTableLayer extends ProjectLayerBase {
   joined?: TableJoin[]
   rowHeight?: number
   place?: 'top' | 'bottom'
+  refill?: RefillInfo
 }
 
 export type ProjectLayer = ProjectPixelLayer | ProjectShapeLayer | ProjectTextLayer | ProjectTableLayer
@@ -217,6 +219,7 @@ export interface ProjectManifest {
   // The design's own colors and text styles. Older files don't have them.
   colors?: string[]
   textStyles?: SavedTextStyle[]
+  refill?: EditorDocument['refill']
   // Fonts of your own the text uses, whose files come after the pictures, in this order.
   fonts?: ProjectFont[]
   // A video's music and voices, whose files come after the fonts, in this order, and how the words
@@ -744,6 +747,7 @@ function readTable(layer: Record<string, unknown>, base: ProjectLayerBase): Proj
     ...readCellExtras(layer, cells.length, columns),
     ...(rowHeight ? { rowHeight } : {}),
     ...(place ? { place } : {}),
+    ...(layer.refill === undefined ? {} : { refill: readRefill(layer.refill, style) }),
   }
 }
 
@@ -949,6 +953,7 @@ function readLayer(layer: unknown): ProjectLayer {
       if (typeof layer.styleId !== 'string' || !layer.styleId || layer.styleId.length > 100) damaged()
       text.styleId = layer.styleId
     }
+    if (layer.refill !== undefined) text.refill = readRefill(layer.refill, style)
     return text
   }
   if (
@@ -1097,11 +1102,21 @@ export function validateManifest(value: unknown): ProjectManifest {
     ...(value.spreads === true ? { spreads: true } : {}),
     ...(value.colors === undefined ? {} : { colors: readColors(value.colors) }),
     ...(value.textStyles === undefined ? {} : { textStyles: readTextStyles(value.textStyles) }),
+    ...(isRecord(value.refill) ? { refill: { ...(value.refill.pages === true ? { pages: true as const } : {}), ...(value.refill.filled === true ? { filled: true as const } : {}) } } : {}),
     ...(value.fonts === undefined ? {} : { fonts: readFonts(value.fonts) }),
     ...(value.sounds === undefined ? {} : { sounds: readSounds(value.sounds) }),
     ...(value.captions === undefined ? {} : { captions: readCaptions(value.captions) ?? damaged() }),
     ...(value.clips === undefined ? {} : { clips: readClipFiles(value.clips) }),
   }
+}
+
+// What "Fill in the words" remembers about a text. Older files, and older versions, do without it.
+function readRefill(value: unknown, style: TextStyle): RefillInfo {
+  if (!isRecord(value)) damaged()
+  const { keep, size, fitted, heading, sample } = value
+  const sized = isBetween(size, 0.1, 100000) && isBetween(fitted, 0.1, 100000)
+  const look = heading === undefined ? undefined : readSpans([{ start: 0, end: 1, style: heading }], style, 1)?.[0]?.style
+  return { ...(keep === true ? { keep: true } : {}), ...(sized ? { size: size as number, fitted: fitted as number } : {}), ...(look ? { heading: look } : {}), ...(typeof sample === 'string' && sample.length > 0 && sample.length <= 1000 ? { sample } : {}) }
 }
 
 function readClipFiles(value: unknown): SavedClipFile[] {
@@ -1242,12 +1257,13 @@ function describeLayer(layer: Layer, sizes: number[]): ProjectLayer {
       ...(layer.middle ? { middle: true } : {}),
       ...(layer.along ? { along: layer.along } : {}),
       ...(layer.styleId ? { styleId: layer.styleId } : {}),
+      ...(layer.refill ? { refill: layer.refill } : {}),
       ...(photo ? { photo: { zoom: photo.zoom, x: photo.x, y: photo.y, width: photo.canvas.width, height: photo.canvas.height, bytes: sizes[0] } } : {}),
     }
   }
   if (layer.kind === 'table') {
-    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined, rowHeight, place } = layer
-    return { ...base, kind: 'table', box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}), ...(rowHeight ? { rowHeight } : {}), ...(place ? { place } : {}) }
+    const { box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, cellColors, joined, rowHeight, place, refill } = layer
+    return { ...base, kind: 'table', box, cells, columnWidths, align, style, padding, background, header, stripes, lines, rtl, ...(cellColors ? { cellColors } : {}), ...(joined ? { joined } : {}), ...(rowHeight ? { rowHeight } : {}), ...(place ? { place } : {}), ...(refill ? { refill } : {}) }
   }
   const { fill } = layer
   const savedFill: ProjectFill =
@@ -1295,6 +1311,7 @@ export async function encodeProject(doc: EditorDocument, apart = false): Promise
     ...(doc.spreads ? { spreads: true } : {}),
     ...(doc.colors?.length ? { colors: doc.colors } : {}),
     ...(doc.textStyles?.length ? { textStyles: doc.textStyles } : {}),
+    ...(doc.refill ? { refill: doc.refill } : {}),
     ...(fonts.length ? { fonts: fonts.map(({ data, ...font }) => ({ ...font, bytes: data.size })) } : {}),
     ...(sounds.length ? { sounds: sounds.map(({ data, ...sound }, i) => ({ ...sound, ...(sound.words ? { words: sound.words.map((word) => ({ ...word, text: word.text.slice(0, MAX_WORD) })) } : {}), bytes: data.size, type: savedType(data.type), ...(firstWith(data) < i ? { sameAs: firstWith(data) } : {}) })) } : {}),
     ...(doc.video?.captions ? { captions: doc.video.captions } : {}),
@@ -1370,6 +1387,7 @@ async function decodeLayerKind(info: ProjectLayer, pngs: Blob[], clips: Map<stri
       ...(info.middle ? { middle: true } : {}),
       ...(info.along ? { along: info.along } : {}),
       ...(info.styleId ? { styleId: info.styleId } : {}),
+      ...(info.refill ? { refill: info.refill } : {}),
       ...(photo ? { photo } : {}),
     }
   }
@@ -1437,6 +1455,7 @@ export async function decodeProject(file: Blob, id = createDesignId()): Promise<
     ...(manifest.spreads ? { spreads: true } : {}),
     ...(manifest.colors ? { colors: manifest.colors } : {}),
     ...(manifest.textStyles ? { textStyles: manifest.textStyles } : {}),
+    ...(manifest.refill ? { refill: manifest.refill } : {}),
     ...(Object.keys(scenes).length || sounds.length || manifest.captions
       ? { video: { scenes, ...(sounds.length ? { sounds } : {}), ...(manifest.captions ? { captions: manifest.captions } : {}) } }
       : {}),

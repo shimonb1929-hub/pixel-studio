@@ -368,7 +368,7 @@ export const GOALS: Goal[] = [
   {
     id: 'booklet',
     goal: msg('Make a little book that folds in the middle'),
-    how: msg('Give your design its pages, then search for “Make a booklet”. The pages go in the right order by themselves. Print on both sides, flip on the short edge, and fold.'),
+    how: msg('Give your design its pages, then search for “Print a folded booklet”. The pages go in the right order by themselves. Print on both sides, flip on the short edge, and fold.'),
     action: 'booklet',
     pro: 'Booklet, Saddle stitch, Imposition',
     keywords: ['booklet', 'book', 'fold', 'pamphlet', 'program', 'bencher', 'kuntres', 'zine', 'staple'],
@@ -1036,6 +1036,14 @@ export const GOALS: Goal[] = [
     action: 'save-as-layout',
     pro: 'Save as Template',
     keywords: ['template', 'templates', 'reuse', 'again', 'same', 'start from', 'copy', 'my layout'],
+  },
+  {
+    id: 'weekly',
+    goal: msg('Make a weekly sheet or booklet with new words every week'),
+    how: msg('Open the Menu, press Pages and choose Booklet or sheet. Pick an idea for the pages, then move and change anything you like. Press Fill in the words by the pages and put your words in. Next week, press it again, choose A new one, and paste the new words over the old. They run over the columns and pages by themselves, and the letters or the pages change to fit. To print it as a folded booklet on both sides, choose Print a folded booklet.'),
+    action: 'page-ideas',
+    pro: 'Template, Text frames, Autoflow, Copyfitting',
+    keywords: ['weekly', 'every week', 'booklet', 'sheet', 'newsletter', 'bulletin', 'parsha', 'shabbos', 'magazine', 'issue', 'template', 'refill', 'again', 'journal', 'text', 'newspaper'],
   },
   {
     id: 'from-list',

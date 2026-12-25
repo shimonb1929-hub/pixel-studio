@@ -1,4 +1,4 @@
-import { Ellipsis, Plus, Proportions } from 'lucide-react'
+import { Ellipsis, PencilLine, Plus, Proportions } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { drawLayer } from '../editor/compose.ts'
 import { getContext2d } from '../editor/document.ts'
@@ -51,6 +51,8 @@ interface PagesBarProps {
   revision: number
   onGoTo: (index: number) => void
   onAdd: () => void
+  // Fill in the words, for designs made to be filled in again and again.
+  onFillWords?: () => void
   onOtherSizes: () => void
   onCopy: () => void
   // Adds the pages of other files after this one.
@@ -68,7 +70,7 @@ interface PagesBarProps {
 }
 
 // The pages of the design, in a row at the bottom. With one page it's just a button to add more.
-export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, onFromFile, onMove, onMoveTo, onDelete, everyPage, pageNumbers, contentsList, spreads }: PagesBarProps) {
+export function PagesBar({ doc, revision, onGoTo, onAdd, onFillWords, onOtherSizes, onCopy, onFromFile, onMove, onMoveTo, onDelete, everyPage, pageNumbers, contentsList, spreads }: PagesBarProps) {
   const pages = allPages(doc)
   const current = pageIndex(doc)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -113,6 +115,19 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onOtherSizes, onCopy, o
       aria-label={t('Pages')}
       className={`absolute bottom-3 end-3 low:bottom-2 low:end-2 flex max-w-[40%] items-center gap-1 rounded-xl border border-line bg-surface/95 p-1 shadow-card backdrop-blur lg:max-w-[min(40%,calc(50%-8rem))] ${menuOpen ? 'z-30' : 'z-10'}`}
     >
+      {onFillWords && (
+        <Tooltip side="top" title={t('Fill in the words')} description={t('All the words of your design in one list, to put new ones in. You can also make the next one from it, with the same design.')}>
+          <button
+            type="button"
+            aria-label={t('Fill in the words')}
+            onClick={onFillWords}
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-accent-soft px-2.5 text-[13px] font-medium text-accent transition-colors hover:bg-accent hover:text-white"
+          >
+            <PencilLine size={16} aria-hidden />
+            <span className="hidden xl:inline">{t('Fill in the words')}</span>
+          </button>
+        </Tooltip>
+      )}
       {several && (
         <ol
           ref={rowRef}

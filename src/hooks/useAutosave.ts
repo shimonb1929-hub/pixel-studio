@@ -48,6 +48,9 @@ export interface Autosave {
   problem: string | null
   // Starts keeping a design that was just shown. `stored` means it is already kept in the browser.
   start: (doc: EditorDocument, stored: boolean) => void
+  // Keeps the design that was just shown even before it is changed, because it was made from words
+  // someone typed.
+  keep: () => void
   // Saves any changes right away. Resolves to false if they couldn't be kept.
   flush: () => Promise<boolean>
   // Stops keeping the design (it was closed).
@@ -186,6 +189,14 @@ export function useAutosave(editor: Editor, unfinished: unknown, withUnfinished:
       firstUnsavedAtRef.current = null
       setStatus(stored ? 'saved' : null)
       setProblem(null)
+    },
+
+    keep() {
+      const doc = current()
+      if (!doc) return
+      keptRef.current = { doc: { ...doc }, versions: [] }
+      setStatus('unsaved')
+      schedule()
     },
 
     flush,
