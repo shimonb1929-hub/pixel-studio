@@ -1,6 +1,7 @@
 import { ChevronDown, Share2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { pickedDocument } from '../editor/compose.ts'
+import { canMakeWebp } from '../editor/olderBrowsers.ts'
 import { EXPORT_FORMATS, exportFileName, formatFileSize, stripExtension, type ExportFormat } from '../editor/fileNames.ts'
 import { exportDocument, type ExportExtras } from '../editor/io.ts'
 import type { PdfPurpose, PdfSettings } from '../editor/pdfLayout.ts'
@@ -190,7 +191,7 @@ interface ExportDialogProps {
 
 export function ExportDialog({ doc: design, initialFormat = 'png', picked, startWithPicked = false, initialSheet = 'one', onExport, onShare, onClose }: ExportDialogProps) {
   const [onlyPicked, setOnlyPicked] = useState(startWithPicked)
-  const [format, setFormat] = useState<ExportFormat>(initialFormat)
+  const [format, setFormat] = useState<ExportFormat>(initialFormat === 'webp' && !canMakeWebp() ? 'png' : initialFormat)
   // Only what is picked is saved as a little design of its own, so everything below goes by it.
   const pickedDoc = useMemo(() => (picked?.length ? pickedDocument(design, picked) : null), [design, picked])
   const only = onlyPicked && !!pickedDoc && format !== 'project'
@@ -359,7 +360,7 @@ export function ExportDialog({ doc: design, initialFormat = 'png', picked, start
         </button>
         {showMore && (
           <div className="mt-2">
-            <ChoiceGroup name={t('More kinds of files')} value={format} options={MORE_FORMATS} onChange={setFormat} />
+            <ChoiceGroup name={t('More kinds of files')} value={format} options={canMakeWebp() ? MORE_FORMATS : MORE_FORMATS.filter((f) => f.value !== 'webp')} onChange={setFormat} />
           </div>
         )}
       </Field>

@@ -79,10 +79,6 @@ export interface ClipSound {
   seconds: number
   // Where in the part it starts, for one that plays again and again and was cut.
   skip: number
-  // It goes straight on from the piece before it, or into the one after it, as when a scene was cut in
-  // two: then the sound goes on too, with no dip between them.
-  joinStart?: boolean
-  joinEnd?: boolean
 }
 
 // Whether `next` plays on exactly where `first` stops.
@@ -96,6 +92,12 @@ function goesOn(first: ClipSound, next: ClipSound): boolean {
   if (a.from !== b.from || part !== clipPart(b) || part <= 0) return false
   const off = Math.abs(((first.skip + first.seconds * a.speed) % part) - next.skip)
   return Math.min(off, part - off) < 0.003
+}
+
+// The part of the file two pieces play together. One that starts over plays the same part all along.
+function joinedClip(first: VideoClip, next: VideoClip): VideoClip {
+  if (first.again) return first
+  return { ...first, length: next.length === null ? null : next.from + next.length - first.from }
 }
 
 export function clipSounds(doc: EditorDocument): ClipSound[] {
@@ -112,12 +114,15 @@ export function clipSounds(doc: EditorDocument): ClipSound[] {
       return [{ clip, start: scene.start + span.start, seconds, skip }]
     }),
   )
+  // A piece that goes straight on into the next, as when a scene was cut in two, plays as one with it:
+  // the sound is just as it was before the cut, also sped up, slowed down or starting over.
+  const joined: ClipSound[] = []
   for (const sound of sounds) {
-    const next = sounds.find((other) => other !== sound && !other.joinStart && goesOn(sound, other))
-    // Sped up or slowed down, each piece is made on its own and doesn't match to the last wave.
-    if (next && sound.clip.speed === 1) sound.joinEnd = next.joinStart = true
+    const at = joined.findIndex((before) => goesOn(before, sound))
+    if (at < 0) joined.push(sound)
+    else joined[at] = { ...joined[at], clip: joinedClip(joined[at].clip, sound.clip), seconds: joined[at].seconds + sound.seconds }
   }
-  return sounds
+  return joined
 }
 
 // Every clip file in a design, once each.

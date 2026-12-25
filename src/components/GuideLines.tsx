@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { changeGuide, type GuideAxis } from '../editor/guides.ts'
 import type { Guides, Viewport } from '../editor/types.ts'
 import { documentPpi, formatInUnit, useUnit } from '../editor/units.ts'
+import { useEscape } from '../hooks/useEscape.ts'
 import { t } from '../i18n/i18n.ts'
 import { RULER_SIZE } from './Rulers.tsx'
 import { Tooltip } from './Tooltip.tsx'
@@ -38,6 +39,8 @@ const GRAB = 7
 export function GuideLines({ doc, viewport, width, height, rulers, canMove, onChange }: GuideLinesProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [held, setHeld] = useState<Held | null>(null)
+  // Esc puts a guide back where it was (or a new one away).
+  useEscape(held !== null, () => setHeld(null))
   const [unit] = useUnit()
   const ppi = documentPpi(doc)
   const guides = doc.guides ?? { x: [], y: [] }

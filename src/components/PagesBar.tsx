@@ -113,7 +113,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onFillWords, onOtherSiz
   return (
     <nav
       aria-label={t('Pages')}
-      className={`absolute bottom-3 end-3 flex max-w-[40%] items-center gap-1 rounded-xl border border-line bg-surface/95 p-1 shadow-card backdrop-blur lg:max-w-[min(40%,calc(50%-8rem))] ${menuOpen ? 'z-30' : 'z-10'}`}
+      className={`absolute bottom-3 end-3 low:bottom-2 low:end-2 flex max-w-[40%] items-center gap-1 rounded-xl border border-line bg-surface/95 p-1 shadow-card backdrop-blur lg:max-w-[min(40%,calc(50%-8rem))] ${menuOpen ? 'z-30' : 'z-10'}`}
     >
       {onFillWords && (
         <Tooltip side="top" title={t('Fill in the words')} description={t('All the words of your design in one list, to put new ones in. You can also make the next one from it, with the same design.')}>
@@ -211,7 +211,7 @@ export function PagesBar({ doc, revision, onGoTo, onAdd, onFillWords, onOtherSiz
             </button>
           </Tooltip>
           {menuOpen && (
-            <div role="menu" className="absolute bottom-10 end-0 max-h-[calc(100vh-14rem)] w-56 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-float">
+            <div role="menu" className="absolute bottom-10 end-0 max-h-[calc(100dvh-14rem)] w-56 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-float">
               {items.map((item) => (
                 <button
                   key={item.label}

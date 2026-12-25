@@ -4877,5 +4877,7 @@
  "{count} pages aren’t needed and go.": "{count} pages sont en trop et disparaissent.",
  "{count} pages.": "{count} pages.",
  "“{name}” is ready. The one before is still in Your designs.": "« {name} » est prête. La précédente est toujours dans Vos créations.",
- "{count} pages are added, so all the words fit.": "{count} pages sont ajoutées pour que tous les mots tiennent."
+ "{count} pages are added, so all the words fit.": "{count} pages sont ajoutées pour que tous les mots tiennent.",
+ "It has the same color as what is behind it. Pick another color to make it stand out.": "Il a la même couleur que ce qui est derrière. Choisissez une autre couleur pour qu’il ressorte.",
+ "It would be hidden there, so it came to the front.": "Il serait caché à cet endroit, il est donc passé devant."
 }

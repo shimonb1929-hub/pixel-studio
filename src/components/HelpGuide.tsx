@@ -159,7 +159,7 @@ export function HelpGuide({ actions, hasDocument, onPickTool, onClose, onLessons
       onClose={onClose}
       onPointerDown={(event) => (pressedBackdropRef.current = event.target === event.currentTarget)}
       onClick={handleBackdropClick}
-      className="m-auto flex h-[min(44rem,calc(100vh-2rem))] w-[min(46rem,calc(100vw-2rem))] flex-col rounded-2xl border border-line bg-surface p-0 text-ink shadow-float backdrop:bg-[rgb(16_24_40/0.25)] backdrop:backdrop-blur-[2px] [&:not([open])]:hidden"
+      className="m-auto flex h-[min(44rem,calc(100dvh-2rem))] w-[min(46rem,calc(100vw-2rem))] flex-col rounded-2xl border border-line bg-surface p-0 text-ink shadow-float backdrop:bg-[rgb(16_24_40/0.25)] backdrop:backdrop-blur-[2px] [&:not([open])]:hidden"
     >
       <div className="flex items-start justify-between gap-4 px-6 pb-3 pt-5">
         <div>

@@ -686,8 +686,13 @@ export function keepOnPage(layer: TextLayer, pageWidth: number): TextLayer {
   if (left >= 0 && right <= pageWidth) return layer
   const anchor = side === -1 ? left : side === 1 ? right : layer.box.cx
   const room = side === -1 ? pageWidth - anchor : side === 1 ? anchor : 2 * Math.min(anchor, pageWidth - anchor)
-  // Started right at the edge: there is no sensible width to wrap at, so it stays one line.
-  if (room < layer.style.size * 3) return layer
+  // Started near the edge, as when Hebrew is written from a click on the left: wrapped there it would be
+  // a narrow column, so it slides onto the page instead, until it is a good part of the page wide.
+  if (room < Math.max(layer.style.size * 3, pageWidth * 0.4)) {
+    const width = Math.abs(layer.box.width)
+    if (width <= pageWidth) return { ...layer, box: { ...layer.box, cx: Math.min(pageWidth - width / 2, Math.max(width / 2, layer.box.cx)) } }
+    return fitText({ ...layer, wrap: true, box: { ...layer.box, cx: pageWidth / 2, width: Math.sign(layer.box.width || 1) * pageWidth } })
+  }
   const box = keepSide(layer.box, room, Math.abs(layer.box.height), side)
   return fitText({ ...layer, wrap: true, box })
 }
