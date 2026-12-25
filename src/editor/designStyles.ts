@@ -34,87 +34,106 @@ export function forgetColor(doc: EditorDocument, hex: string): EditorDocument {
   return next
 }
 
-function swap(color: string, from: string, to: string): string {
-  return same(color, from) ? to : color
+// What each color turns into.
+type Change = (color: string) => string
+
+const onlyFrom = (from: string, to: string): Change => (color) => (same(color, from) ? to : color)
+
+function swapGradient(gradient: Gradient, change: Change): Gradient {
+  if (!gradient.stops.some((s) => change(s.color) !== s.color)) return gradient
+  return { ...gradient, stops: gradient.stops.map((s) => ({ ...s, color: change(s.color) })) }
 }
 
-function swapGradient(gradient: Gradient, from: string, to: string): Gradient {
-  if (!gradient.stops.some((s) => same(s.color, from))) return gradient
-  return { ...gradient, stops: gradient.stops.map((s) => ({ ...s, color: swap(s.color, from, to) })) }
-}
-
-function swapEffects(effects: LayerEffects, from: string, to: string): LayerEffects {
+function swapEffects(effects: LayerEffects, change: Change): LayerEffects {
   const next = { ...effects }
-  if (next.shadow) next.shadow = { ...next.shadow, color: swap(next.shadow.color, from, to) }
-  if (next.glow) next.glow = { ...next.glow, color: swap(next.glow.color, from, to) }
-  if (next.outline) next.outline = { ...next.outline, color: swap(next.outline.color, from, to) }
-  if (next.innerShadow) next.innerShadow = { ...next.innerShadow, color: swap(next.innerShadow.color, from, to) }
-  if (next.raised) next.raised = { ...next.raised, color: swap(next.raised.color, from, to) }
-  if (next.colorOver) next.colorOver = { ...next.colorOver, color: swap(next.colorOver.color, from, to), to: next.colorOver.to && swap(next.colorOver.to, from, to) }
+  if (next.shadow) next.shadow = { ...next.shadow, color: change(next.shadow.color) }
+  if (next.glow) next.glow = { ...next.glow, color: change(next.glow.color) }
+  if (next.outline) next.outline = { ...next.outline, color: change(next.outline.color) }
+  if (next.innerShadow) next.innerShadow = { ...next.innerShadow, color: change(next.innerShadow.color) }
+  if (next.raised) next.raised = { ...next.raised, color: change(next.raised.color) }
+  if (next.colorOver) next.colorOver = { ...next.colorOver, color: change(next.colorOver.color), to: next.colorOver.to && change(next.colorOver.to) }
   return next
 }
 
-function swapFill(fill: ShapeFill, from: string, to: string): ShapeFill {
-  if (fill.kind === 'color') return { ...fill, color: swap(fill.color, from, to) }
-  if (fill.kind === 'gradient') return { ...fill, gradient: swapGradient(fill.gradient, from, to) }
+function swapFill(fill: ShapeFill, change: Change): ShapeFill {
+  if (fill.kind === 'color') return { ...fill, color: change(fill.color) }
+  if (fill.kind === 'gradient') return { ...fill, gradient: swapGradient(fill.gradient, change) }
   if (fill.kind === 'pattern') {
     const { color, background } = fill.pattern
-    if (!same(color, from) && !(background && same(background, from))) return fill
-    return { ...fill, pattern: { ...fill.pattern, color: swap(color, from, to), background: background && swap(background, from, to) } }
+    if (change(color) === color && !(background && change(background) !== background)) return fill
+    return { ...fill, pattern: { ...fill.pattern, color: change(color), background: background && change(background) } }
   }
   return fill
 }
 
-function swapTextStyle(style: TextStyle, from: string, to: string): TextStyle {
-  return { ...style, color: swap(style.color, from, to), ...(style.highlight ? { highlight: swap(style.highlight, from, to) } : {}), ...(style.gradient ? { gradient: swapGradient(style.gradient, from, to) } : {}) }
+function swapTextStyle(style: TextStyle, change: Change): TextStyle {
+  return { ...style, color: change(style.color), ...(style.highlight ? { highlight: change(style.highlight) } : {}), ...(style.gradient ? { gradient: swapGradient(style.gradient, change) } : {}) }
 }
 
-function recolorLayer(layer: Layer, from: string, to: string): Layer {
-  const effects = layer.effects ? { effects: swapEffects(layer.effects, from, to) } : {}
+function recolorLayer(layer: Layer, change: Change): Layer {
+  const effects = layer.effects ? { effects: swapEffects(layer.effects, change) } : {}
   if (layer.kind === 'shape') {
-    return { ...layer, ...effects, fill: swapFill(layer.fill, from, to), outline: layer.outline && { ...layer.outline, color: swap(layer.outline.color, from, to) } }
+    return { ...layer, ...effects, fill: swapFill(layer.fill, change), outline: layer.outline && { ...layer.outline, color: change(layer.outline.color), ...(layer.outline.gradient ? { gradient: swapGradient(layer.outline.gradient, change) } : {}) } }
   }
   if (layer.kind === 'text') {
     const spans = layer.spans?.map((span) => {
       const { color, highlight } = span.style
       if (!color && !highlight) return span
-      return { ...span, style: { ...span.style, ...(color ? { color: swap(color, from, to) } : {}), ...(highlight ? { highlight: swap(highlight, from, to) } : {}) } }
+      return { ...span, style: { ...span.style, ...(color ? { color: change(color) } : {}), ...(highlight ? { highlight: change(highlight) } : {}) } }
     })
-    return { ...layer, ...effects, style: swapTextStyle(layer.style, from, to), ...(spans ? { spans } : {}) }
+    return { ...layer, ...effects, style: swapTextStyle(layer.style, change), ...(spans ? { spans } : {}) }
   }
   if (layer.kind === 'table') {
-    const maybe = (color: string | null) => color && swap(color, from, to)
+    const maybe = (color: string | null) => color && change(color)
     return {
       ...layer,
       ...effects,
-      style: swapTextStyle(layer.style, from, to),
+      style: swapTextStyle(layer.style, change),
       background: maybe(layer.background),
       header: maybe(layer.header),
       stripes: maybe(layer.stripes),
       ...(layer.cellColors ? { cellColors: layer.cellColors.map((row) => row.map(maybe)) } : {}),
-      lines: { ...layer.lines, color: swap(layer.lines.color, from, to) },
+      lines: { ...layer.lines, color: change(layer.lines.color) },
     }
   }
   return { ...layer, ...effects }
+}
+
+// The colors these things have, the most used first, and the things with other colors. A thing's own
+// photo or painting keeps its pixels.
+export function colorsOf(layers: Layer[]): string[] {
+  const uses = new Map<string, number>()
+  const count: Change = (color) => {
+    const key = color.toLowerCase()
+    uses.set(key, (uses.get(key) ?? 0) + 1)
+    return color
+  }
+  for (const layer of layers) recolorLayer(layer, count)
+  return [...uses].sort((a, b) => b[1] - a[1]).map(([color]) => color)
+}
+
+export function recolorLayers(doc: EditorDocument, ids: string[], colors: Map<string, string>): EditorDocument {
+  const change: Change = (color) => colors.get(color.toLowerCase()) ?? color
+  return { ...doc, layers: doc.layers.map((l) => (ids.includes(l.id) ? recolorLayer(l, change) : l)) }
 }
 
 // Every use of a color, on every page, becomes another color: shapes, outlines, letters, words with
 // their own color, gradients, shadows and glows, the page itself, and the design's colors and text
 // styles. Photos and drawings keep their pixels.
 export function recolorEverywhere(doc: EditorDocument, from: string, to: string): EditorDocument {
-  const target = to.toLowerCase()
+  const change = onlyFrom(from, to.toLowerCase())
   const changed = changeEveryPage(doc, (page) => ({
     ...page,
-    background: page.background && swap(page.background, from, target),
-    pageGradient: page.pageGradient ? swapGradient(page.pageGradient, from, target) : page.pageGradient,
-    layers: page.layers.map((layer) => recolorLayer(layer, from, target)),
+    background: page.background && change(page.background),
+    pageGradient: page.pageGradient ? swapGradient(page.pageGradient, change) : page.pageGradient,
+    layers: page.layers.map((layer) => recolorLayer(layer, change)),
   }))
   const next: EditorDocument = { ...changed }
   if (doc.colors) {
     // Two saved colors that become the same are one color now.
-    next.colors = [...new Set(doc.colors.map((c) => swap(c, from, target)))]
+    next.colors = [...new Set(doc.colors.map((c) => change(c)))]
   }
-  if (doc.textStyles) next.textStyles = doc.textStyles.map((s) => ({ ...s, style: swapTextStyle(s.style, from, target) }))
+  if (doc.textStyles) next.textStyles = doc.textStyles.map((s) => ({ ...s, style: swapTextStyle(s.style, change) }))
   return next
 }
 
