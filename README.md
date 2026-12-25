@@ -109,6 +109,14 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   PDF becomes a page of the design, drawn at print detail; pdf.js reads it, again loaded only when
   needed.
   Added to a design or pasted as code, an SVG comes in as shapes too.
+- **Logos.** Build a shape (Make one shape menu) cuts crossing shapes into pieces to brush together or
+  take away (pro: Shape Builder); joined and cut shapes keep clean curves with few points. The Logo
+  menu works on everything picked as one: Change all colors (ready sets, mixing, sliding them all),
+  Bend together, 3D side or long shadow, and Save logo files, one zip with the logo in full color,
+  black, white and one color as SVG, print PDF and see-through PNG, and small website icons. Words
+  become shapes with the font's own curves. Corners round one by one or all together, and circles
+  become pies and rings. `src/editor/pieces.ts`, `together.ts`, `logoColors.ts`, `oneColor.ts`,
+  `logoFiles.ts`.
 - **Word documents open.** A .docx file (also what Google Docs downloads) opens on pages of its own
   size with its margins and columns: headings, bold and colored words, lists, notes and page numbers,
   tables as real tables and pictures as pictures, in the order they're read. The words run from page
@@ -303,7 +311,7 @@ Pixel Studio should feel obvious to a 15-year-old and still produce professional
   and price sheets, labels, a post, a story), in colors taken from the photo, as a new design.
   Lift the main thing out finds what the photo is of (with the AI that runs on this computer) and shows
   it as a sticker, on a plain color, or with the rest gray or soft, and in three more layouts.
-- **Ready layouts.** Invitations, flyers and posters to start from, on the start screen and under
+- **Ready layouts.** Invitations, flyers, posters and logos to start from, on the start screen and under
   Menu › This design › Ready layouts…. Each is made only of shapes, words and colors (never pictures), so every part
   can be clicked, moved and retyped, and each can be tried in six color sets before it's kept.
 - **The design's own colors and text styles.** Colors kept under "This design's colors" are one click
@@ -510,7 +518,8 @@ pulling in see-through pixels, so blurred photos keep solid edges.
    letter and line spacing; boxes that wrap their lines; text resizes, turns and saves like any
    object.
 7. **Shapes and the pen** (Illustrator) — a pen for curves with editable points (done); gradient
-   fills (done); outline dashes and ends; combine shapes (join, cut out, overlap); SVG export.
+   fills (done); outline dashes and ends (done); combine shapes (join, cut out, overlap, build from
+   pieces: done); logos (done); SVG export (done).
 8. **More text** — different fonts and colors inside one text, text along a path (done), text effects
    (outline, shadow, fill with a photo: done), your own font files (done), lists (done) and columns.
 9. **Pages and print** (InDesign) — multi-page documents (done), margins and columns (done),
