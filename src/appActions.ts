@@ -432,7 +432,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       id: 'booklet',
       group: 'Design',
       extra: true,
-      title: t('Make a booklet…'),
+      title: t('Print a folded booklet…'),
       description: t('Print your pages as a little book: two on each side of the paper, in the right order for folding in the middle. It can open from the right for Hebrew and Yiddish.'),
       keywords: ['booklet', 'book', 'fold', 'bencher', 'program', 'pamphlet', 'zine', 'staple', 'saddle stitch', 'kuntres', 'imposition', 'both sides', 'duplex'],
       needsDocument: true,
