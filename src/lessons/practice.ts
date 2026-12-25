@@ -89,7 +89,12 @@ const WEEKLY: LayoutPlan = {
   },
 }
 
-export const weeklyPage = () => pageFrom(WEEKLY)
+// Made to be filled in again every week, so "Fill in the words" is right there by the pages.
+export async function weeklyPage(): Promise<EditorDocument> {
+  const doc = await pageFrom(WEEKLY)
+  const { date } = weeklyThings(doc)
+  return { ...doc, refill: {}, layers: doc.layers.map((l) => (l.id === date?.id ? { ...l, name: t('Date') } : l)) }
+}
 
 export function weeklyThings(doc: EditorDocument): Things {
   const [date, story, times] = texts(doc)

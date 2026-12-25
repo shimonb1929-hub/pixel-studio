@@ -7,6 +7,13 @@
   }
 }
 
+/* A phone on its side: every bit of height counts (see SHORT_SCREEN). */
+@custom-variant low {
+  @media (width >= 35rem) and (height <= 500px) {
+    @slot;
+  }
+}
+
 @theme {
   --font-sans: 'Inter Variable', 'Pixel UI Hebrew', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
@@ -48,6 +55,8 @@ body,
 body {
   margin: 0;
   overflow: hidden;
+  /* On an Android phone, a finger pulled down never loads the page again. */
+  overscroll-behavior: none;
   background: var(--color-shell);
   color: var(--color-ink);
   font-family: var(--font-sans);
@@ -189,6 +198,13 @@ input[type='range'] {
   0% { transform: scale(0.7); }
   60% { transform: scale(1.14); }
   100% { transform: scale(1); }
+}
+/* On a phone on its side, what a tool does is said for a moment and then makes room for the design. */
+@keyframes hint-leave {
+  to { opacity: 0; visibility: hidden; }
+}
+@media (width >= 35rem) and (height <= 500px) {
+  .hint-leaves { animation: hint-leave 400ms ease-in 5s forwards; }
 }
 .lesson-burst { animation: lesson-burst 900ms cubic-bezier(.15,.7,.3,1) forwards; }
 .lesson-ring { animation: lesson-ring 1.8s ease-out infinite; }

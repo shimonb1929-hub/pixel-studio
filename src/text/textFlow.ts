@@ -2,7 +2,8 @@ import { createId } from '../editor/document.ts'
 import type { EditorDocument, Layer, SpanStyle, TextFlow, TextLayer, TextSpan } from '../editor/types.ts'
 import { allPages, mapPages } from '../editor/pages.ts'
 import { fontsVersion } from './fonts.ts'
-import { countPoint, firstStrongDirection, hasRtlLetters, type LayoutLine, type ListCount } from './layout.ts'
+import { countPoint, firstStrongDirection, hasRtlLetters, mainDirection, type LayoutLine, type ListCount } from './layout.ts'
+import { isSample, sampleText } from './sampleWords.ts'
 import { lookAt, PARAGRAPH_KEYS, paragraphLook, styleRange, tidySpans, wholeParagraphs } from './spans.ts'
 import { fitText, textLayout, textName } from './textLayer.ts'
 
@@ -132,15 +133,29 @@ function isSettled(boxes: FlowBox[]): boolean {
   return !!last && last.fonts === fontsVersion() && last.boxes.length === boxes.length && last.boxes.every((b, i) => b === boxes[i])
 }
 
+// As many sample words as there is room for in a story's boxes.
+export function sampleFor(boxes: TextLayer[], sentence: string, style: TextLayer['style']): string {
+  const area = boxes.reduce((sum, b) => sum + Math.abs(b.box.width) * (b.flow?.height ?? Math.abs(b.box.height)), 0)
+  let times = Math.max(1, Math.ceil((2 * area) / (style.size * style.size * style.lineHeight * sentence.length)))
+  for (;;) {
+    const text = sampleText(sentence, times)
+    const end = roomInBoxes(boxes, text, [], style)
+    if (end < text.length || times > 20000) return text.slice(0, end).trimEnd() || sentence
+    times *= 2
+  }
+}
+
 // Splits each story over its boxes again, on every page. Returns the same design when nothing
 // changes.
 export function reflowText(doc: EditorDocument): EditorDocument {
   const replaced = new Map<string, TextLayer>()
   for (const boxes of storiesIn(everyLayer(doc)).values()) {
     if (isSettled(boxes)) continue
-    // Every box has the whole story; the first one's copy is the one kept.
-    const { full } = boxes[0].flow
     const { style } = boxes[0]
+    // Every box has the whole story; the first one's copy is the one kept. Sample words always fill
+    // all of the boxes.
+    const sample = isSample(boxes[0].flow.full, boxes[0].refill?.sample) ? boxes[0].refill!.sample! : null
+    const full = sample ? sampleFor(boxes, sample, style) : boxes[0].flow.full
     const looks = tidySpans(storySpans(boxes), style, full.length) ?? []
     const spansFor = (start: number, end: number, length: number) => tidySpans(spansIn(looks, start, end), style, length)
     if (boxes.length === 1) {
@@ -209,6 +224,12 @@ export function editFlowPart(doc: EditorDocument, layerId: string, text: string,
   if (!layer || !isFlowing(layer)) return doc
   const { full, start, end, story } = layer.flow
   const boxes = storiesIn(everyLayer(doc)).get(story)!
+  const sample = boxes[0].refill?.sample
+  if (isSample(full, sample) && !isSample(text, sample)) {
+    // Sample words make way for the first real ones, which start in the first box.
+    const told = turnColumns(doc, story, mainDirection(text, layer.style.direction) === 'rtl')
+    return retellStory(told, story, text, spans ?? [], layer.style)
+  }
   const ending = full.slice(start, end).endsWith('\n') && layer !== boxes.at(-1) ? '\n' : ''
   const next = full.slice(0, start) + text + ending + full.slice(end)
   const old = storySpans(boxes)
@@ -249,6 +270,60 @@ function retold(boxes: FlowBox[], full: string, looks: TextSpan[]): FlowBox[] {
     if (i > 0) return { ...rest, flow: { ...flow, full, start: full.length, end: full.length } }
     return { ...rest, ...(looks.length ? { spans: looks } : {}), flow: { ...flow, full, start: 0, end: full.length } }
   })
+}
+
+// A story told again with other words, looks and style, shared out over its boxes.
+export function retellStory(doc: EditorDocument, story: string, full: string, looks: TextSpan[], style: TextLayer['style']): EditorDocument {
+  const boxes = storiesIn(everyLayer(doc)).get(story)
+  if (!boxes) return doc
+  const told = retold(boxes, full, looks)
+  // The first box's style is the whole story's.
+  told[0] = { ...told[0], style }
+  return reflowText(putBoxes(doc, new Map(told.map((b) => [b.id, b]))))
+}
+
+// Columns beside each other are read from the right in Hebrew and Yiddish, and from the left in
+// English. When a story's new words read the other way, its columns swap places.
+export function turnColumns(doc: EditorDocument, story: string, rtl: boolean): EditorDocument {
+  const all = storiesIn(everyLayer(doc)).get(story)
+  if (!all || all.some((b) => b.box.rotation !== 0)) return doc
+  const pageOf = new Map(allPages(doc).flatMap((page, i) => page.layers.map((l) => [l.id, i] as const)))
+  const top = (b: FlowBox) => b.box.cy - Math.abs(b.box.height) / 2
+  const rows: FlowBox[][] = []
+  for (const box of all) {
+    const last = rows.at(-1)?.at(-1)
+    if (last && pageOf.get(last.id) === pageOf.get(box.id) && Math.abs(top(last) - top(box)) < box.style.size) rows.at(-1)!.push(box)
+    else rows.push([box])
+  }
+  const turned = new Map<string, Layer>()
+  for (const row of rows) {
+    if (row.length < 2 || row[0].box.cx > row.at(-1)!.box.cx === rtl) continue
+    row.forEach((box, i) => {
+      const place = row[row.length - 1 - i]
+      turned.set(box.id, { ...box, box: place.box, flow: { ...box.flow, height: place.flow.height } })
+    })
+  }
+  return turned.size ? putBoxes(doc, turned) : doc
+}
+
+// How much of these words has room in a story's boxes, with none of them growing.
+export function roomInBoxes(boxes: TextLayer[], full: string, looks: TextSpan[], style: TextLayer['style']): number {
+  let start = 0
+  for (const box of boxes) {
+    if (start >= full.length) break
+    const height = box.flow ? box.flow.height - (box.flow.notes ?? 0) : Math.abs(box.box.height)
+    const { end, lines } = fitInBox({ ...box, style }, full, looks, start, height)
+    // A box always takes one line, even where it is too low for it.
+    if (end >= full.length && lines[0] && lines[0].height > height + 0.5) return start
+    start = end
+  }
+  return start
+}
+
+// The words with their own look of the story a text belongs to, counted from the start of the story.
+export function storyLooks(doc: EditorDocument, layer: TextLayer): TextSpan[] {
+  const boxes = layer.flow && storiesIn(everyLayer(doc)).get(layer.flow.story)
+  return boxes ? storySpans(boxes) : (layer.spans ?? [])
 }
 
 // Every box of the story a text belongs to, on any page and in the order they're read, or just the

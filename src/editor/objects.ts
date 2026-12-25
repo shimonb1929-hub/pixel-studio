@@ -181,6 +181,19 @@ function cachedPatternPath(pattern: Pattern, w: number, h: number): Path2D {
   return path
 }
 
+// A thin line along a shape's edge, `width` thick: it shows where a shape is when its color doesn't.
+export function drawShapeEdge(ctx: CanvasRenderingContext2D, layer: ShapeLayer, width: number): void {
+  ctx.save()
+  const { w, h } = enterShape(ctx, layer.box)
+  const path = shapePath(layer.geometry, w, h, layer.outline?.width ?? 0)
+  for (const [color, times] of [['rgba(255, 255, 255, 0.9)', 2.5], ['#3366ff', 1]] as const) {
+    ctx.lineWidth = width * times
+    ctx.strokeStyle = color
+    ctx.stroke(path)
+  }
+  ctx.restore()
+}
+
 export function drawShape(ctx: CanvasRenderingContext2D, layer: ShapeLayer): void {
   const { geometry, fill, outline } = layer
   ctx.save()

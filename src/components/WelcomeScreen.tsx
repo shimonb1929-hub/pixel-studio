@@ -102,6 +102,10 @@ interface WelcomeScreenProps {
   onCustom: () => void
   onOpen: () => void
   onOpenDesign: (design: SavedDesign) => Promise<void>
+  // Makes the next one like it, with new words.
+  onNextDesign: (design: SavedDesign) => Promise<void>
+  // Ideas for arranging the pages of a booklet or a sheet.
+  onBooklet: () => void
   // Opens the ready layouts, showing a kind (and a layout) first.
   onLayouts: (kind: 'all' | LayoutKind, layoutId?: string) => void
   // Puts Pixel Studio on this device as an app. Left out when it's already the installed app.
@@ -113,7 +117,7 @@ interface WelcomeScreenProps {
   onLessons: () => void
 }
 
-export function WelcomeScreen({ onPreset, onCustom, onOpen, onOpenDesign, onLayouts, onInstall, onIdeas, onLesson, onLessons }: WelcomeScreenProps) {
+export function WelcomeScreen({ onPreset, onCustom, onOpen, onOpenDesign, onNextDesign, onBooklet, onLayouts, onInstall, onIdeas, onLesson, onLessons }: WelcomeScreenProps) {
   const { designs, loadedAt, refresh } = useSavedDesigns()
   // People coming back see their designs first, then the ways to start something new.
   const returning = designs.length > 0
@@ -164,7 +168,7 @@ export function WelcomeScreen({ onPreset, onCustom, onOpen, onOpenDesign, onLayo
 
         {returning && (
           <>
-            <YourDesigns designs={designs} now={loadedAt} onOpen={onOpenDesign} onChanged={refresh} />
+            <YourDesigns designs={designs} now={loadedAt} onOpen={onOpenDesign} onNext={onNextDesign} onChanged={refresh} />
             <h2 className="mt-10 text-[15px] font-semibold tracking-tight text-ink">{t('Start something new')}</h2>
           </>
         )}
@@ -185,6 +189,24 @@ export function WelcomeScreen({ onPreset, onCustom, onOpen, onOpenDesign, onLayo
               />
             </Tooltip>
           ))}
+          <Tooltip title={t('Booklet or sheet')} description={t('Pick how the pages are arranged, one by one or side by side like an open book, and make it your own. Next week, only put in the new words.')} className="flex">
+            <Tile
+              label={t('Booklet or sheet')}
+              detail={t('With layout ideas')}
+              preview={
+                <div className="flex h-12 items-center justify-center gap-px">
+                  {[0, 1].map((side) => (
+                    <div key={side} className="flex h-10 w-7 flex-col gap-1 rounded-[3px] border-[1.5px] border-ink-3/45 p-1 transition-colors group-hover:border-accent">
+                      {[0, 1, 2, 3].map((line) => (
+                        <span key={line} className="h-[1.5px] w-full bg-ink-3/45 transition-colors group-hover:bg-accent" />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              }
+              onClick={onBooklet}
+            />
+          </Tooltip>
           <Tooltip
             title={t("Custom size")}
             shortcut={shortcut('mod', 'alt', 'N')}

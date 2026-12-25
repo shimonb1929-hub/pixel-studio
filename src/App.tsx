@@ -33,6 +33,11 @@ import { RenameDialog } from './components/RenameDialog.tsx'
 import { ResizeDialog } from './components/ResizeDialog.tsx'
 import { SizesDialog } from './components/SizesDialog.tsx'
 import { FromListDialog } from './components/FromListDialog.tsx'
+import { RefillDialog, type RefillInto } from './components/RefillDialog.tsx'
+import { refill, type RefillChoices } from './text/refill.ts'
+import { isFreePage, makePages } from './text/pageIdeas.ts'
+import { showsSample } from './text/sampleWords.ts'
+import { BookletDialog, type BookletPlan } from './components/BookletDialog.tsx'
 import { LinkDialog } from './components/LinkDialog.tsx'
 import { BatchDialog } from './components/BatchDialog.tsx'
 import { cutOutForBatch, runBatch } from './editor/batchRun.ts'
@@ -186,7 +191,8 @@ import { findMainThingIn } from './ai/mainThing.ts'
 import { AI_PICTURE_SIDE, aiTrouble, findThing, onAiProgress, prepareThing } from './ai/segment.ts'
 import { useBlurBackground } from './ai/useBlurBackground.ts'
 import { PictureHelper, type PictureHelperKind } from './components/PictureHelpers.tsx'
-import { centerTogether, lineUp, moveTogether, spreadOut, thingCount, tidyUp, type LineUpEdge } from './editor/organize.ts'
+import { blendsIn, keepInSight } from './editor/inSight.ts'
+import { allFixed, centerTogether, lineUp, moveTogether, spreadOut, thingCount, tidyUp, type LineUpEdge } from './editor/organize.ts'
 import { sampleColor } from './editor/sample.ts'
 import { clearSelected, copySelected, editArea, fillArea, fillSelected, isBlank, type Piece } from './editor/pixels.ts'
 import { encodeKept, tidyClips } from './video/clipStore.ts'
@@ -250,12 +256,24 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons' | 'ideas'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'refill' | 'pageIdeas' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons' | 'ideas'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
 // Room around a fitted page. On a phone the page may go nearly to the sides: every bit of it counts.
-const roomAround = (width: number) => ({ padding: FIT_PADDING, paddingX: width < 560 ? 20 : FIT_PADDING })
+const fitRoom = (width: number) => ({ padding: FIT_PADDING, paddingX: width < 560 ? 20 : FIT_PADDING })
+// On a phone on its side the page is as tall as the room, between the buttons in the corners, or as
+// wide as it, between the rows of buttons: whichever shows it bigger.
+const LOW_ROOM = 340
+const LOW_EDGE = 14
+const LOW_CORNERS = 192
+function fitPage(page: { width: number; height: number }, area: { width: number; height: number }, allowUpscale: boolean, top = 0): Viewport {
+  const fit = (room: { padding: number; paddingX: number }) => fitViewport(page.width, page.height, area.width, area.height, { allowUpscale, top, ...room })
+  if (area.height >= LOW_ROOM || area.width < area.height) return fit(fitRoom(area.width))
+  const tall = fit({ padding: LOW_EDGE, paddingX: LOW_CORNERS })
+  const wide = fit({ padding: 56, paddingX: LOW_EDGE })
+  return tall.zoom >= wide.zoom ? tall : wide
+}
 // A lesson's bar sits at the top, taller on a phone; the page starts under it.
 const lessonRoom = (width: number) => (width < 640 ? 130 : 36)
 const MAX_RECENT_COLORS = 9
@@ -732,7 +750,7 @@ export default function App() {
   const [lessonOn, setLesson] = useState<{ lesson: Lesson; watch: boolean; go: number; docId: string } | null>(null)
   // Opening another design, or closing this one, ends it.
   const lesson = lessonOn && lessonOn.docId === doc?.id ? lessonOn : null
-  const fitRoom = (width: number) => ({ ...roomAround(width), top: lesson ? lessonRoom(width) : 0 })
+  const roomOnTop = (width: number) => (lesson ? lessonRoom(width) : 0)
   // Wide screens keep the panels beside the design; narrower ones open one over it when asked.
   const wide = useMediaQuery(WIDE_SCREEN)
   const phone = useMediaQuery(PHONE_SCREEN)
@@ -917,7 +935,7 @@ export default function App() {
     setViewport((v) => {
       for (const allowUpscale of [false, true]) {
         if (!design || !workspace.width || !workspace.height || textEditRef.current) break
-        const fit = (size: { width: number; height: number }) => fitViewport(design.width, design.height, size.width, size.height, { allowUpscale, ...fitRoom(size.width) })
+        const fit = (size: { width: number; height: number }) => fitPage(design, size, allowUpscale, roomOnTop(size.width))
         const was = fit(last)
         if (Math.abs(was.zoom / v.zoom - 1) < 1e-6 && Math.hypot(was.panX - v.panX, was.panY - v.panY) < 1) return fit(workspace)
       }
@@ -1270,6 +1288,8 @@ export default function App() {
     if (!d) return
     const shape = newShape(box, d.layers.map((l) => l.name))
     editor.change(DRAW_LABELS[shape.geometry.type], (doc) => ({ ...insertLayerAboveActive(doc, shape), selection: null }))
+    const made = current()
+    if (made && blendsIn(made, shape)) inform(t('It has the same color as what is behind it. Pick another color to make it stand out.'))
     // Back to Arrange, with handles on the new shape, ready to place and color it.
     setToolState('move')
   }
@@ -1607,6 +1627,15 @@ export default function App() {
     return [...new Set(d.layers.flatMap((l) => (ids.includes(l.id) && l.group ? [l.group.id] : [])))]
   }
 
+  // Says so when Center or Line up brought something in front, so the photo there doesn't hide it.
+  function broughtForward(before: EditorDocument, ids: string[]): boolean {
+    const after = current()
+    const under = (d: EditorDocument) => ids.map((id) => d.layers.findIndex((l) => l.id === id)).join()
+    if (!after || under(after) === under(before)) return false
+    inform(t('It would be hidden there, so it came to the front.'))
+    return true
+  }
+
   const organize = {
     keepTogether: () => {
       settle()
@@ -1629,6 +1658,7 @@ export default function App() {
       const d = current()
       const ids = manyIn(d)
       if (!d || !ids || thingCount(d, ids) < 2) return problem(KEEP_TOGETHER_HINT)
+      if (allFixed(d, ids)) return problem(t('Something picked is locked. Unlock it first.'))
       editor.change(t('Tidy up'), (doc) => tidyUp(doc, ids))
       if (current() === d) inform(t('They are already neat.'))
     },
@@ -1638,7 +1668,9 @@ export default function App() {
       const ids = targets()
       if (!d || ids.length === 0) return problem(t('Pick something on your design first.'))
       if (ids.length === 1 && !usableLayer(t('line it up'))) return
-      editor.change(LINE_UP_LABELS[edge], (doc) => lineUp(doc, ids, edge))
+      if (allFixed(d, ids)) return problem(t('Something picked is locked. Unlock it first.'))
+      editor.change(LINE_UP_LABELS[edge], (doc) => keepInSight(doc, lineUp(doc, ids, edge), ids))
+      if (broughtForward(d, ids)) return
       if (current() === d) inform(t('It is already lined up.'))
     },
     spreadOut: (axis: 'x' | 'y') => {
@@ -1646,6 +1678,7 @@ export default function App() {
       const d = current()
       const ids = manyIn(d)
       if (!d || !ids || thingCount(d, ids) < 3) return problem(t('Pick three or more things first, to space them evenly.'))
+      if (allFixed(d, ids)) return problem(t('Something picked is locked. Unlock it first.'))
       editor.change(axis === 'x' ? t('Space evenly across') : t('Space evenly down'), (doc) => spreadOut(doc, ids, axis))
       if (current() === d) inform(t('They are already evenly spaced.'))
     },
@@ -1654,6 +1687,7 @@ export default function App() {
       const d = current()
       const ids = manyIn(d)
       if (!d || !ids || thingCount(d, ids) < 2) return problem(KEEP_TOGETHER_HINT)
+      if (allFixed(d, ids)) return problem(t('Something picked is locked. Unlock it first.'))
       const bytes = d.layers.reduce((sum, l) => (ids.includes(l.id) ? sum + layerBytes(l) : sum), 0)
       editor.change(side === 'width' ? t('Same width') : side === 'height' ? t('Same height') : t('Same size'), (doc) => matchSize(doc, ids, side), { bytes })
       if (current() === d) inform(t('They are already the same.'))
@@ -1879,7 +1913,8 @@ export default function App() {
       return
     }
     pickOne(layerId)
-    setTextEdit({ layer, isNew: false, caret, original: layer })
+    // Sample words are all picked, so typing puts the real ones in their place.
+    setTextEdit({ layer, isNew: false, caret: showsSample(layer) ? 'all' : caret, original: layer })
   }
 
   // Words inside a shape: starts typing in the middle of it, or goes on with the words that are there.
@@ -2676,7 +2711,28 @@ export default function App() {
     // The newest size, even when called after waiting (opening a file), when `workspace` from
     // back then may be out of date.
     const area = lastWorkspaceRef.current
-    return fitViewport(next.width, next.height, area.width, area.height, { allowUpscale, ...fitRoom(area.width) })
+    return fitPage(next, area, allowUpscale, roomOnTop(area.width))
+  }
+
+  // The whole open page in view, with the one that faces it when pages show side by side.
+  function fitPages(d: EditorDocument, together: boolean) {
+    const facing = together ? facingPage(d) : null
+    if (!facing) return setViewport(fitted(d, false))
+    const other = allPages(d)[facing.index]
+    const both = fitted({ width: d.width + other.width, height: Math.max(d.height, other.height) }, false)
+    setViewport(facing.side === 'left' ? { ...both, panX: both.panX + other.width * both.zoom } : both)
+  }
+
+  // Goes to a page. Turning to other pages of an open book shows both of them.
+  function turnTo(index: number) {
+    const before = current()
+    if (!before) return
+    settle()
+    const from = current() ?? before
+    const partner = facingPage(from)?.index
+    editor.goToPage(index)
+    const now = current()
+    if (now?.spreads && index !== partner && index !== pageIndex(from)) fitPages(now, true)
   }
 
   // `stored` means the design is already kept in this browser (it was opened from Your designs).
@@ -2704,7 +2760,7 @@ export default function App() {
     const element = workspaceRef.current
     const size = element ? { width: element.clientWidth, height: element.clientHeight } : workspace
     if (!fitPending || !size.width || !size.height) return
-    setViewport(fitViewport(fitPending.width, fitPending.height, size.width, size.height, { allowUpscale: false, ...fitRoom(size.width) }))
+    setViewport(fitPage(fitPending, size, false, roomOnTop(size.width)))
     // When `workspace` catches up, the view is already right for it.
     lastWorkspaceRef.current = size
     setFitPending(null)
@@ -3305,6 +3361,11 @@ export default function App() {
       void leaveDesign(() => {
         setTool('move')
         showDocument(next)
+        // A layout made to be filled in again asks for this week's words right away.
+        if (next.refill) {
+          setRefillNew({ into: 'this', name: next.name })
+          setDialog('refill')
+        }
       })
     } catch (e) {
       problem(errorMessage(e))
@@ -3368,6 +3429,78 @@ export default function App() {
         setTool('move')
         showDocument(next)
         inform(t('Made {count} designs, one on each page. Download them as one PDF to print, or as pictures with Every page.', { count }))
+      })
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  // Fill in the words: a design filled in again and again, like a weekly sheet. A filled-in one is
+  // most likely wanted as a new design, so last week's stays.
+  const [refillNew, setRefillNew] = useState<{ into: RefillInto; name: string }>({ into: 'this', name: '' })
+  async function openRefill(into?: RefillInto) {
+    settle()
+    const d = current()
+    if (!d) return
+    const names = await savedNames()
+    if (current()?.id !== d.id) return
+    // "Weekly sheet 3" after "Weekly sheet 2".
+    const name = d.name.replace(/ \d{1,3}$/, '')
+    setRefillNew({ into: into ?? (d.refill?.filled ? 'new' : 'this'), name: uniqueName(name, [...names, d.name, name]) })
+    setDialog('refill')
+  }
+
+  // An idea for the pages of a booklet or a sheet, put on a new design or on this one.
+  async function makeBooklet({ into, width, height, choice, style, words, names }: BookletPlan) {
+    const open = current()
+    setDialog(null)
+    try {
+      await Promise.all([loadFont(style, words.long), loadFont({ ...style, weight: 700 }, words.title)])
+      if (into === 'this' && open) {
+        if (current() !== open) return
+        const free = pageIsFree(open)
+        setPicked(null)
+        editor.change(t('Booklet or sheet'), (d) => makePages(d, choice, { style, words, names, free }))
+      } else {
+        const blank = createBlankDocument(uniqueName(t('Booklet'), await savedNames()), width, height, 'white')
+        const next = goToPage(makePages(blank, choice, { style, words, names, free: true }), 0)
+        await leaveDesign(() => {
+          setTool('move')
+          showDocument(next)
+        })
+      }
+      inform(t('Your pages are ready. Move or change anything, then press Fill in the words to put in your own.'))
+    } catch (e) {
+      problem(errorMessage(e))
+    }
+  }
+
+  const pageIsFree = (d: EditorDocument) => isFreePage(d, isBlank)
+
+  async function fillIn(into: RefillInto, choices: RefillChoices, name: string) {
+    const d = current()
+    if (!d) return
+    setDialog(null)
+    try {
+      // The words are measured with their real letters, so what fits really fits.
+      for (const page of pageDocuments(refill(d, choices).doc)) await loadDesignFonts(page)
+      const filled = refill(d, choices)
+      if (current() !== d) return
+      setPicked(null)
+      if (into === 'this') {
+        editor.change(t('Fill in the words'), () => filled.doc)
+        inform(t('The words are in.'))
+        return
+      }
+      const id = createDesignId()
+      // The one it is made from stays in Your designs, also when it was never changed.
+      if (autosave.status === null) autosave.keep()
+      await leaveDesign(() => {
+        setTool('move')
+        // A new design starts at its first page.
+        showDocument({ ...goToPage(filled.doc, 0), id, name })
+        autosave.keep()
+        inform(t('“{name}” is ready. The one before is still in Your designs.', { name }))
       })
     } catch (e) {
       problem(errorMessage(e))
@@ -3769,9 +3902,9 @@ export default function App() {
     const points = 'point' in target ? [{ x: target.point.x * sx, y: target.point.y * sy, inside: true }] : []
     const box: [number, number, number, number] | undefined =
       'box' in target ? [target.box.x * sx, target.box.y * sy, (target.box.x + target.box.width) * sx, (target.box.y + target.box.height) * sy] : undefined
-    setNotice({ message: t('Finding it…'), tone: 'info' })
+    setNotice({ message: t('Finding it…'), tone: 'info', stays: true })
     const stop = onAiProgress((share) =>
-      setNotice({ message: t('Getting the magic selection ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }), tone: 'info' }),
+      setNotice({ message: share < 1 ? t('Getting the magic selection ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }) : t('Finding it…'), tone: 'info', stays: true }),
     )
     try {
       const found = await findThing(key, picture, points, box)
@@ -3821,9 +3954,9 @@ export default function App() {
       return ctx.getImageData(0, 0, width, height)
     }
     const key = `layer:${canvasKey(source)}:${layerVersion(layer)}:${width}x${height}`
-    setNotice({ message: t('Removing the background…'), tone: 'info' })
+    setNotice({ message: t('Removing the background…'), tone: 'info', stays: true })
     const stop = onAiProgress((share) =>
-      setNotice({ message: t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }), tone: 'info' }),
+      setNotice({ message: share < 1 ? t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }) : t('Removing the background…'), tone: 'info', stays: true }),
     )
     try {
       const found = await findMainThingIn(key, picture, width, height)
@@ -4391,6 +4524,11 @@ export default function App() {
       settle()
       if (current()) setDialog('fromList')
     },
+    fillWords: () => void openRefill(),
+    pageIdeas: () => {
+      settle()
+      setDialog('pageIdeas')
+    },
     changeManyPhotos: () => {
       settle()
       setDialog('batch')
@@ -4617,10 +4755,12 @@ export default function App() {
     },
     center: () => {
       settle()
+      if (lockedAmongMany(current())) return
       const many = manyIn(current())
       if (many) {
         const before = current()
-        editor.change(t('Center on design'), (doc) => centerTogether(doc, many))
+        editor.change(t('Center on design'), (doc) => keepInSight(doc, centerTogether(doc, many), many))
+        if (before && broughtForward(before, many)) return
         if (current() === before) inform(t('They are already in the middle.'))
         return
       }
@@ -4636,7 +4776,11 @@ export default function App() {
       const dx = Math.round((d.width - bounds.width) / 2 - bounds.x)
       const dy = Math.round((d.height - bounds.height) / 2 - bounds.y)
       if (dx === 0 && dy === 0) inform(t('It is already in the middle.'))
-      else moveBy(dx, dy)
+      else if (d.selection || layer.locked) moveBy(dx, dy)
+      else {
+        editor.change(t('Center on design'), (doc) => keepInSight(doc, startMove(doc)?.commit(doc, dx, dy) ?? doc, [layer.id]))
+        broughtForward(d, [layer.id])
+      }
     },
     nudge: (dx, dy) => {
       const many = manyIn(current())
@@ -4744,12 +4888,7 @@ export default function App() {
         else delete next.spreads
         return next
       })
-      const facing = on ? facingPage({ ...d, spreads: true }) : null
-      if (facing) {
-        const other = allPages(d)[facing.index]
-        const both = fitted({ width: d.width + other.width, height: Math.max(d.height, other.height) }, false)
-        setViewport(facing.side === 'left' ? { ...both, panX: both.panX + other.width * both.zoom } : both)
-      } else setViewport(fitted(d, false))
+      fitPages(on ? { ...d, spreads: true } : d, on)
     },
     pagesFromFile: () => pickFile('pages'),
     copyPage: () => {
@@ -4826,9 +4965,7 @@ export default function App() {
     },
     goToPage: (direction) => {
       const d = current()
-      if (!d) return
-      settle()
-      editor.goToPage(pageIndex(d) + direction)
+      if (d) turnTo(pageIndex(d) + direction)
     },
     layerAdd: layers.add,
     layerDuplicate: layers.duplicate,
@@ -5930,7 +6067,7 @@ export default function App() {
       />}
 
       {/* On a phone the tools sit in a row under the design; on wider screens, in a column beside it. */}
-      <div className="flex min-h-0 flex-1 flex-col-reverse gap-2 px-2 pb-2 side:flex-row side:gap-3 side:px-3 side:pb-3">
+      <div className="flex min-h-0 flex-1 flex-col-reverse gap-2 px-2 pb-2 side:flex-row side:gap-3 side:px-3 side:pb-3 low:gap-2 low:px-2 low:pb-2">
         {doc && <ToolDock tool={tool} onToolChange={setTool} onAddPhoto={commands.addPhoto} />}
 
         <main
@@ -6127,11 +6264,9 @@ export default function App() {
               {!videoMode && <PagesBar
                 doc={doc}
                 revision={editor.revision}
-                onGoTo={(index) => {
-                  settle()
-                  editor.goToPage(index)
-                }}
+                onGoTo={turnTo}
                 onAdd={commands.addPage}
+                onFillWords={doc.refill ? commands.fillWords : undefined}
                 onOtherSizes={commands.otherSizes}
                 onCopy={commands.copyPage}
                 onFromFile={commands.pagesFromFile}
@@ -6154,6 +6289,8 @@ export default function App() {
               onCustom={commands.newDesign}
               onOpen={commands.open}
               onOpenDesign={openSaved}
+              onBooklet={commands.pageIdeas}
+              onNextDesign={(design) => openSaved(design).then(() => (current()?.id === design.id ? openRefill('new') : undefined))}
               onInstall={app.installed ? undefined : commands.installApp}
               onLesson={commands.lesson}
               onLessons={commands.lessons}
@@ -6674,6 +6811,8 @@ export default function App() {
           }}
         />
       )}
+      {dialog === 'pageIdeas' && <BookletDialog doc={doc} free={!!doc && pageIsFree(doc)} textStyle={{ ...DEFAULT_TEXT_STYLE, ...textDefaults, size: 40 }} onMake={(plan) => void makeBooklet(plan)} onClose={() => setDialog(null)} />}
+      {dialog === 'refill' && doc && <RefillDialog doc={doc} into={refillNew.into} newName={refillNew.name} onKeepLayout={() => void saveAsMyLayout()} onFill={(into, choices, name) => void fillIn(into, choices, name)} onClose={() => setDialog(null)} />}
       {dialog === 'fromList' && doc && <FromListDialog doc={doc} pickedId={doc.activeLayerId} onMake={makeFromList} onClose={() => setDialog(null)} />}
       {dialog === 'batch' && (
         <BatchDialog

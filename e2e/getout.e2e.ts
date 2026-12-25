@@ -126,7 +126,7 @@ test('a booklet puts the pages in folding order, from the right for Hebrew', asy
   // Four pages; only the first has something on it.
   await draw(page, size, 'Rectangle', [50, 50], [250, 350])
   for (let i = 0; i < 3; i++) await page.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name: 'Add page' }).click()
-  await run(page, 'booklet')
+  await run(page, 'folded booklet')
   const dialog = dialogOf(page)
   await expect(dialog).toContainText('It takes 1 sheet of paper.')
   await expect(dialog.getByLabel('Opens from the right')).not.toBeChecked()
@@ -136,7 +136,7 @@ test('a booklet puts the pages in folding order, from the right for Hebrew', asy
     { wide: true, inked: [false, true] },
     { wide: true, inked: [false, false] },
   ])
-  await run(page, 'booklet')
+  await run(page, 'folded booklet')
   await dialog.getByLabel('Opens from the right').check()
   expect((await pdfPages(page, await save(page), spots))[0].inked).toEqual([true, false])
 })

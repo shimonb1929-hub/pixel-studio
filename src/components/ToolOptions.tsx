@@ -1041,7 +1041,7 @@ function arrowThrough(event: ReactKeyboardEvent, menu: HTMLElement | null) {
 // Where the menu goes. What doesn't fit above the bottom of a small screen is reached by scrolling.
 function menuPlace(position: { left: number; top: number } | null): CSSProperties {
   if (!position) return { left: 0, top: 0, visibility: 'hidden' }
-  return { ...position, maxHeight: `calc(100vh - ${position.top + 8}px)` }
+  return { ...position, maxHeight: `calc(100dvh - ${position.top + 8}px)` }
 }
 
 const COMBINES: { mode: CombineMode; label: string; description: string; icon: LucideIcon }[] = live([
@@ -1741,7 +1741,7 @@ function ReadyShapesMenu({ value, asked, onOpened, onChange }: { value: string |
               event.stopPropagation()
               choices[(index + step + choices.length) % choices.length]?.focus()
             }}
-            className="fixed z-40 max-h-[calc(100vh-10rem)] w-[21rem] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-line bg-surface p-3 shadow-float"
+            className="fixed z-40 max-h-[calc(100dvh-10rem)] w-[21rem] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-line bg-surface p-3 shadow-float"
             style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
           >
             {READY_SHAPES.map((group) => (
@@ -2038,7 +2038,7 @@ export function ToolOptions(props: ToolOptionsProps) {
       aria-label={t('{tool} settings', { tool: info.name })}
       data-tour="settings"
       role="toolbar"
-      className="relative mx-2 mb-2 h-[62px] shrink-0 overflow-hidden rounded-card border border-line bg-surface shadow-card [--row-end:right] rtl:[--row-end:left] side:mx-3 side:mb-3"
+      className="relative mx-2 mb-2 h-[62px] shrink-0 overflow-hidden rounded-card border border-line bg-surface shadow-card [--row-end:right] rtl:[--row-end:left] side:mx-3 side:mb-3 low:mx-2 low:mb-1.5 low:h-[50px]"
     >
       <div ref={rowRef} style={fade(row.moreBefore, row.moreAfter)} className="flex h-full items-center gap-3 overflow-x-auto overflow-y-hidden whitespace-nowrap px-3 [&>*]:shrink-0 [scrollbar-width:none] xl:gap-4 [&::-webkit-scrollbar]:hidden">
       <div className="flex shrink-0 items-center gap-2 pe-1">

@@ -1,8 +1,8 @@
-import type { EditorDocument, TableLayer } from '../editor/types.ts'
+import type { EditorDocument, Layer, TableLayer } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
 import type { HandStep } from './hand.ts'
 import type { LessonRun, LessonStep, Need } from './lesson.ts'
-import { button, choose, color, download, draw, finishTyping, font, move, named, needTool, openMore, paint, pick, pickAround, press, resize, rewrite, slide, takeColor, toolColor, turn, toolButton, type, writeInside } from './steps.ts'
+import { button, choose, color, download, draw, finishTyping, font, move, named, needTool, openMore, paint, pick, pickAround, press, resize, slide, takeColor, toolColor, turn, toolButton, type, writeInside } from './steps.ts'
 
 // Everyday jobs, for someone's first hour: a sign, a tidy page, a weekly sheet, a price list, a map.
 // Each explains one tool (or a few that go together) and shows all of what it does, on real work.
@@ -62,6 +62,8 @@ export const tidySteps = (): LessonStep[] => [
   button('together', () => t('Press *Keep together*. From now on, they move as one.'), () => setting(t('Keep together')), { needs: [needTool('move')], done: (run) => together(run.doc()) > together(run.before) }),
 ]
 
+const wordsOf = (layer: Layer | null) => (layer?.kind === 'text' ? layer.text : '')
+
 const styleOf = (run: LessonRun, name: string) => {
   const layer = run.thing(name)
   return layer?.kind === 'text' ? layer.style : null
@@ -88,8 +90,23 @@ export const weeklySteps = (): LessonStep[] => [
   choose('list', () => t('Under *List*, pick *Dots*. Every line gets its own dot.'), () => t('Dots'), { within: inText(t('List')), panel: 'settings', picked: 'times' }),
   button('bold', () => t('Press *Bold*, so nobody misses them.'), () => `section${named(t('Text'))} ${named(t('Bold'))}`, { panel: 'settings', picked: 'times', done: (run) => styleOf(run, 'times')?.weight !== undefined && JSON.stringify(run.thing('times')) !== JSON.stringify(run.was('times')) }),
   button('marker', () => t('Press *Color behind words*, like a highlighter.'), () => `section${named(t('Text'))} ${named(t('Color behind words'))}`, { panel: 'settings', picked: 'times', done: (run) => !!styleOf(run, 'times')?.highlight }),
-  rewrite('date', () => t('A new week? Double-click the date and type a new one. The design stays!'), () => t('Week of June 21')),
-  finishTyping('date', () => t('All done typing? Press *Arrange*.')),
+  // The window covers the lesson's own bar, so all of it is said at once, before it opens.
+  button('fill', () => t('A new week? Press *Fill in the words*, change the date, then *Put them in*. The design stays!'), () => named(t('Fill in the words')), {
+    done: (run) => !document.querySelector('dialog[open]') && wordsOf(run.thing('date')) !== wordsOf(run.was('date')),
+    show: async (h) => {
+      await h.click(named(t('Fill in the words')))
+      await h.wait(900)
+      const box = document.querySelector<HTMLTextAreaElement>(`dialog[open] textarea${named(t('Date'))}`) ?? [...document.querySelectorAll<HTMLLabelElement>('dialog[open] label')].find((l) => l.textContent?.trim() === t('Date'))?.control
+      if (box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement) {
+        await h.press(box)
+        box.focus()
+        box.select()
+        await h.type(t('Week of June 21'))
+      }
+      await h.wait(700)
+      await h.clickThe('dialog[open] button', t('Put them in'))
+    },
+  }),
   download(() => t('Press *Download*. *Page* is best for printing. Have a look, then close it.')),
 ]
 
