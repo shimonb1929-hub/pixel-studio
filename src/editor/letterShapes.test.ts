@@ -3,7 +3,7 @@ import { filledLetter, mergeSolids, readOutline } from './letterShapes.ts'
 import type { ShapePath } from './path.ts'
 
 const box = (x: number, y: number, w: number, h: number, way = 1) =>
-  way > 0 ? `${x} ${y} m ${x + w} ${y} l ${x + w} ${y + h} l ${x} ${y + h} h ` : `${x} ${y} m ${x} ${y + h} l ${x + w} ${y + h} l ${x + w} ${y} h `
+  way > 0 ? `${x} ${y} m ${x + w} ${y} l ${x + w} ${y + h} l ${x} ${y + h} l h ` : `${x} ${y} m ${x} ${y + h} l ${x + w} ${y + h} l ${x + w} ${y} l h `
 const nodes = (paths: ShapePath[]) => paths.map((p) => p.nodes.length)
 
 describe('letters from their font', () => {

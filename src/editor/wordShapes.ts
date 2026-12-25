@@ -168,8 +168,9 @@ interface WordPart {
 // was stopped.
 async function wordParts(layer: TextLayer): Promise<WordPart[] | null> {
   await Promise.all(eachFont(layer).map((font) => loadFont(font.style, font.text)))
-  const own = await letterShapes(layer).catch(() => null)
-  if (own && looksSame(layer, own.flatMap((o) => o.paths))) return partsOf(layer).map(({ fill, color }) => ({ fill, paths: own.filter((o) => o.color === (color ?? layer.style.color)).flatMap((o) => o.paths) }))
+  const exact = await letterShapes(layer, false).catch(() => null)
+  const own = exact && looksSame(layer, exact.flatMap((o) => o.paths)) && (await letterShapes(layer))
+  if (own) return partsOf(layer).map(({ fill, color }) => ({ fill, paths: own.filter((o) => o.color === (color ?? layer.style.color)).flatMap((o) => o.paths) }))
   const pictures = await wordPictures(layer)
   const results = await traceWords(pictures)
   return results && tracedParts(layer, pictures, results)

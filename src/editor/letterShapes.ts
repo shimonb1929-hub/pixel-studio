@@ -145,9 +145,15 @@ const bar = ({ x, y, width, height }: { x: number; y: number; width: number; hei
   nodes: [cornerNode({ x, y }), cornerNode({ x: x + width, y }), cornerNode({ x: x + width, y: y + height }), cornerNode({ x, y: y + height })],
 })
 
+// The browser stands straight letters on a whole pixel, which keeps them crisp. So do the shapes.
+function onPixel(matrix: DOMMatrix): DOMMatrix {
+  if (Math.abs(matrix.b) < 1e-9 && Math.abs(matrix.c) < 1e-9) matrix.f = Math.round(matrix.f)
+  return matrix
+}
+
 // The outlines of the text's letters and lines, in the design, sorted by color. Null when some letter
 // isn't in a font file (an emoji), or is made bolder than its font.
-export async function letterShapes(layer: TextLayer): Promise<{ color: string; paths: ShapePath[] }[] | null> {
+export async function letterShapes(layer: TextLayer, crisp = true): Promise<{ color: string; paths: ShapePath[] }[] | null> {
   const placed = placeLetters(layer)
   const colors = new Map<string, ShapePath[][]>()
   const add = (color: string, group: ShapePath[], matrix: DOMMatrix) => {
@@ -159,7 +165,7 @@ export async function letterShapes(layer: TextLayer): Promise<{ color: string; p
     const outline = await letterOutline(letter.text, letter.style)
     if (!outline || outline.bolder) return null
     const paths = readOutline(outline.path)
-    if (paths.length) add(letter.style.color, filledLetter(paths), placed.matrix.multiply(letter.matrix))
+    if (paths.length) add(letter.style.color, filledLetter(paths), crisp ? onPixel(placed.matrix.multiply(letter.matrix)) : placed.matrix.multiply(letter.matrix))
   }
   for (const line of placed.bars) add(line.color, [bar(line)], placed.matrix)
   return [...colors].map(([color, groups]) => ({ color, paths: mergeSolids(groups) }))
