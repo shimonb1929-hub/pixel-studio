@@ -52,7 +52,7 @@ test('ready layouts are drawn from shapes and words, never pictures', async ({ p
   })
   await page.getByRole('button', { name: /All layouts/ }).click()
   const dialog = page.getByRole('dialog', { name: 'Ready layouts' })
-  await expect(dialog.getByRole('option')).toHaveCount(9)
+  await expect(dialog.getByRole('option')).toHaveCount(15)
   expect(await picturesOnScreen(page), 'ready layouts').toEqual([])
   await dialog.getByRole('button', { name: 'Use this layout' }).click()
   await expect(page.getByRole('list', { name: 'Layer list' })).toBeVisible()
