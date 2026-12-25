@@ -8,6 +8,7 @@ import { plainWords } from './lesson.ts'
 import { toolName } from './steps.ts'
 import { spokenLines } from './spoken.ts'
 import { hasRecording, recordingName } from './voice.ts'
+import WAITING from './voice/waiting.json'
 
 vi.stubGlobal('CSS', { escape: (text: string) => text })
 
@@ -53,7 +54,13 @@ describe('the voice of the guide', () => {
   it.each(['en', 'he'] as const)('has every line recorded: %s', async (lang) => {
     await setLanguage(lang)
     const lines = spokenLines(LESSONS)
-    expect(lines.filter((line) => !hasRecording(line, lang)).map((line) => `${recordingName(line)}: ${line}`)).toEqual([])
+    // Lines in waiting.json are shown but not heard yet: the owner chose to put the lessons live
+    // before these were recorded (2026-12-25). Take a line off the list when it is recorded, and
+    // never add new ones without asking.
+    const waiting: Record<string, string> = WAITING[lang]
+    expect(lines.filter((line) => !hasRecording(line, lang) && !(recordingName(line) in waiting)).map((line) => `${recordingName(line)}: ${line}`)).toEqual([])
+    const silent = new Set(lines.filter((line) => !hasRecording(line, lang)).map(recordingName))
+    expect(Object.keys(waiting).filter((name) => !silent.has(name)), 'recorded or not said anymore').toEqual([])
     // And keeps no recordings of words that are not said anymore.
     const names = new Set(lines.map((line) => `${recordingName(line)}.mp3`))
     expect(readdirSync(join(import.meta.dirname, 'voice', lang)).filter((file) => !names.has(file))).toEqual([])
