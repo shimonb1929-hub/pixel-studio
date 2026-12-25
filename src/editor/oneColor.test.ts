@@ -47,6 +47,13 @@ describe('a logo in one color', () => {
     expect(inkOf(oneColor([oval('a', 100, '#ffffff')], '#ffffff', 'x', 'Logo'))).toBe(100 * 100)
   })
 
+  it('sees a white card below as paper, but white words beside the logo as part of it', () => {
+    const card = oneColor([oval('a', 100, '#ffffff'), oval('b', 40, '#1040c0')], '#000000', 'x', 'Logo')
+    expect(inkOf(card)).toBe(40 * 40)
+    const beside = oval('b', 40, '#ffffff', { box: { cx: 300, cy: 100, width: 40, height: 40, rotation: 0 } })
+    expect(inkOf(oneColor([oval('a', 100, '#1040c0'), beside], '#000000', 'x', 'Logo'))).toBe(100 * 100 + 40 * 40)
+  })
+
   it('knows what color a fill mostly is', () => {
     expect(mainColor({ kind: 'none' })).toBeNull()
     expect(mainColor({ kind: 'color', color: '#123456' })).toBe('#123456')

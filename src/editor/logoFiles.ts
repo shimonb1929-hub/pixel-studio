@@ -45,13 +45,14 @@ export function strongestColor(logo: EditorDocument): string {
   return pick(colors.filter(bright)) ?? pick(colors) ?? '#1f4fa3'
 }
 
-function inOneColor(logo: EditorDocument, color: string): EditorDocument | null {
-  const shape = oneColor(logo.layers.filter((l): l is ShapeLayer => l.kind === 'shape' && l.visible), color, 'one-color', logo.name)
-  return shape && { ...logo, layers: [shape], activeLayerId: shape.id }
+// The logo as one shape in one color. Null when nothing of it would be left.
+export function logoShape(logo: EditorDocument): ShapeLayer | null {
+  return oneColor(logo.layers.filter((l): l is ShapeLayer => l.kind === 'shape' && l.visible), '#000000', 'one-color', logo.name)
 }
 
-export function logoVersions(logo: EditorDocument, color: string): LogoVersions {
-  return { color: logo, black: inOneColor(logo, '#000000'), white: inOneColor(logo, '#ffffff'), one: inOneColor(logo, color) }
+export function logoVersions(logo: EditorDocument, shape: ShapeLayer | null, color: string): LogoVersions {
+  const inColor = (to: string) => shape && { ...logo, layers: [{ ...shape, fill: { kind: 'color' as const, color: to } }], activeLayerId: shape.id }
+  return { color: logo, black: inColor('#000000'), white: inColor('#ffffff'), one: inColor(color) }
 }
 
 const bytes = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer())

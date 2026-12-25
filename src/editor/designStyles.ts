@@ -99,6 +99,13 @@ function recolorLayer(layer: Layer, change: Change): Layer {
   return { ...layer, ...effects }
 }
 
+// A fade covers the plain color kept below it, so that color isn't one anybody sees.
+function withoutHiddenColor(layer: Layer): Layer {
+  if (layer.kind === 'text' && layer.style.gradient) return { ...layer, style: { ...layer.style, color: layer.style.gradient.stops[0].color } }
+  if (layer.kind === 'shape' && layer.outline?.gradient) return { ...layer, outline: { ...layer.outline, color: layer.outline.gradient.stops[0].color } }
+  return layer
+}
+
 // The colors these things have, the most used first, and the things with other colors. A thing's own
 // photo or painting keeps its pixels.
 export function colorsOf(layers: Layer[]): string[] {
@@ -108,7 +115,7 @@ export function colorsOf(layers: Layer[]): string[] {
     uses.set(key, (uses.get(key) ?? 0) + 1)
     return color
   }
-  for (const layer of layers) recolorLayer(layer, count)
+  for (const layer of layers) recolorLayer(withoutHiddenColor(layer), count)
   return [...uses].sort((a, b) => b[1] - a[1]).map(([color]) => color)
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { drawLayer } from '../editor/compose.ts'
 import { getContext2d } from '../editor/document.ts'
-import { logoFiles, logoReady, logoVersions, strongestColor } from '../editor/logoFiles.ts'
+import { logoFiles, logoReady, logoShape, logoVersions, strongestColor } from '../editor/logoFiles.ts'
 import type { EditorDocument } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
 import { Dialog } from './Dialog.tsx'
@@ -71,7 +71,8 @@ export function LogoFilesDialog({ doc, ids, onDone, onProblem, onClose }: LogoFi
     }
   }, [])
 
-  const versions = useMemo(() => logo && logoVersions(logo, color), [logo, color])
+  const shape = useMemo(() => logo && logoShape(logo), [logo])
+  const versions = useMemo(() => logo && logoVersions(logo, shape, color), [logo, shape, color])
 
   async function save() {
     if (!versions || busy) return

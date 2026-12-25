@@ -104,8 +104,9 @@ export function useWholeLogo(editor: Editor, onProblem: (message: string) => voi
   function apply(): string[] | null {
     setSession(null)
     if (!live || live.base !== editor.getDoc()) return null
+    // Nothing changed: the words stay words.
+    if (live.tool === 'bend' ? !live.warp.amount : live.tool === 'side' ? !live.side.depth : [...changedColors(live.colors, live.change)].every(([from, to]) => from === to)) return null
     const result = make(live)
-    if (result.doc === live.base) return null
     editor.change(toolLabel(live.tool), () => ({ ...result.doc, activeLayerId: result.ids[result.ids.length - 1] ?? '' }))
     return result.ids
   }

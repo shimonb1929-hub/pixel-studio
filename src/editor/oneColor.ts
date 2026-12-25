@@ -34,7 +34,7 @@ function sizeOf(area: MultiPolygon): number {
   return sum
 }
 
-// Lighter than this counts as the paper itself, when nothing is below it.
+// Lighter than this counts as the paper itself, when nothing is below it and something lies on it.
 const PAPER = 0.85
 
 interface Region {
@@ -59,7 +59,7 @@ export function oneColor(shapes: ShapeLayer[], color: string, id: string, name: 
   if (!solid.length) return null
   const allLight = solid.every((p) => lightOf(p.color) > PAPER)
   let regions: Region[] = []
-  for (const { area, color: own, empty } of solid) {
+  solid.forEach(({ area, color: own, empty }, at) => {
     // What it mostly lies on.
     let below: Region | null = null
     let most = sizeOf(area) * 0.5
@@ -70,13 +70,13 @@ export function oneColor(shapes: ShapeLayer[], color: string, id: string, name: 
         below = region
       }
     }
-    const ink = below ? (below.color.toLowerCase() === own.toLowerCase() ? below.ink : !below.ink) : empty ? false : allLight || lightOf(own) <= PAPER
+    const ink = below ? (below.color.toLowerCase() === own.toLowerCase() ? below.ink : !below.ink) : empty ? false : allLight || lightOf(own) <= PAPER || !solid.slice(at + 1).some((p) => sizeOf(polygonClipping.intersection(area, p.area)) > sizeOf(p.area) * 0.5)
     regions = regions.flatMap((r) => {
       const rest = polygonClipping.difference(r.area, area)
       return rest.length ? [{ ...r, area: rest }] : []
     })
     regions.push({ area, color: own, ink })
-  }
+  })
   const inks = regions.filter((r) => r.ink).map((r) => r.area)
   if (!inks.length) return null
   const paths = cleanPaths(polygonClipping.union(inks[0], ...inks.slice(1)), solid.flatMap((p) => p.from))
