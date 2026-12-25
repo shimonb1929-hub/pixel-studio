@@ -29,7 +29,7 @@ test('build a shape: brush over pieces to join them, take one away, step back, a
   await drag(page, size, [[80, 80], [170, 150]])
   await expect(page.locator('[data-piece="made"]')).toHaveCount(1)
   // Taking away what is left of the other one.
-  await panel.getByRole('radio', { name: 'Take away' }).click()
+  await panel.getByRole('radio', { name: 'Remove pieces' }).click()
   await clickAt(page, size, 280, 220)
   await expect.poll(async () => (await designPixel(page, size, 250, 180)).slice(0, 3)).toEqual([...WHITE])
   expectColor(await designPixel(page, size, 80, 90), BLUE)

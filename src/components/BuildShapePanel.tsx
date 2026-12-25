@@ -28,7 +28,7 @@ export function BuildShapePanel({ state }: { state: BuildShapeState }) {
         onChange={state.onMode}
         options={[
           { value: 'join', label: t('Join pieces'), description: t('Brush over pieces to make them one shape. A click makes one piece a shape of its own, and fills an empty space.') },
-          { value: 'away', label: t('Take away'), description: t('Click a piece, or brush over several, to take them away. Holding Alt does the same while joining.') },
+          { value: 'away', label: t('Remove pieces'), description: t('Click a piece, or brush over several, to take them away. Holding Alt does the same while joining.') },
         ]}
       />
       <p role="status" className="text-[13px] leading-snug text-ink-2">

@@ -17,7 +17,7 @@ export const COLOR_SETS: ColorSet[] = live([
   { id: 'forest', name: msg('Forest'), colors: ['#1b3a2b', '#3c7a4b', '#9cc069', '#eef3d8'] },
   { id: 'berry', name: msg('Berry'), colors: ['#3b0d3a', '#8e2a75', '#e07bb0', '#fbe6f0'] },
   { id: 'royal', name: msg('Royal'), colors: ['#1c2250', '#3d4fb0', '#d4a72c', '#f7edcf'] },
-  { id: 'earth', name: msg('Earth'), colors: ['#3b2a20', '#8a5a3b', '#cf9d62', '#f3e6d3'] },
+  { id: 'clay', name: msg('Clay'), colors: ['#3b2a20', '#8a5a3b', '#cf9d62', '#f3e6d3'] },
   { id: 'fire', name: msg('Fire'), colors: ['#2b0f0e', '#b3261e', '#f2811d', '#ffd166'] },
   { id: 'stone', name: msg('Stone'), colors: ['#1f2429', '#56616b', '#a3adb5', '#eceff1'] },
 ])

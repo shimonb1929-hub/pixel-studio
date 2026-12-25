@@ -410,7 +410,7 @@ export const LAYOUTS: LayoutInfo[] = live<LayoutInfo[]>([
     ...LOGO,
     colors: 'sky',
     styles: {
-      letter: { name: msg('Letter'), font: SANS, size: 0.34, weight: 900, color: 'onMain', lineHeight: 1 },
+      letter: { name: msg('Big letter'), font: SANS, size: 0.34, weight: 900, color: 'onMain', lineHeight: 1 },
       name: { name: msg('Name'), font: SANS, size: 0.115, weight: 800, color: 'ink', lineHeight: 1.1 },
       line: { name: msg('Small words'), font: SANS, size: 0.045, weight: 500, color: 'main', letterSpacing: 0.08 },
     },
