@@ -1,3 +1,4 @@
+import { keepBlobs, unpackBlob, type Kept } from '../editor/blobStore.ts'
 import type { FontInfo } from './fontCatalog.ts'
 import { addOwnFontInfo, familyName, fontInfo, hideOwnFont } from './fonts.ts'
 import { t } from '../i18n/i18n.ts'
@@ -196,9 +197,9 @@ function run<T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBReq
 // has no fonts of your own.
 export async function startOwnFonts(): Promise<void> {
   try {
-    const kept = await run('readonly', (store) => store.getAll() as IDBRequest<(OwnFont & { addedAt: number })[]>)
+    const kept = await run('readonly', (store) => store.getAll() as IDBRequest<(Omit<OwnFont, 'data'> & { data: Kept; addedAt: number })[]>)
     kept.sort((a, b) => a.addedAt - b.addedAt)
-    for (const font of kept) await install(font)
+    for (const font of kept) await install({ ...font, data: unpackBlob(font.data) })
   } catch {
     // Nothing kept, or the browser won't keep anything.
   }
@@ -206,7 +207,7 @@ export async function startOwnFonts(): Promise<void> {
 
 async function keep(font: OwnFont): Promise<void> {
   try {
-    await run('readwrite', (store) => store.put({ ...font, addedAt: Date.now() }))
+    await keepBlobs([font.data], ([data]) => run('readwrite', (store) => store.put({ ...font, data, addedAt: Date.now() })))
   } catch {
     // It still works until the page is closed, and stays inside designs that use it.
   }

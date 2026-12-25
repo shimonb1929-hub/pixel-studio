@@ -39,7 +39,7 @@ function pointAtOurSite() {
     env as unknown as AiSettings,
     siteBase,
     { plain: { mjs: own(plainMjs), wasm: own(plainWasm) }, graphics: { mjs: own(graphicsMjs), wasm: own(graphicsWasm) } },
-    isSafari(navigator.userAgent, (navigator as Navigator & { vendor?: string }).vendor ?? ''),
+    isSafari(navigator.userAgent),
   )
   const careful = carefulFetch((input, init) => fetch(input, init), forgetKept)
   // The library also looks for files we don't have; those are answered right away, unasked.

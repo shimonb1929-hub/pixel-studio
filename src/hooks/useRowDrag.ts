@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { onDragEscape } from './dragEscape.ts'
 
 // Dragging things in a row (pages, scenes) to another place in it. The row's children are the things.
 export function useRowDrag(rowRef: RefObject<HTMLElement | null>, count: number, onMoveTo: (from: number, to: number) => void) {
@@ -27,8 +28,10 @@ export function useRowDrag(rowRef: RefObject<HTMLElement | null>, count: number,
     let x = start.x
     let on = false
     let gap = from
+    let stopListening = () => {}
     const begin = () => {
       on = true
+      stopListening = onDragEscape(() => stop())
       gap = gapAt(x)
       setDrag({ from, gap })
     }
@@ -59,6 +62,7 @@ export function useRowDrag(rowRef: RefObject<HTMLElement | null>, count: number,
     }
     const stop = () => {
       window.clearTimeout(hold)
+      stopListening()
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', drop)
       window.removeEventListener('pointercancel', stop)

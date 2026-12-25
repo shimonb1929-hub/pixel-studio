@@ -1,6 +1,7 @@
 import type { EditorDocument } from '../editor/types.ts'
 import { encodeProject, projectClipIds } from '../editor/project.ts'
 import { listStoredProjects, StorageError } from '../editor/library.ts'
+import { keepBlobs, unpackBlob, type Kept } from '../editor/blobStore.ts'
 import { t } from '../i18n/i18n.ts'
 import { clipData, clipFiles, clipKept } from './clips.ts'
 
@@ -13,7 +14,7 @@ const CLIPS = 'clips'
 const SPARE_MS = 24 * 3600_000
 
 interface StoredClip {
-  data: Blob
+  data: Kept
   addedAt: number
 }
 
@@ -57,9 +58,11 @@ async function keepClips(doc: EditorDocument): Promise<void> {
     const kept = new Set(await request(store(db, 'readonly').clips.getAllKeys()))
     for (const clip of files) {
       if (kept.has(clip.id)) continue
-      const { clips, done } = store(db, 'readwrite')
-      clips.put({ data: clipData(clip), addedAt: Date.now() } satisfies StoredClip, clip.id)
-      await done
+      await keepBlobs([clipData(clip)], async ([data]) => {
+        const { clips, done } = store(db, 'readwrite')
+        clips.put({ data, addedAt: Date.now() } satisfies StoredClip, clip.id)
+        await done
+      })
       const copy = await loadClip(clip.id)
       if (copy) clipKept(clip.id, copy)
     }
@@ -72,7 +75,7 @@ async function keepClips(doc: EditorDocument): Promise<void> {
 export async function loadClip(id: string): Promise<Blob | null> {
   try {
     const stored = await request(store(await database(), 'readonly').clips.get(id) as IDBRequest<StoredClip | undefined>)
-    return stored?.data ?? null
+    return unpackBlob(stored?.data) ?? null
   } catch {
     return null
   }

@@ -15,6 +15,8 @@ export interface Unit {
   rect: Rect
   // Plain pictures move by whole pixels, so they stay crisp.
   whole: boolean
+  // Something in it is locked, so it stays where it is and the others line up with it.
+  fixed: boolean
 }
 
 function boundsOf(layer: Layer): Rect | null {
@@ -39,15 +41,16 @@ export function unitsOf(doc: EditorDocument, ids: string[]): Unit[] {
       const bounds = boundsOf(l)
       return bounds ? unionRect(all, bounds) : all
     }, null)
-    if (rect) result.push({ ids: layers.map((l) => l.id), rect, whole: layers.some((l) => l.kind === 'raster' && !l.box) })
+    if (rect) result.push({ ids: layers.map((l) => l.id), rect, whole: layers.some((l) => l.kind === 'raster' && !l.box), fixed: layers.some((l) => l.locked) })
   }
   return result
 }
 
-// Slides each unit by its own amount. Returns the same design when nothing moves.
+// Slides each unit by its own amount; locked ones never move. Returns the same design when nothing moves.
 export function slideUnits(doc: EditorDocument, moves: { unit: Unit; dx: number; dy: number }[]): EditorDocument {
   const by = new Map<string, { dx: number; dy: number }>()
   for (const { unit, dx, dy } of moves) {
+    if (unit.fixed) continue
     const x = unit.whole ? Math.round(dx) : dx
     const y = unit.whole ? Math.round(dy) : dy
     if (Math.abs(x) < 1e-9 && Math.abs(y) < 1e-9) continue
@@ -78,12 +81,24 @@ function lineUpShift(rect: Rect, target: Rect, edge: LineUpEdge): { dx: number; 
   }
 }
 
+// Whether there is nothing here that may move, as it's all locked.
+export function allFixed(doc: EditorDocument, ids: string[]): boolean {
+  const units = unitsOf(doc, ids)
+  return units.length > 0 && units.every((u) => u.fixed)
+}
+
+// What the others line up with: the locked things when there are any, else all of them together.
+function lineUpFrame(units: Unit[]): Rect {
+  const fixed = units.filter((u) => u.fixed)
+  return frameRect(fixed.length > 0 ? fixed : units)
+}
+
 // Lines the chosen things up by one edge or middle: with each other when there are several, or
-// with the page when it's one thing.
+// with the page when it's one thing. Locked things stay, and the others line up with them.
 export function lineUp(doc: EditorDocument, ids: string[], edge: LineUpEdge): EditorDocument {
   const units = unitsOf(doc, ids)
   if (units.length === 0) return doc
-  const target = units.length > 1 ? frameRect(units) : pageRect(doc)
+  const target = units.length > 1 ? lineUpFrame(units) : pageRect(doc)
   return slideUnits(
     doc,
     units.map((unit) => ({ unit, ...lineUpShift(unit.rect, target, edge) })),
@@ -96,7 +111,7 @@ export function thingCount(doc: EditorDocument, ids: string[]): number {
 }
 
 // Spaces three or more things evenly across ('x') or down ('y'): the first and last stay put,
-// and the gaps between all of them become the same.
+// and the gaps between all of them become the same. A locked thing stays, and the row is spaced around it.
 export function spreadOut(doc: EditorDocument, ids: string[], axis: 'x' | 'y'): EditorDocument {
   return slideUnits(doc, spreadMoves(unitsOf(doc, ids), axis))
 }
@@ -111,9 +126,27 @@ function spreadMoves(units: Unit[], axis: 'x' | 'y') {
   const sizes = sorted.reduce((sum, u) => sum + size(u.rect), 0)
   const gap = (start(last) + size(last) - first - sizes) / (sorted.length - 1)
   let at = first
-  return sorted.map((unit) => {
-    const shift = at - start(unit.rect)
+  const places = sorted.map((unit) => {
+    const place = at
     at += size(unit.rect) + gap
+    return place
+  })
+  // Locked things keep their places. Between two of them the gaps are even; past the first and last
+  // one, everything keeps the same gap as the whole row.
+  const fixed = sorted.flatMap((unit, i) => (unit.fixed ? [i] : []))
+  if (fixed.length > 0) {
+    const shiftOf = (i: number) => start(sorted[i].rect) - places[i]
+    const shifts = sorted.map((_, i) => {
+      const before = fixed.findLast((f) => f <= i)
+      const after = fixed.find((f) => f >= i)
+      if (before === undefined) return shiftOf(after!)
+      if (after === undefined || after === before) return shiftOf(before)
+      return shiftOf(before) + ((shiftOf(after) - shiftOf(before)) * (i - before)) / (after - before)
+    })
+    shifts.forEach((shift, i) => (places[i] += shift))
+  }
+  return sorted.map((unit, i) => {
+    const shift = places[i] - start(unit.rect)
     return { unit, dx: axis === 'x' ? shift : 0, dy: axis === 'y' ? shift : 0 }
   })
 }
@@ -126,7 +159,7 @@ export function tidyUp(doc: EditorDocument, ids: string[]): EditorDocument {
   const centers = units.map((u) => ({ x: u.rect.x + u.rect.width / 2, y: u.rect.y + u.rect.height / 2 }))
   const range = (values: number[]) => Math.max(...values) - Math.min(...values)
   const axis = range(centers.map((c) => c.x)) >= range(centers.map((c) => c.y)) ? 'x' : 'y'
-  const frame = frameRect(units)
+  const frame = lineUpFrame(units)
   const spread = new Map(spreadMoves(units, axis).map((m) => [m.unit, m]))
   return slideUnits(
     doc,
@@ -143,7 +176,7 @@ export function moveTogether(doc: EditorDocument, ids: string[], dx: number, dy:
   const units = unitsOf(doc, ids)
   if (units.length === 0) return doc
   const whole = units.some((u) => u.whole)
-  return slideUnits(doc, [{ unit: { ids: units.flatMap((u) => u.ids), rect: frameRect(units), whole }, dx, dy }])
+  return slideUnits(doc, [{ unit: { ids: units.flatMap((u) => u.ids), rect: frameRect(units), whole, fixed: false }, dx, dy }])
 }
 
 // Moves the chosen layers together so they sit in the middle of the page.

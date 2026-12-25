@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { duplicateLayers } from './layers.ts'
-import { lineUp, spreadOut, thingCount, tidyUp } from './organize.ts'
+import { allFixed, lineUp, spreadOut, thingCount, tidyUp } from './organize.ts'
 import type { EditorDocument, Layer, LayerGroup } from './types.ts'
 
 // A shape whose top-left corner is at x, y.
@@ -101,5 +101,31 @@ describe('duplicating several things', () => {
   it('a copy made inside a group stays in it', () => {
     const d = doc([shape('a', 0, 0, 1, 1, 'g'), shape('b', 0, 0, 1, 1, 'g'), shape('c', 0, 0, 1, 1)])
     expect(order(duplicateLayers(d, ['a'], copy, regroup))).toEqual(['a:g', 'a2:g', 'b:g', 'c'])
+  })
+})
+
+const locked = (layer: Layer): Layer => ({ ...layer, locked: true })
+
+describe('locked things', () => {
+  it('stay, and the others line up with them', () => {
+    const d = doc([shape('a', 10, 20, 50, 40), locked(shape('b', 100, 80, 30, 30)), shape('c', 200, 5, 20, 20)])
+    expect(corners(lineUp(d, ['a', 'b', 'c'], 'left'))).toEqual({ a: [100, 20], b: [100, 80], c: [100, 5] })
+  })
+
+  it('stay on their own too', () => {
+    const d = doc([locked(shape('a', 10, 20, 50, 40))])
+    expect(lineUp(d, ['a'], 'left')).toBe(d)
+    expect(allFixed(d, ['a'])).toBe(true)
+  })
+
+  it('a row is spaced evenly around one', () => {
+    const d = doc([shape('a', 0, 0, 20, 20), locked(shape('b', 50, 10, 20, 20)), shape('c', 180, 20, 20, 20)])
+    expect(corners(spreadOut(d, ['a', 'b', 'c'], 'x'))).toEqual({ a: [-40, 0], b: [50, 10], c: [140, 20] })
+    expect(corners(tidyUp(d, ['a', 'b', 'c']))).toEqual({ a: [-40, 10], b: [50, 10], c: [140, 10] })
+  })
+
+  it('the gaps between two are even', () => {
+    const d = doc([locked(shape('a', 0, 0, 20, 20)), shape('b', 30, 0, 20, 20), shape('c', 60, 0, 20, 20), locked(shape('d', 180, 0, 20, 20))])
+    expect(corners(spreadOut(d, ['a', 'b', 'c', 'd'], 'x'))).toEqual({ a: [0, 0], b: [60, 0], c: [120, 0], d: [180, 0] })
   })
 })

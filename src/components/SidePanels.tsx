@@ -483,7 +483,7 @@ export function PanelButtons({ settingsName, settingsIcon: SettingsIcon, onOpen 
 
   const button = 'flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-subtle hover:text-ink'
   return (
-    <div role="group" aria-label={t('Panels')} className="absolute end-3 top-3 z-20 flex gap-0.5 rounded-xl border border-line bg-surface/95 p-1 shadow-card backdrop-blur">
+    <div role="group" aria-label={t('Panels')} className="absolute end-3 top-3 low:end-2 low:top-2 z-20 flex gap-0.5 rounded-xl border border-line bg-surface/95 p-1 shadow-card backdrop-blur">
       <Tooltip side="bottom" title={t('Settings for {thing}', { thing: settingsName })} description={t('Open the settings for what you picked: its color, size, style and more.')}>
         <button type="button" data-tour="open-settings" onClick={() => onOpen('settings')} className={`${button} ${fresh ? 'bg-accent-soft text-accent' : ''}`}>
           <SettingsIcon size={16} />

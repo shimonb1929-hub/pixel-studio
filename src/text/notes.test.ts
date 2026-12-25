@@ -45,6 +45,21 @@ describe('notes', () => {
     expect(notes(doc)).toHaveLength(1)
   })
 
+  it('goes under the words of a last box that holds more than its height', () => {
+    const words = Array.from({ length: 8 }, (_, i) => `line ${i}`).join('\n')
+    let doc = settleText(continueText(design([text('a', words)]), 'a', 10)!.doc)
+    const last = plain(doc)[1]
+    doc = editFlowPart(doc, last.id, `${last.text}\n${Array.from({ length: 6 }, (_, i) => `more ${i}`).join('\n')}`, last.spans)
+    doc = settleText(addNote(doc, last.id, 4, 'Note')!.doc)
+    const box = plain(doc)[1].box
+    expect(Math.abs(box.height)).toBeGreaterThan(plain(doc)[1].flow!.height)
+    const note = notes(doc)[0].box
+    expect(note.cy - note.height / 2).toBeGreaterThan(box.cy + box.height / 2)
+    expect(note.cy + note.height / 2).toBeLessThanOrEqual(doc.height)
+    // Settled: nothing goes on moving.
+    expect(settleText(doc)).toBe(doc)
+  })
+
   it('lines up its number like the paragraph it starts', () => {
     const list: SpanStyle = { list: 'bullet' }
     const doc = settleText(addNote(design([text('a', 'Title\nPoint\nEnd', { spans: [{ start: 6, end: 12, style: list }] })]), 'a', 6, 'Note')!.doc)

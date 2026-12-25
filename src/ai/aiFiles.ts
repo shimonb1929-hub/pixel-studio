@@ -28,8 +28,12 @@ export interface AiSettings {
   backends: { onnx: { wasm?: { wasmPaths?: unknown } } }
 }
 
-export function isSafari(userAgent: string, vendor: string): boolean {
-  return vendor.includes('Apple') && !/CriOS|FxiOS|EdgiOS|OPiOS|mercury|brave/i.test(userAgent) && !userAgent.includes('Chrome') && !userAgent.includes('Android')
+// Safari, and every browser on an iPhone or iPad, as they all run on Safari's engine. It fills up
+// the memory (several GB) and never finishes when it has to run the engine with graphics card
+// support, so it gets the plain one. Told by the browser's name alone: inside a worker, a browser
+// doesn't say who made it.
+export function isSafari(userAgent: string): boolean {
+  return userAgent.includes('AppleWebKit') && !/Chrome|Chromium|Android|Edg\//.test(userAgent)
 }
 
 // Points the AI library at our own site. `siteBase` is the page's address (document.baseURI), so

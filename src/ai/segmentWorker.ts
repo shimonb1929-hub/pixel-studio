@@ -27,7 +27,7 @@ function pointAtOurSite() {
     env as unknown as AiSettings,
     siteBase,
     { plain: { mjs: own(plainMjs), wasm: own(plainWasm) }, graphics: { mjs: own(graphicsMjs), wasm: own(graphicsWasm) } },
-    isSafari(navigator.userAgent, (navigator as Navigator & { vendor?: string }).vendor ?? ''),
+    isSafari(navigator.userAgent),
   )
   // Downloads try again when the connection drops, and a filter's page is never taken for the file.
   ;(env as unknown as { fetch: typeof fetch }).fetch = carefulFetch((input, init) => fetch(input, init), forgetKept) as typeof fetch
@@ -73,7 +73,7 @@ function load() {
       post({ type: 'progress', loaded, total })
     }
     // The graphics card is much quicker where the browser lets the page use it.
-    const gpu = !noGpu && 'gpu' in navigator && !!(await (navigator as Navigator & { gpu: { requestAdapter(): Promise<unknown> } }).gpu.requestAdapter().catch(() => null))
+    const gpu = !noGpu && !isSafari(navigator.userAgent) && 'gpu' in navigator && !!(await (navigator as Navigator & { gpu: { requestAdapter(): Promise<unknown> } }).gpu.requestAdapter().catch(() => null))
     const model = gpu
       ? await (SamModel.from_pretrained(MODEL, { device: 'webgpu', dtype: 'fp32', progress_callback: onProgress }) as Promise<SamModel>).catch(() => null)
       : null

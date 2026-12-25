@@ -187,7 +187,8 @@ import { findMainThingIn } from './ai/mainThing.ts'
 import { AI_PICTURE_SIDE, aiTrouble, findThing, onAiProgress, prepareThing } from './ai/segment.ts'
 import { useBlurBackground } from './ai/useBlurBackground.ts'
 import { PictureHelper, type PictureHelperKind } from './components/PictureHelpers.tsx'
-import { centerTogether, lineUp, moveTogether, spreadOut, thingCount, tidyUp, type LineUpEdge } from './editor/organize.ts'
+import { blendsIn, keepInSight } from './editor/inSight.ts'
+import { allFixed, centerTogether, lineUp, moveTogether, spreadOut, thingCount, tidyUp, type LineUpEdge } from './editor/organize.ts'
 import { sampleColor } from './editor/sample.ts'
 import { clearSelected, copySelected, editArea, fillArea, fillSelected, isBlank, type Piece } from './editor/pixels.ts'
 import { encodeKept, tidyClips } from './video/clipStore.ts'
@@ -266,6 +267,18 @@ type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'r
 const FIT_PADDING = 64
 // Room around a fitted page. On a phone the page may go nearly to the sides: every bit of it counts.
 const fitRoom = (width: number) => ({ padding: FIT_PADDING, paddingX: width < 560 ? 20 : FIT_PADDING })
+// On a phone on its side the page is as tall as the room, between the buttons in the corners, or as
+// wide as it, between the rows of buttons: whichever shows it bigger.
+const LOW_ROOM = 340
+const LOW_EDGE = 14
+const LOW_CORNERS = 192
+function fitPage(page: { width: number; height: number }, area: { width: number; height: number }, allowUpscale: boolean): Viewport {
+  const fit = (room: { padding: number; paddingX: number }) => fitViewport(page.width, page.height, area.width, area.height, { allowUpscale, ...room })
+  if (area.height >= LOW_ROOM || area.width < area.height) return fit(fitRoom(area.width))
+  const tall = fit({ padding: LOW_EDGE, paddingX: LOW_CORNERS })
+  const wide = fit({ padding: 56, paddingX: LOW_EDGE })
+  return tall.zoom >= wide.zoom ? tall : wide
+}
 const MAX_RECENT_COLORS = 9
 const NOTICE_MS = 3500
 
@@ -931,7 +944,7 @@ export default function App() {
     setViewport((v) => {
       for (const allowUpscale of [false, true]) {
         if (!design || !workspace.width || !workspace.height || textEditRef.current) break
-        const fit = (size: { width: number; height: number }) => fitViewport(design.width, design.height, size.width, size.height, { allowUpscale, ...fitRoom(size.width) })
+        const fit = (size: { width: number; height: number }) => fitPage(design, size, allowUpscale)
         const was = fit(last)
         if (Math.abs(was.zoom / v.zoom - 1) < 1e-6 && Math.hypot(was.panX - v.panX, was.panY - v.panY) < 1) return fit(workspace)
       }
@@ -1288,6 +1301,8 @@ export default function App() {
     if (!d) return
     const shape = newShape(box, d.layers.map((l) => l.name))
     editor.change(DRAW_LABELS[shape.geometry.type], (doc) => ({ ...insertLayerAboveActive(doc, shape), selection: null }))
+    const made = current()
+    if (made && blendsIn(made, shape)) inform(t('It has the same color as what is behind it. Pick another color to make it stand out.'))
     // Back to Arrange, with handles on the new shape, ready to place and color it.
     setToolState('move')
   }
@@ -1625,6 +1640,15 @@ export default function App() {
     return [...new Set(d.layers.flatMap((l) => (ids.includes(l.id) && l.group ? [l.group.id] : [])))]
   }
 
+  // Says so when Center or Line up brought something in front, so the photo there doesn't hide it.
+  function broughtForward(before: EditorDocument, ids: string[]): boolean {
+    const after = current()
+    const under = (d: EditorDocument) => ids.map((id) => d.layers.findIndex((l) => l.id === id)).join()
+    if (!after || under(after) === under(before)) return false
+    inform(t('It would be hidden there, so it came to the front.'))
+    return true
+  }
+
   const organize = {
     keepTogether: () => {
       settle()
@@ -1647,6 +1671,7 @@ export default function App() {
       const d = current()
       const ids = manyIn(d)
       if (!d || !ids || thingCount(d, ids) < 2) return problem(KEEP_TOGETHER_HINT)
+      if (allFixed(d, ids)) return problem(t('Something picked is locked. Unlock it first.'))
       editor.change(t('Tidy up'), (doc) => tidyUp(doc, ids))
       if (current() === d) inform(t('They are already neat.'))
     },
@@ -1656,7 +1681,9 @@ export default function App() {
       const ids = targets()
       if (!d || ids.length === 0) return problem(t('Pick something on your design first.'))
       if (ids.length === 1 && !usableLayer(t('line it up'))) return
-      editor.change(LINE_UP_LABELS[edge], (doc) => lineUp(doc, ids, edge))
+      if (allFixed(d, ids)) return problem(t('Something picked is locked. Unlock it first.'))
+      editor.change(LINE_UP_LABELS[edge], (doc) => keepInSight(doc, lineUp(doc, ids, edge), ids))
+      if (broughtForward(d, ids)) return
       if (current() === d) inform(t('It is already lined up.'))
     },
     spreadOut: (axis: 'x' | 'y') => {
@@ -1664,6 +1691,7 @@ export default function App() {
       const d = current()
       const ids = manyIn(d)
       if (!d || !ids || thingCount(d, ids) < 3) return problem(t('Pick three or more things first, to space them evenly.'))
+      if (allFixed(d, ids)) return problem(t('Something picked is locked. Unlock it first.'))
       editor.change(axis === 'x' ? t('Space evenly across') : t('Space evenly down'), (doc) => spreadOut(doc, ids, axis))
       if (current() === d) inform(t('They are already evenly spaced.'))
     },
@@ -1672,6 +1700,7 @@ export default function App() {
       const d = current()
       const ids = manyIn(d)
       if (!d || !ids || thingCount(d, ids) < 2) return problem(KEEP_TOGETHER_HINT)
+      if (allFixed(d, ids)) return problem(t('Something picked is locked. Unlock it first.'))
       const bytes = d.layers.reduce((sum, l) => (ids.includes(l.id) ? sum + layerBytes(l) : sum), 0)
       editor.change(side === 'width' ? t('Same width') : side === 'height' ? t('Same height') : t('Same size'), (doc) => matchSize(doc, ids, side), { bytes })
       if (current() === d) inform(t('They are already the same.'))
@@ -2741,7 +2770,7 @@ export default function App() {
     // The newest size, even when called after waiting (opening a file), when `workspace` from
     // back then may be out of date.
     const area = lastWorkspaceRef.current
-    return fitViewport(next.width, next.height, area.width, area.height, { allowUpscale, ...fitRoom(area.width) })
+    return fitPage(next, area, allowUpscale)
   }
 
   // `stored` means the design is already kept in this browser (it was opened from Your designs).
@@ -2769,7 +2798,7 @@ export default function App() {
     const element = workspaceRef.current
     const size = element ? { width: element.clientWidth, height: element.clientHeight } : workspace
     if (!fitPending || !size.width || !size.height) return
-    setViewport(fitViewport(fitPending.width, fitPending.height, size.width, size.height, { allowUpscale: false, ...fitRoom(size.width) }))
+    setViewport(fitPage(fitPending, size, false))
     // When `workspace` catches up, the view is already right for it.
     lastWorkspaceRef.current = size
     setFitPending(null)
@@ -3830,9 +3859,9 @@ export default function App() {
     const points = 'point' in target ? [{ x: target.point.x * sx, y: target.point.y * sy, inside: true }] : []
     const box: [number, number, number, number] | undefined =
       'box' in target ? [target.box.x * sx, target.box.y * sy, (target.box.x + target.box.width) * sx, (target.box.y + target.box.height) * sy] : undefined
-    setNotice({ message: t('Finding it…'), tone: 'info' })
+    setNotice({ message: t('Finding it…'), tone: 'info', stays: true })
     const stop = onAiProgress((share) =>
-      setNotice({ message: t('Getting the magic selection ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }), tone: 'info' }),
+      setNotice({ message: share < 1 ? t('Getting the magic selection ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }) : t('Finding it…'), tone: 'info', stays: true }),
     )
     try {
       const found = await findThing(key, picture, points, box)
@@ -3882,9 +3911,9 @@ export default function App() {
       return ctx.getImageData(0, 0, width, height)
     }
     const key = `layer:${canvasKey(source)}:${layerVersion(layer)}:${width}x${height}`
-    setNotice({ message: t('Removing the background…'), tone: 'info' })
+    setNotice({ message: t('Removing the background…'), tone: 'info', stays: true })
     const stop = onAiProgress((share) =>
-      setNotice({ message: t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }), tone: 'info' }),
+      setNotice({ message: share < 1 ? t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }) : t('Removing the background…'), tone: 'info', stays: true }),
     )
     try {
       const found = await findMainThingIn(key, picture, width, height)
@@ -4679,10 +4708,12 @@ export default function App() {
     },
     center: () => {
       settle()
+      if (lockedAmongMany(current())) return
       const many = manyIn(current())
       if (many) {
         const before = current()
-        editor.change(t('Center on design'), (doc) => centerTogether(doc, many))
+        editor.change(t('Center on design'), (doc) => keepInSight(doc, centerTogether(doc, many), many))
+        if (before && broughtForward(before, many)) return
         if (current() === before) inform(t('They are already in the middle.'))
         return
       }
@@ -4698,7 +4729,11 @@ export default function App() {
       const dx = Math.round((d.width - bounds.width) / 2 - bounds.x)
       const dy = Math.round((d.height - bounds.height) / 2 - bounds.y)
       if (dx === 0 && dy === 0) inform(t('It is already in the middle.'))
-      else moveBy(dx, dy)
+      else if (d.selection || layer.locked) moveBy(dx, dy)
+      else {
+        editor.change(t('Center on design'), (doc) => keepInSight(doc, startMove(doc)?.commit(doc, dx, dy) ?? doc, [layer.id]))
+        broughtForward(d, [layer.id])
+      }
     },
     nudge: (dx, dy) => {
       const many = manyIn(current())
@@ -6011,7 +6046,7 @@ export default function App() {
       />}
 
       {/* On a phone the tools sit in a row under the design; on wider screens, in a column beside it. */}
-      <div className="flex min-h-0 flex-1 flex-col-reverse gap-2 px-2 pb-2 side:flex-row side:gap-3 side:px-3 side:pb-3">
+      <div className="flex min-h-0 flex-1 flex-col-reverse gap-2 px-2 pb-2 side:flex-row side:gap-3 side:px-3 side:pb-3 low:gap-2 low:px-2 low:pb-2">
         {doc && <ToolDock tool={tool} onToolChange={setTool} onAddPhoto={commands.addPhoto} />}
 
         <main

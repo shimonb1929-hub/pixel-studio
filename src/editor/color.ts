@@ -39,18 +39,54 @@ export interface Cmyk {
   k: number
 }
 
+// On paper, blue inks look more purple, and purple ones more pink, than the same mix of light on a
+// screen. So a screen blue gets a little less magenta, and a purple a little less too, and what comes
+// out of the press is close to what was on the screen. Each pair is a hue on the screen and the hue of
+// the inks for it; between them the change is even, so it can be turned back exactly.
+const PRINT_HUES: [number, number][] = [
+  [180, 180],
+  [200, 200],
+  [235, 225],
+  [275, 264],
+  [300, 300],
+]
+
+function turnHue(hue: number, from: 0 | 1): number {
+  const to = from === 0 ? 1 : 0
+  const i = Math.max(1, PRINT_HUES.findIndex((pair) => hue <= pair[from]))
+  const a = PRINT_HUES[i - 1]
+  const b = PRINT_HUES[i]
+  return a[to] + ((hue - a[from]) / (b[from] - a[from])) * (b[to] - a[to])
+}
+
+// The cyan and magenta (0 to 1) of a color with no yellow in it, moved from what a screen would mix to
+// what prints like it, or back.
+function turnBlue(c: number, m: number, from: 0 | 1): [number, number] {
+  const most = Math.max(c, m)
+  if (most <= 0) return [c, m]
+  const hue = turnHue(c >= m ? 180 + (60 * m) / c : 300 - (60 * c) / m, from)
+  return hue <= 240 ? [most, (most * (hue - 180)) / 60] : [(most * (300 - hue)) / 60, most]
+}
+
+export const printBlue = (c: number, m: number) => turnBlue(c, m, 0)
+
 export function hexToCmyk(hex: string): Cmyk {
   const { r, g, b } = hexToRgb(hex)
   const k = 1 - Math.max(r, g, b) / 255
   if (k >= 1) return { c: 0, m: 0, y: 0, k: 100 }
-  const ink = (n: number) => Math.round(((1 - n / 255 - k) / (1 - k)) * 100)
-  return { c: ink(r), m: ink(g), y: ink(b), k: Math.round(k * 100) }
+  const ink = (n: number) => (1 - n / 255 - k) / (1 - k)
+  const [c, m] = b >= r && b >= g ? printBlue(ink(r), ink(g)) : [ink(r), ink(g)]
+  const whole = (n: number) => Math.round(n * 100)
+  return { c: whole(c), m: whole(m), y: whole(ink(b)), k: whole(k) }
 }
 
 export function cmykToHex({ c, m, y, k }: Cmyk): string {
   const part = (n: number) => Math.min(100, Math.max(0, n)) / 100
   const light = 1 - part(k)
-  return rgbToHex({ r: 255 * (1 - part(c)) * light, g: 255 * (1 - part(m)) * light, b: 255 * (1 - part(y)) * light })
+  // Without the gray that all three make together, what is left has a hue of its own.
+  const gray = Math.min(part(c), part(m), part(y))
+  const [blue, red] = part(y) === gray ? turnBlue(part(c) - gray, part(m) - gray, 1).map((n) => n + gray) : [part(c), part(m)]
+  return rgbToHex({ r: 255 * (1 - blue) * light, g: 255 * (1 - red) * light, b: 255 * (1 - part(y)) * light })
 }
 
 export function rgbToHsv({ r, g, b }: Rgb): Hsv {

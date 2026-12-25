@@ -45,10 +45,10 @@ describe('the AI files come from our own site', () => {
     expect(settings.backends.onnx.wasm?.wasmPaths).toEqual({ mjs: 'https://pixel.example/assets/ort-plain.mjs', wasm: 'https://pixel.example/assets/ort-plain.wasm' })
   })
 
-  it('tells Safari from other browsers', () => {
-    expect(isSafari('Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/17.4 Safari/605.1.15', 'Apple Computer, Inc.')).toBe(true)
-    expect(isSafari('Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/130.0 Safari/537.36', 'Google Inc.')).toBe(false)
-    expect(isSafari('Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/130.0 Mobile Safari/604.1', 'Apple Computer, Inc.')).toBe(false)
+  it('tells Safari, and every browser on an iPhone, from other browsers', () => {
+    expect(isSafari('Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/17.4 Safari/605.1.15')).toBe(true)
+    expect(isSafari('Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/130.0 Safari/537.36')).toBe(false)
+    expect(isSafari('Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/130.0 Mobile Safari/604.1')).toBe(true)
   })
 
   it("the app's own code names no other site to fetch from", () => {

@@ -1,5 +1,5 @@
 import { isNeutral } from './adjust.ts'
-import { hexToCmyk, normalizeHex } from './color.ts'
+import { hexToCmyk, normalizeHex, printBlue } from './color.ts'
 import { drawLayer, layerArea } from './compose.ts'
 import { createCanvas, getContext2d } from './document.ts'
 import { hasEffects, type BlendMode } from './effects.ts'
@@ -210,8 +210,11 @@ export function toInks(rgba: Uint8ClampedArray): { inks: Uint8Array; alpha: Uint
       continue
     }
     const left = 1 - k
-    out[j] = Math.round(((1 - r - k) / left) * 255)
-    out[j + 1] = Math.round(((1 - g - k) / left) * 255)
+    let c = (1 - r - k) / left
+    let m = (1 - g - k) / left
+    if (b >= r && b >= g) [c, m] = printBlue(c, m)
+    out[j] = Math.round(c * 255)
+    out[j + 1] = Math.round(m * 255)
     out[j + 2] = Math.round(((1 - b - k) / left) * 255)
     out[j + 3] = Math.round(k * 255)
   }

@@ -8,6 +8,7 @@ import type { EditorDocument, Layer, LayerGroup } from '../editor/types.ts'
 import { Tooltip, type TipContent } from './Tooltip.tsx'
 import { Slider } from './ui.tsx'
 import { useFontsVersion } from '../hooks/useFontsVersion.ts'
+import { onDragEscape } from '../hooks/dragEscape.ts'
 import { t } from '../i18n/i18n.ts'
 
 const THUMB_SIZE = 40
@@ -278,6 +279,7 @@ export function LayersPanel(props: LayersPanelProps) {
     let spot: DropSpot | null = null
     let last = start
     let frame = 0
+    let stopListening = () => {}
     const update = () => {
       spot = spotAt(last.x, last.y, moving)
       setDropSpot(spot)
@@ -299,13 +301,15 @@ export function LayersPanel(props: LayersPanelProps) {
     }
     const move = (e: PointerEvent) => {
       if (!started && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) return
+      if (!started) stopListening = onDragEscape(() => stop())
       started = true
       setDragging(moving)
       last = { x: e.clientX, y: e.clientY }
       update()
       if (!frame) frame = requestAnimationFrame(scroll)
     }
-    const end = (e: PointerEvent) => {
+    const stop = () => {
+      stopListening()
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -313,6 +317,10 @@ export function LayersPanel(props: LayersPanelProps) {
       if (!started) return
       setDragging(null)
       setDropSpot(null)
+    }
+    const end = (e: PointerEvent) => {
+      stop()
+      if (!started) return
       // A drag isn't also a click on the row.
       draggedRef.current = true
       window.setTimeout(() => (draggedRef.current = false), 0)

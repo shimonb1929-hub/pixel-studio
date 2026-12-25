@@ -53,6 +53,8 @@ export function matchSize(doc: EditorDocument, ids: string[], side: MatchSide): 
   const height = Math.max(...things.map((s) => s.height))
   const next = new Map<string, Layer>()
   for (const thing of things) {
+    // Locked things keep their size; the others still grow to match them.
+    if (thing.unit.fixed) continue
     const kx = width / thing.width
     const ky = height / thing.height
     const same = (k: number) => Math.abs(k - 1) < 1e-6
