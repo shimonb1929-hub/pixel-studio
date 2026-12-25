@@ -1012,7 +1012,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       id: 'logo-files',
       group: 'Design',
       extra: true,
-      title: t('Save logo files…'),
+      title: t('Logo files…'),
       description: t('All the files shops and websites ask for, in one zip: full color, black, white, one color and small icons.'),
       keywords: ['logo', 'logo package', 'export', 'svg', 'png', 'pdf', 'vector', 'black and white', 'one color', 'favicon', 'icon', 'asset export', 'brand', 'zip'],
       needsDocument: true,
