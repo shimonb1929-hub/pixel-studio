@@ -262,7 +262,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       group: 'Design',
       title: t('Ready layouts…'),
       description: t('Start from a ready-made invitation, flyer or poster, made of shapes, words and colors you can change.'),
-      keywords: ['template', 'templates', 'layout', 'invitation', 'invite', 'flyer', 'poster', 'card', 'ready', 'design', 'example', 'start'],
+      keywords: ['template', 'templates', 'layout', 'invitation', 'invite', 'flyer', 'poster', 'logo', 'badge', 'card', 'ready', 'design', 'example', 'start'],
       run: c.readyLayouts,
     },
     {

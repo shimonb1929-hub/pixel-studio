@@ -13,12 +13,13 @@ import { isRtl, live, msg, t } from '../i18n/i18n.ts'
 // move, retype the words. Each one comes with its colors kept as the design's colors and its text
 // styles kept as the design's styles, so changing one color or one style changes the whole layout.
 
-export type LayoutKind = 'invitation' | 'flyer' | 'poster'
+export type LayoutKind = 'logo' | 'invitation' | 'flyer' | 'poster'
 
 export const LAYOUT_KINDS: { value: LayoutKind; label: string; description: string }[] = live([
   { value: 'invitation', label: msg('Invitations'), description: msg('Cards for a celebration, an event or a party, 5 × 7 inches.') },
   { value: 'flyer', label: msg('Flyers'), description: msg('A4 pages to hand out or hang up.') },
   { value: 'poster', label: msg('Posters'), description: msg('Big A3 posters to hang on a wall.') },
+  { value: 'logo', label: msg('Logos'), description: msg('A sign and a name to make your own, for a shop, a school or a club.') },
 ])
 
 // The colors of a layout, each with a job: the page, white cards on it, the main color, a second
@@ -65,6 +66,11 @@ interface ShapeOptions {
   outline?: { color: ColorRole; width: number } | null
   corners?: number
   sides?: number
+  // Rounder corners, how deep a star's notches go, how much of an oval is there, and the hole in it.
+  round?: number
+  inner?: number
+  slice?: number
+  hole?: number
   // In degrees.
   rotation?: number
   opacity?: number
@@ -81,6 +87,8 @@ interface TextOptions {
   oneLine?: boolean
   // How wide its box is, as a share of the page's width. Lines wrap inside it.
   width?: number
+  // Bends the words into an arc, like a rainbow above 0 or a smile below it.
+  bend?: number
   // 'start' lines up on the side the language starts from (the right for Hebrew and Yiddish).
   align?: 'center' | 'start'
 }
@@ -103,7 +111,7 @@ export interface LayoutKit {
   // A table with its top at `y`: a heading row first, and columns as wide as their shares.
   table: (style: string, rows: string[][], options: { x: number; y: number; width: number; columns: number[] }) => void
   // The photo a layout is made around, in a shape. Nothing is drawn in a layout without a photo.
-  photo: (x: number, y: number, width: number, height: number, options?: ShapeOptions & { round?: boolean }) => void
+  photo: (x: number, y: number, width: number, height: number, options?: Omit<ShapeOptions, 'round'> & { round?: boolean }) => void
   // The photo's main thing without its background, as big as fits in this room and standing on the
   // bottom of it. Only in layouts made for it.
   thing: (x: number, y: number, width: number, height: number, effects: string) => void
@@ -145,6 +153,7 @@ export interface LayoutPlan {
 const CARD = { width: 1500, height: 2100 }
 const A4 = { width: 2480, height: 3508 }
 const A3 = { width: 3508, height: 4961 }
+const LOGO = { width: 2000, height: 2000 }
 
 const SERIF = 'frank-ruhl-libre'
 const SANS = 'heebo'
@@ -373,6 +382,124 @@ export const LAYOUTS: LayoutInfo[] = live<LayoutInfo[]>([
       k.text('details', t('Garden Hall, 12 Oak Street'), { y: 0.73, width: 0.7 })
     },
   },
+  {
+    id: 'logo-badge',
+    kind: 'logo',
+    name: msg('Round badge'),
+    use: msg('A round stamp with the name across the middle.'),
+    ...LOGO,
+    colors: 'forest',
+    styles: {
+      name: { name: msg('Name'), font: SERIF, size: 0.115, weight: 800, color: 'onMain', lineHeight: 1.1 },
+      line: { name: msg('Small words'), font: SANS, size: 0.042, weight: 600, color: 'onMain', letterSpacing: 0.12 },
+    },
+    draw: (k) => {
+      k.star(0.5, 0.5, 0.86, { fill: 'main', sides: 36, inner: 0.94, round: 0.6 })
+      k.oval(0.5, 0.5, 0.72, 0.72, { fill: null, outline: { color: 'accent', width: 0.008 } })
+      k.star(0.5, 0.285, 0.13, { fill: 'accent', round: 0.25 })
+      k.text('name', t('Your name'), { y: 0.5, width: 0.64, oneLine: true })
+      k.line(0.5, 0.6, 0.2, 'accent', 0.008)
+      k.text('line', t('What you do'), { y: 0.67, width: 0.5, oneLine: true })
+    },
+  },
+  {
+    id: 'logo-letter',
+    kind: 'logo',
+    name: msg('First letter'),
+    use: msg('One big letter in a soft shape, with the name below it.'),
+    ...LOGO,
+    colors: 'sky',
+    styles: {
+      letter: { name: msg('Letter'), font: SANS, size: 0.34, weight: 900, color: 'onMain', lineHeight: 1 },
+      name: { name: msg('Name'), font: SANS, size: 0.115, weight: 800, color: 'ink', lineHeight: 1.1 },
+      line: { name: msg('Small words'), font: SANS, size: 0.045, weight: 500, color: 'main', letterSpacing: 0.08 },
+    },
+    draw: (k) => {
+      k.polygon(0.5, 0.36, 0.52, { fill: 'main', sides: 6, round: 0.35 })
+      k.oval(k.start(0.7), 0.17, 0.11, 0.11, { fill: 'accent' })
+      k.text('letter', [...t('Your name')][0], { y: 0.36, width: 0.4 })
+      k.text('name', t('Your name'), { y: 0.74, width: 0.86, oneLine: true })
+      k.text('line', t('What you do'), { y: 0.84, width: 0.8, oneLine: true })
+    },
+  },
+  {
+    id: 'logo-side',
+    kind: 'logo',
+    name: msg('Sign beside the name'),
+    use: msg('A small sign with the name next to it, for the top of a page or a website.'),
+    width: 3000,
+    height: 1200,
+    colors: 'sunny',
+    styles: {
+      name: { name: msg('Name'), font: SANS, size: 0.105, weight: 900, color: 'ink', lineHeight: 1.1 },
+      line: { name: msg('Small words'), font: SANS, size: 0.042, weight: 500, color: 'main' },
+    },
+    draw: (k) => {
+      k.oval(k.start(0.19), 0.5, 0.27, 0.27, { fill: 'main', hole: 0.55, slice: 0.75 })
+      k.oval(k.start(0.19) - 0.0725, 0.5 - 0.0725 * 2.5, 0.09, 0.09, { fill: 'accent' })
+      k.text('name', t('Your name'), { x: k.start(0.66), y: 0.42, width: 0.6, align: 'start', oneLine: true })
+      k.text('line', t('What you do'), { x: k.start(0.66), y: 0.65, width: 0.6, align: 'start', oneLine: true })
+    },
+  },
+  {
+    id: 'logo-circles',
+    kind: 'logo',
+    name: msg('Circles together'),
+    use: msg('Three circles that meet, for people who do things together.'),
+    ...LOGO,
+    colors: 'lavender',
+    styles: {
+      name: { name: msg('Name'), font: ROUND, size: 0.12, weight: 800, color: 'ink', lineHeight: 1.1 },
+      line: { name: msg('Small words'), font: ROUND, size: 0.048, weight: 500, color: 'main' },
+    },
+    draw: (k) => {
+      k.oval(0.5, 0.27, 0.32, 0.32, { fill: 'main', opacity: 0.85 })
+      k.oval(0.39, 0.45, 0.32, 0.32, { fill: 'accent', opacity: 0.85 })
+      k.oval(0.61, 0.45, 0.32, 0.32, { fill: 'ink', opacity: 0.75 })
+      k.text('name', t('Your name'), { y: 0.75, width: 0.88, oneLine: true })
+      k.text('line', t('What you do'), { y: 0.86, width: 0.8, oneLine: true })
+    },
+  },
+  {
+    id: 'logo-sun',
+    kind: 'logo',
+    name: msg('Rising sun'),
+    use: msg('A bright half sun over the name.'),
+    ...LOGO,
+    colors: 'night',
+    styles: {
+      name: { name: msg('Name'), font: SERIF, size: 0.13, weight: 700, color: 'ink', lineHeight: 1.1 },
+      line: { name: msg('Small words'), font: SANS, size: 0.044, weight: 500, color: 'main', letterSpacing: 0.14 },
+    },
+    draw: (k) => {
+      k.oval(0.5, 0.51, 0.34, 0.34, { fill: 'main', slice: 0.5, rotation: -90 })
+      for (const turn of [-72, -36, 0, 36, 72]) {
+        const a = (turn * Math.PI) / 180
+        k.rect(0.5 + Math.sin(a) * 0.255, 0.51 - Math.cos(a) * 0.255, 0.028, 0.1, { fill: 'accent', corners: 1, rotation: turn })
+      }
+      k.line(0.5, 0.56, 0.62, 'main', 0.01)
+      k.text('name', t('Your name'), { y: 0.68, width: 0.86, oneLine: true })
+      k.text('line', t('What you do'), { y: 0.8, width: 0.8, oneLine: true })
+    },
+  },
+  {
+    id: 'logo-steps',
+    kind: 'logo',
+    name: msg('Going up'),
+    use: msg('Bars that climb, for a business that grows.'),
+    ...LOGO,
+    colors: 'rose',
+    styles: {
+      name: { name: msg('Name'), font: SANS, size: 0.12, weight: 800, color: 'ink', lineHeight: 1.1 },
+      line: { name: msg('Small words'), font: SANS, size: 0.045, weight: 500, color: 'main' },
+    },
+    draw: (k) => {
+      const bars = [0.16, 0.27, 0.4]
+      bars.forEach((tall, i) => k.rect(k.start(0.36 + i * 0.14), 0.58 - tall / 2, 0.11, tall, { fill: i === 2 ? 'accent' : 'main', corners: 0.5 }))
+      k.text('name', t('Your name'), { y: 0.73, width: 0.88, oneLine: true })
+      k.text('line', t('What you do'), { y: 0.84, width: 0.8, oneLine: true })
+    },
+  },
 ])
 
 export function layoutColors(id: string): LayoutColors {
@@ -425,6 +552,7 @@ export function buildLayout(layout: LayoutPlan, chosen: string | LayoutColors = 
 
   function shape(type: ShapeType, x: number, y: number, w: number, h: number, options: ShapeOptions = {}, fill?: ShapeFill, more: Partial<ShapeLayer> = {}) {
     const geometry: ShapeGeometry = { type, corners: options.corners ?? 0, sides: options.sides ?? (type === 'star' ? 5 : 6), arrow: false }
+    for (const key of ['round', 'inner', 'slice', 'hole'] as const) if (options[key] !== undefined) geometry[key] = options[key]
     const names = layers.map((l) => l.name)
     const layer: ShapeLayer = {
       id: createId('layer'),
@@ -465,7 +593,7 @@ export function buildLayout(layout: LayoutPlan, chosen: string | LayoutColors = 
     text: (key, words, options) => {
       const styleId = styleFor(key)
       const saved = styles.find((s) => s.id === styleId)!
-      const style: TextStyle = { ...saved.style, align: options.align === 'start' ? 'auto' : 'center' }
+      const style: TextStyle = { ...saved.style, align: options.align === 'start' ? 'auto' : 'center', ...(options.bend ? { bend: options.bend } : {}) }
       const cx = (options.x ?? 0.5) * W
       const cy = options.y * H
       const boxWidth = (options.width ?? 0.8) * W
@@ -478,7 +606,7 @@ export function buildLayout(layout: LayoutPlan, chosen: string | LayoutColors = 
         box: { cx, cy, width: boxWidth, height: style.size * style.lineHeight, rotation: 0 },
         text: words,
         style,
-        wrap: true,
+        wrap: !options.bend,
         styleId,
         ...linkFor(options.linked),
       }
@@ -505,8 +633,8 @@ export function buildLayout(layout: LayoutPlan, chosen: string | LayoutColors = 
       const shaped = shareColumns(looks, columns)
       layers.push({ ...shaped, box: { ...shaped.box, cx: x * W, cy: y * H + Math.abs(shaped.box.height) / 2 } })
     },
-    photo: (x, y, w, h, options = {}) => {
-      if (photo) shape(options.round ? 'ellipse' : 'rectangle', x, y, w, h, options, photo.fill(w * W, h * W), { name: nextNumberedName(t('Photo'), layers.map((l) => l.name)), adjust: photo.adjust })
+    photo: (x, y, w, h, { round, ...options } = {}) => {
+      if (photo) shape(round ? 'ellipse' : 'rectangle', x, y, w, h, options, photo.fill(w * W, h * W), { name: nextNumberedName(t('Photo'), layers.map((l) => l.name)), adjust: photo.adjust })
     },
     thing: (x, y, w, h, effects) => {
       const canvas = photo?.thing
