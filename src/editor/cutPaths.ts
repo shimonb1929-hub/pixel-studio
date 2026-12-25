@@ -1,10 +1,12 @@
-import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping'
-import { keepPhoto, shapeArea, tidyRing } from './combine.ts'
-import { arrowHeads, arrowsOf, canFill, hasArrow, layerFrame, polygonPoints, refitHide, shapePath, type PathSink } from './objects.ts'
-import { geometryToPath, insertNode, isStraight, mapPath, nearestOnPath, pathInDesign, pointOnSegment, segmentAt, segmentCount, cornerNode, type PathNode, type ShapePath } from './path.ts'
+import polygonClipping, { type Polygon } from 'polygon-clipping'
+import { designPaths, keepPhoto, shapeArea } from './combine.ts'
+import { cleanPaths } from './curveBack.ts'
+import { arrowHeads, arrowsOf, canFill, hasArrow, isLineShape, layerFrame, outlineCap, outlineDash, outlinePlace, refitHide, shapePath, thickThinPath, type PathSink } from './objects.ts'
+import { penArea, unionAll, type PenArea } from './offset.ts'
+import { MITER_LIMIT } from './outlineStyle.ts'
+import { insertNode, isStraight, mapPath, nearestOnPath, pointOnSegment, segmentAt, segmentCount, cornerNode, splitSegment, type PathNode, type Segment, type ShapePath } from './path.ts'
 import { shapeFromPaths } from './traceLayers.ts'
 import type { Point, ShapeGeometry, ShapeLayer } from './types.ts'
-import { isWarped, warpedPaths } from './warp.ts'
 
 // Cutting and joining lines, as in Illustrator's Scissors, Knife, Join and Outline Stroke, in plain
 // words: click a line to cut it there; drag across a shape to cut it in two; join two line ends;
@@ -16,16 +18,6 @@ import { isWarped, warpedPaths } from './warp.ts'
 const STEP = 1
 
 type Pair = [number, number]
-
-// A shape's outlines in the design: its main outline first, then the holes and pieces it has.
-export function designPaths(layer: ShapeLayer): ShapePath[] {
-  const { geometry, box } = layer
-  const w = Math.max(Math.abs(box.width), 1e-6)
-  const h = Math.max(Math.abs(box.height), 1e-6)
-  const polygon = polygonPoints(geometry, w, h)
-  const own = isWarped(geometry) ? warpedPaths(geometry, w, h, polygon) : [geometryToPath(geometry, w, h, polygon), ...(geometry.parts ?? [])]
-  return own.map((path) => pathInDesign(path, box))
-}
 
 // A shape with the look of `look` (its fill, outline, effects…) made of outlines in the design. Its box
 // is turned and flipped like the look's, so a photo inside and softly hidden parts stay where they were.
@@ -195,23 +187,12 @@ export function knife(layer: ShapeLayer, a: Point, b: Point): ShapePath[][] | nu
   ]
   const area = shapeArea(layer)
   // Only where the line really crosses the shape: a line beside it cuts nothing.
-  const cut = polygonClipping.intersection(area, strokeArea([[a, b]], 0.5))
+  const cut = polygonClipping.intersection(area, rubbedOut([a, b], 0.5).area)
   if (!cut.length) return null
   const pieces = [...polygonClipping.intersection(area, side(1)), ...polygonClipping.intersection(area, side(-1))]
   if (pieces.length < 2) return null
-  return pieces.map(polygonPaths)
-}
-
-// The outlines of one area (its edge and holes) as closed paths of corner points.
-function polygonPaths(polygon: Polygon): ShapePath[] {
-  return polygon
-    .map(tidyRing)
-    .filter((ring) => ring.length >= 3)
-    .map((ring) => ({ closed: true, nodes: ring.map(cornerNode) }))
-}
-
-function multiPaths(area: MultiPolygon): ShapePath[] {
-  return area.flatMap(polygonPaths)
+  const from = designPaths(layer)
+  return pieces.map((piece) => cleanPaths([piece], from)).filter((paths) => paths.length)
 }
 
 // Joins two open lines into one at their nearest ends (pro: Join). Ends that meet become one point.
@@ -248,79 +229,22 @@ function dist(p: Point, q: Point): number {
   return Math.hypot(p.x - q.x, p.y - q.y)
 }
 
-// The area a round pen of `radius` covers when drawn along each line: round ends and round corners,
-// as outlines are drawn. Points closer than a fraction of the radius are skipped, so long lines stay quick.
-export function strokeArea(lines: Point[][], radius: number): MultiPolygon {
-  const pieces: Polygon[] = []
-  const sides = Math.max(12, Math.min(48, Math.ceil((Math.PI * 2 * radius) / 2)))
-  // Each piece of the line becomes a stadium: a rectangle with a half circle at each end. Points
-  // are kept on a fine grid, which keeps the joining of many overlapping pieces steady.
-  const grid = (v: number) => Math.round(v * 256) / 256
-  const at = (c: Point, angle: number): Pair => [grid(c.x + Math.cos(angle) * radius), grid(c.y + Math.sin(angle) * radius)]
-  const stadium = (p: Point, q: Point): Polygon => {
-    const angle = Math.atan2(q.y - p.y, q.x - p.x)
-    const half = Math.ceil(sides / 2)
-    const ring: Pair[] = []
-    for (let i = 0; i <= half; i++) ring.push(at(q, angle - Math.PI / 2 + (i / half) * Math.PI))
-    for (let i = 0; i <= half; i++) ring.push(at(p, angle + Math.PI / 2 + (i / half) * Math.PI))
-    return [ring]
-  }
-  const spacing = Math.max(0.5, radius / 2)
-  for (const line of lines) {
-    const kept: Point[] = []
-    line.forEach((p, i) => {
-      const last = kept[kept.length - 1]
-      if (!last || (i === line.length - 1 && dist(last, p) > 1e-3) || dist(last, p) >= spacing) kept.push(p)
-    })
-    if (kept.length === 1) pieces.push([Array.from({ length: sides }, (_, i) => at(kept[0], (i / sides) * Math.PI * 2))])
-    for (let i = 1; i < kept.length; i++) pieces.push(stadium(kept[i - 1], kept[i]))
-  }
-  return unionAll(pieces)
-}
-
-// Joins many areas into one, a few at a time, the way that keeps it quick and steady.
-function unionAll(pieces: (Polygon | MultiPolygon)[]): MultiPolygon {
-  if (!pieces.length) return []
-  let level = pieces
-  while (level.length > 1) {
-    const next: (Polygon | MultiPolygon)[] = []
-    for (let i = 0; i < level.length; i += 8) {
-      const [first, ...rest] = level.slice(i, i + 8)
-      next.push(rest.length ? safeUnion(first, rest) : first)
-    }
-    level = next
-  }
-  const only = level[0]
-  return typeof only[0][0][0] === 'number' ? [only as Polygon] : (only as MultiPolygon)
-}
-
-function safeUnion(first: Polygon | MultiPolygon, rest: (Polygon | MultiPolygon)[]): MultiPolygon {
-  try {
-    return polygonClipping.union(first, ...rest)
-  } catch {
-    // Rarely, edges that line up exactly trip it up; joining one at a time gets round that.
-    let result: MultiPolygon = polygonClipping.union(first)
-    for (const piece of rest) {
-      try {
-        result = polygonClipping.union(result, piece)
-      } catch {
-        // A piece that still can't be joined is left out; it's a sliver of a pen's width.
-      }
-    }
-    return result
-  }
+// The area a round pen of `radius` covers when drawn along a line of points, as the Eraser does.
+function rubbedOut(line: Point[], radius: number): PenArea {
+  const kept = simplify(line, Math.max(0.03, radius / 20)).filter((p, i, all) => i === 0 || dist(all[i - 1], p) > 1e-3)
+  return penArea([{ closed: false, nodes: kept.map(cornerNode) }], radius, { corners: 'round', ends: 'round', limit: 1 })
 }
 
 // Rubs out part of a shape where the Eraser went (a line of points, `radius` wide on each side).
 // A filled shape keeps one shape with what's left; a line breaks into the pieces left. Returns the
 // outlines of each shape left (none when it's all rubbed out), or null when the eraser missed it.
 export function eraseShape(layer: ShapeLayer, line: Point[], radius: number): ShapePath[][] | null {
-  const rubbed = strokeArea([line], radius)
+  const { area: rubbed, from } = rubbedOut(line, radius)
   if (!rubbed.length) return null
   if (canFill(layer.geometry)) {
     const area = shapeArea(layer)
     if (!polygonClipping.intersection(area, rubbed).length) return null
-    const left = multiPaths(polygonClipping.difference(area, rubbed))
+    const left = cleanPaths(polygonClipping.difference(area, rubbed), [...designPaths(layer), ...from])
     return left.length ? [left] : []
   }
   // A line: the parts of it the eraser didn't touch.
@@ -383,24 +307,122 @@ export function simplify(points: Point[], tolerance: number): Point[] {
   return points.filter((_, i) => keep[i])
 }
 
-// The outline of a shape turned into a filled shape of its own, as wide as the outline (pro:
-// Outline Stroke). Round ends and corners, as outlines are drawn. Null when it has no outline.
-export function outlineArea(layer: ShapeLayer): ShapePath[] | null {
-  const outline = layer.outline
-  if (!outline || outline.width <= 0) return null
-  let area: MultiPolygon
-  if (hasArrow(layer.geometry)) {
-    // The line stops short of its arrow heads, and the heads join it as part of the shape.
-    const w = Math.abs(layer.box.width)
-    const h = Math.abs(layer.box.height)
-    const inDesign = (points: Point[]) => points.map((p) => placeInDesign(p, layer.box))
-    const line = shapePath(layer.geometry, w, h, outline.width, new PointLines()).lines.map(inDesign)
-    const heads = arrowHeads(layer.geometry, outline, w, h, new PointLines()).lines.filter((l) => l.length > 2).map((l): Polygon => [inDesign(l).map((p): Pair => [p.x, p.y])])
-    area = polygonClipping.union(strokeArea(line, outline.width / 2), ...heads)
-  } else {
-    area = strokeArea(designPaths(layer).map((path) => pathPoints(path)), outline.width / 2)
+// A line cut into its dashes or dots, as they are drawn: `pattern` is how long each dash and each gap is.
+export function dashPieces(path: ShapePath, pattern: number[]): ShapePath[] {
+  const [dash, gap] = pattern
+  if (!(dash + gap > 0.05)) return [path]
+  const pieces: ShapePath[] = []
+  let current: PathNode[] | null = null
+  // How much of the dash (or the gap) being drawn is left.
+  let on = true
+  let left = dash
+  const start = (p: Point) => (current = [cornerNode(p)])
+  const stop = () => {
+    if (current) pieces.push({ closed: false, nodes: current })
+    current = null
   }
-  const paths = multiPaths(area)
+  if (path.nodes.length) start(path.nodes[0])
+  for (let i = 0; i < segmentCount(path); i++) {
+    let rest = segmentAt(path, i)
+    for (;;) {
+      const { long, at } = lengthAt(rest, left)
+      if (long <= left) {
+        if (current) extend(current, rest)
+        left -= long
+        break
+      }
+      const [head, tail] = splitSegment(rest, at)
+      if (current) extend(current, head)
+      rest = tail
+      on = !on
+      left = on ? dash : gap
+      if (on) start(tail.p0)
+      else stop()
+      // A dot: a dash with no length.
+      if (on && dash === 0) {
+        stop()
+        on = false
+        left = gap
+      }
+    }
+  }
+  stop()
+  return pieces
+}
+
+function extend(nodes: PathNode[], s: Segment): void {
+  nodes[nodes.length - 1].out = { ...s.p1 }
+  nodes.push({ x: s.p3.x, y: s.p3.y, in: { ...s.p2 }, out: { x: s.p3.x, y: s.p3.y }, smooth: false })
+}
+
+// How long a curve is, and where along it `distance` from its start is.
+function lengthAt(s: Segment, distance: number): { long: number; at: number } {
+  const steps = isStraight(s) ? 1 : 64
+  let long = 0
+  let at = 1
+  let last: Point = s.p0
+  for (let k = 1; k <= steps; k++) {
+    const p = pointOnSegment(s, k / steps)
+    const d = dist(last, p)
+    if (long <= distance && long + d > distance && d > 0) {
+      const share = (distance - long) / d
+      // A straight side made with handles on its ends runs slowly at them; its length goes evenly.
+      at = steps === 1 ? evenly(share) : (k - 1 + share) / steps
+    }
+    long += d
+    last = p
+  }
+  return { long, at }
+}
+
+// On a straight curve with its handles on its ends, where along it a share of its length is.
+function evenly(share: number): number {
+  let lo = 0
+  let hi = 1
+  for (let k = 0; k < 40; k++) {
+    const t = (lo + hi) / 2
+    if (t * t * (3 - 2 * t) < share) lo = t
+    else hi = t
+  }
+  return (lo + hi) / 2
+}
+
+// The outline of a shape turned into a filled shape of its own, just as it is drawn: its thickness,
+// dashes, ends and corners (pro: Outline Stroke). Null when it has no outline.
+export function outlineArea(layer: ShapeLayer): ShapePath[] | null {
+  const { outline, geometry } = layer
+  if (!outline || outline.width <= 0) return null
+  const w = Math.abs(layer.box.width)
+  const h = Math.abs(layer.box.height)
+  const inDesign = (points: Point[]) => points.map((p) => placeInDesign(p, layer.box))
+  const polygonOf = (points: Point[]): Polygon => [inDesign(points).map((p): Pair => [p.x, p.y])]
+  const arrows = hasArrow(geometry)
+  const extra: Polygon[] = []
+  // The line stops short of its arrow heads, and the heads join it as part of the shape.
+  if (arrows) for (const l of arrowHeads(geometry, outline, w, h, new PointLines()).lines) if (l.length > 2) extra.push(polygonOf(l))
+
+  const thin = thickThinPath(geometry, outline, w, h, new PointLines())
+  if (thin) {
+    const paths = cleanPaths(unionAll([...thin.lines.filter((l) => l.length > 2).map(polygonOf), ...extra]), [])
+    return paths.length ? paths : null
+  }
+
+  const line = isLineShape(geometry)
+  let own = designPaths(layer)
+  if (arrows) own = shapePath(geometry, w, h, outline.width, new PointLines()).lines.map((l) => ({ closed: false, nodes: inDesign(l).map(cornerNode) }))
+  const dash = outlineDash(outline)
+  const drawn = dash ? own.flatMap((path) => dashPieces(path, dash.pattern)) : own
+  const place = outlinePlace(geometry, outline)
+  const cap = outlineCap(outline, line)
+  const pen = penArea(drawn, place === 'middle' ? outline.width / 2 : outline.width, {
+    corners: outline.corners ?? 'round',
+    ends: cap === 'butt' ? 'flat' : cap,
+    limit: MITER_LIMIT,
+  })
+  let area = extra.length ? polygonClipping.union(pen.area, ...extra) : pen.area
+  if (place === 'inside') area = polygonClipping.intersection(area, shapeArea(layer))
+  else if (place === 'outside') area = polygonClipping.difference(area, shapeArea(layer))
+  const paths = cleanPaths(area, [...pen.from, ...own])
   return paths.length ? paths : null
 }
 
@@ -439,16 +461,14 @@ class PointLines implements PathSink {
   }
 }
 
-// The shape grown (or shrunk, when `amount` is below 0) by `amount` all round, with round corners
-// (pro: Offset Path). Null for lines, or when shrinking leaves nothing.
+// The shape grown (or shrunk, when `amount` is below 0) by `amount` all round (pro: Offset Path): round
+// parts stay round and corners stay corners. Null for lines, or when shrinking leaves nothing.
 export function grownArea(layer: ShapeLayer, amount: number): ShapePath[] | null {
   if (!canFill(layer.geometry) || Math.abs(amount) < 1e-6) return null
   const area = shapeArea(layer)
-  const edge = strokeArea(
-    designPaths(layer).map((path) => pathPoints(path)),
-    Math.abs(amount),
-  )
-  const result = amount > 0 ? polygonClipping.union(area, edge) : polygonClipping.difference(area, edge)
-  const paths = multiPaths(result)
+  const own = designPaths(layer)
+  const edge = penArea(own, Math.abs(amount), { corners: 'sharp', ends: 'round', limit: 4, tooLong: 'round' })
+  const result = amount > 0 ? polygonClipping.union(area, edge.area) : polygonClipping.difference(area, edge.area)
+  const paths = cleanPaths(result, [...edge.from, ...own])
   return paths.length ? paths : null
 }

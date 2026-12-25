@@ -794,7 +794,7 @@ function maxError(c: Cubic, pts: Point[], first: number, u: number[]): { error: 
   return { error, at }
 }
 
-function fitCubic(pts: Point[], first: number, last: number, tan1: Point, tan2: Point, tolerance: number, out: Cubic[], depth: number): void {
+export function fitCubic(pts: Point[], first: number, last: number, tan1: Point, tan2: Point, tolerance: number, out: Cubic[], depth = 0, reach = TANGENT_SPAN): void {
   const p0 = pts[first]
   const p3 = pts[last]
   if (last - first < 2) {
@@ -826,10 +826,10 @@ function fitCubic(pts: Point[], first: number, last: number, tan1: Point, tan2: 
   }
   at = Math.min(last - 1, Math.max(first + 1, at))
   // The direction at the split, judged over several points either side so pixel steps don't tilt it.
-  const span = Math.max(2, Math.min(TANGENT_SPAN, at - first, last - at))
-  const center = unit(sub(pts[at - span], pts[at + span]))
-  fitCubic(pts, first, at, tan1, center, tolerance, out, depth + 1)
-  fitCubic(pts, at, last, scale(center, -1), tan2, tolerance, out, depth + 1)
+  const span = Math.max(Math.min(2, reach), Math.min(reach, at - first, last - at))
+  const center = unit(sub(pts[Math.max(0, at - span)], pts[Math.min(pts.length - 1, at + span)]))
+  fitCubic(pts, first, at, tan1, center, tolerance, out, depth + 1, reach)
+  fitCubic(pts, at, last, scale(center, -1), tan2, tolerance, out, depth + 1, reach)
 }
 
 // How many points either side judge which way an outline is heading.

@@ -20,7 +20,7 @@ export const signSteps = (): LessonStep[] => [
   shapesAgain('shapes-star', () => t('Now a price badge. Press *Shapes* again.')),
   choose('star', () => t('Pick *Star*.'), () => t('Star'), { tool: 'shape' }),
   draw('badge', () => t('Draw a star over the corner of your sign.'), [0.68, 0.05], [0.97, 0.48]),
-  slide('points', () => t('Slide *Points* up. More points, and it’s a real sale badge.'), () => t('Points'), 1, { panel: 'settings', picked: 'badge' }),
+  slide('points', () => t('Slide *Points* up. More points, and it’s a real sale badge.'), () => t('Points'), 0.26, { panel: 'settings', picked: 'badge' }),
   color('badge', () => t('Make the badge yellow, so it stands out.'), () => t('Yellow'), '#facc15'),
   ...writeInside('badge', () => t('Press *Write inside* here too.'), () => t('Type how much people save, like 50% off.'), () => t('50% off'), slide('words-size', () => t('Slide *Size*, so the words fill the badge.'), () => t('Size'), 0.36, { within: `section${named(t('Text'))}`, panel: 'settings' })),
   shapesAgain('shapes-line', () => t('Last, show people the way. Press *Shapes* again.')),

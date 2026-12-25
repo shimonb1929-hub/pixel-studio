@@ -66,7 +66,7 @@ export function ReshapeTools({ join, onJoin, onLineIntoShape, onGrow, side }: Re
         <div onPointerUp={letGo} onKeyUp={letGo} onBlur={letGo} id={id}>
           <Slider
             label={t('Grow or shrink')}
-            help={t('Drag right to make the shape bigger all round, or left to make it thinner, keeping its corners round. It springs back to the middle when you let go.')}
+            help={t('Drag right to make the shape bigger all round, or left to make it thinner. Sharp corners stay sharp. It springs back to the middle when you let go.')}
             value={grow}
             origin={0.5}
             display={amount > 0 ? `+${amount}` : String(amount)}

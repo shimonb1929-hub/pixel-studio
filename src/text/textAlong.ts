@@ -1,5 +1,5 @@
-import { polygonPoints } from '../editor/objects.ts'
-import { geometryToPath, mapPath, pathBounds, pathInDesign } from '../editor/path.ts'
+import { designPaths } from '../editor/combine.ts'
+import { mapPath, pathBounds } from '../editor/path.ts'
 import type { ShapeLayer, TextLayer } from '../editor/types.ts'
 import { topOfPath } from './textCurve.ts'
 import { fitText } from './textLayer.ts'
@@ -8,10 +8,7 @@ import { fitText } from './textLayer.ts'
 // at its top. The shape itself stays as it is, so it can be kept (a ring of words around a
 // circle) or deleted.
 export function textAlongShape(text: TextLayer, shape: ShapeLayer): TextLayer {
-  const w = Math.abs(shape.box.width)
-  const h = Math.abs(shape.box.height)
-  const own = geometryToPath(shape.geometry, Math.max(w, 1e-6), Math.max(h, 1e-6), polygonPoints(shape.geometry, w, h))
-  const design = pathInDesign(own, shape.box)
+  const [design] = designPaths(shape)
   const b = pathBounds(design) ?? { minX: shape.box.cx, minY: shape.box.cy, maxX: shape.box.cx, maxY: shape.box.cy }
   const cx = (b.minX + b.maxX) / 2
   const cy = (b.minY + b.maxY) / 2

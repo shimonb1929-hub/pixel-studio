@@ -1,7 +1,7 @@
 import type { EditorDocument, Layer } from '../editor/types.ts'
 import { t } from '../i18n/i18n.ts'
 import { buildLayout, LAYOUTS, loadLayoutFonts } from '../layouts/layouts.ts'
-import type { LessonRun, LessonStep } from './lesson.ts'
+import { findOnScreen, type LessonRun, type LessonStep } from './lesson.ts'
 import { button, choose, color, curveCorner, dots, download, draw, effect, finishTyping, font, gradient, lookInside, move, movePoint, named, needTool, pick, pickAround, pickThePage, press, resize, rewrite, scribble, slide, snip, type } from './steps.ts'
 
 // Whole projects that end with something to print, send or play.
@@ -96,6 +96,25 @@ export const bookletSteps = (): LessonStep[] => [
 // ---------------------------------------------------------------------------------------------
 // A logo: Curve draws it, Scissors cut it
 
+// Look at every file a logo needs: open the Logo menu, choose the files, and close the window again.
+function logoFiles(say: () => string): LessonStep {
+  const logo = () => `[data-tour="settings"] ${named(t('Logo'))}`
+  const menu = '[role="menu"] [role="menuitem"]'
+  const all = pickAround('again', () => t('Drag a box around all of it.'), [0.1, 0.02], [0.9, 0.95], 1)
+  return {
+    ...lookInside('files', say, logo, () => 'dialog[open]'),
+    at: () => (findOnScreen(menu, t('Save logo files')) ? { css: menu, text: t('Save logo files') } : { css: logo() }),
+    needs: [needTool('move'), (run) => (run.host.pickedIds().length ? null : { say: all.say(), at: { page: [0.1, 0.02, 0.9, 0.95] }, show: (h) => all.show(h, run) })],
+    show: async (h) => {
+      await h.click(logo())
+      await h.clickThe(menu, t('Save logo files'))
+      await h.wait(2600)
+      const close = document.querySelector<HTMLElement>(`dialog[open] ${named(t('Close'))}`)
+      if (close) await h.press(close)
+    },
+  }
+}
+
 export const logoSteps = (): LessonStep[] => [
   press('pen', () => t('Let’s make a logo! Press *Curve*. It draws any shape, from dot to dot.')),
   dots('leaf', () => t('Click the dots in order, then dot 1 again.'), [[0.5, 0.12], [0.62, 0.36], [0.5, 0.62], [0.38, 0.36]]),
@@ -117,6 +136,7 @@ export const logoSteps = (): LessonStep[] => [
   move('name', () => t('Drag it to the middle, just under the leaf.'), [0.5, 0.8]),
   pickAround('all', () => t('Drag a box around all of it.'), [0.1, 0.02], [0.9, 0.95], 3),
   button('together', () => t('Press *Keep together*. Your logo is one thing now, sharp at any size.'), () => `[data-tour="settings"] ${named(t('Keep together'))}`, { done: (run) => !!run.doc()?.layers.some((l) => l.group) }),
+  logoFiles(() => t('Ready to use it? Press *Logo*, then *Save logo files*. Have a look, then close it.')),
 ]
 
 // ---------------------------------------------------------------------------------------------

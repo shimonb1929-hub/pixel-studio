@@ -1,13 +1,15 @@
 import { geometryToPath, mapPath, pathBounds, segmentAt, segmentCount, splitSegment, type PathNode, type Segment, type ShapePath } from './path.ts'
+import { isRounded, roundedPaths } from './rounding.ts'
 import type { Point, ShapeGeometry } from './types.ts'
 
-// Bend a shape (pro: Envelope Distort, Warp): an arch, a bulge, a wave, a flag or a twist, more
+// Bend a shape (pro: Envelope Distort, Warp): an arch, a bulge, a wave, a flag, a twist, a slant or
+// narrower at one end, more
 // or less strong. The shape itself stays as it was, so the bend can be changed or taken off any
 // time; it is applied each time the shape is drawn, and stays inside the shape's box.
 
-export type WarpKind = 'arch' | 'bulge' | 'wave' | 'flag' | 'twist'
+export type WarpKind = 'arch' | 'bulge' | 'wave' | 'flag' | 'twist' | 'slant' | 'narrow'
 
-export const WARP_KINDS: WarpKind[] = ['arch', 'bulge', 'wave', 'flag', 'twist']
+export const WARP_KINDS: WarpKind[] = ['arch', 'bulge', 'wave', 'flag', 'twist', 'slant', 'narrow']
 
 export interface Warp {
   kind: WarpKind
@@ -15,7 +17,13 @@ export interface Warp {
   amount: number
 }
 
+// Whether the shape is drawn from worked-out outlines (warpedPaths) instead of its own: bent, or with
+// round corners, a slice or a hole.
 export function isWarped(geometry: ShapeGeometry): boolean {
+  return isBent(geometry) || isRounded(geometry)
+}
+
+export function isBent(geometry: ShapeGeometry): boolean {
   return !!geometry.warp && Math.abs(geometry.warp.amount) > 0.001
 }
 
@@ -37,6 +45,10 @@ function warpPoint(warp: Warp, p: Point): Point {
     // Waves more and more toward the free end, like a flag on a pole.
     return { x: u, y: v + a * 0.25 * (u + 0.5) * Math.sin(2 * Math.PI * (u + 0.5)) }
   }
+  // Leans over like slanted letters.
+  if (warp.kind === 'slant') return { x: u - a * v, y: v }
+  // Narrower at the top (or at the bottom, below 0), like a road going away.
+  if (warp.kind === 'narrow') return { x: u * (1 + a * 0.9 * (a > 0 ? v - 0.5 : v + 0.5)), y: v }
   // Twist: turns more toward the middle.
   const r = Math.min(1, Math.hypot(u, v) / 0.7071)
   const turn = a * Math.PI * 0.6 * (1 - r) * (1 - r)
@@ -47,15 +59,18 @@ function warpPoint(warp: Warp, p: Point): Point {
 
 // Each curve cut into smaller pieces, so the bent shape follows the bend smoothly.
 const PIECES = 8
+// Straight sides stay straight here, so the points stay few.
+const STRAIGHT_KINDS: WarpKind[] = ['slant', 'narrow']
 
-function finer(path: ShapePath): ShapePath {
+function finer(path: ShapePath, piecesOf: (s: Segment) => number = () => PIECES): ShapePath {
   const count = segmentCount(path)
   if (count === 0) return path
   const pieces: Segment[] = []
   for (let i = 0; i < count; i++) {
     let rest = segmentAt(path, i)
-    for (let k = 0; k < PIECES - 1; k++) {
-      const [piece, after] = splitSegment(rest, 1 / (PIECES - k))
+    const parts = piecesOf(rest)
+    for (let k = 0; k < parts - 1; k++) {
+      const [piece, after] = splitSegment(rest, 1 / (parts - k))
       pieces.push(piece)
       rest = after
     }
@@ -73,6 +88,29 @@ function finer(path: ShapePath): ShapePath {
   return { closed: false, nodes }
 }
 
+// Outlines in a box (-0.5 to 0.5) bent, each side cut into only as many pieces as its length needs, with
+// handles that follow the bend exactly.
+export function bendOutlines(paths: ShapePath[], warp: Warp): ShapePath[] {
+  const bend = (p: Point) => warpPoint(warp, p)
+  const straight = STRAIGHT_KINDS.includes(warp.kind)
+  return paths.map((path) => {
+    const fine = straight ? path : finer(path, (s) => Math.max(1, Math.min(PIECES, Math.ceil(Math.max(Math.abs(s.p3.x - s.p0.x), Math.abs(s.p3.y - s.p0.y), Math.hypot(s.p1.x - s.p2.x, s.p1.y - s.p2.y) / 2) * PIECES))))
+    return {
+      closed: fine.closed,
+      nodes: fine.nodes.map((n) => {
+        const to = bend(n)
+        // Where a handle goes: the way the bend turns things right at its point.
+        const follow = (handle: Point) => {
+          const step = 1e-4
+          const near = bend({ x: n.x + (handle.x - n.x) * step, y: n.y + (handle.y - n.y) * step })
+          return { x: to.x + (near.x - to.x) / step, y: to.y + (near.y - to.y) / step }
+        }
+        return { x: to.x, y: to.y, in: follow(n.in), out: follow(n.out), smooth: n.smooth }
+      }),
+    }
+  })
+}
+
 // The shape's outlines bent, in its box (-0.5 to 0.5), fitted back inside the box.
 const kept = new WeakMap<ShapeGeometry, { w: number; h: number; paths: ShapePath[] }>()
 
@@ -85,12 +123,12 @@ export function warpedPaths(geometry: ShapeGeometry, w: number, h: number, polyg
 }
 
 function bendPaths(geometry: ShapeGeometry, w: number, h: number, polygon: Point[]): ShapePath[] {
-  const base = [geometryToPath(geometry, w, h, polygon), ...(geometry.parts ?? [])]
-  if (!geometry.warp || !isWarped(geometry)) return base
+  const base = roundedPaths(geometry, w, h, [geometryToPath(geometry, w, h, polygon), ...(geometry.parts ?? [])])
+  if (!geometry.warp || !isBent(geometry)) return base
   const warp = geometry.warp
   const bend = (p: Point) => warpPoint(warp, p)
   const bent = base.map((path) => {
-    const fine = finer(path)
+    const fine = STRAIGHT_KINDS.includes(warp.kind) ? path : finer(path)
     return { closed: fine.closed, nodes: fine.nodes.map((n) => ({ ...n, ...bend(n), in: bend(n.in), out: bend(n.out) })) }
   })
   let minX = Infinity
