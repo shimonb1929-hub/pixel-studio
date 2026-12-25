@@ -35,6 +35,8 @@ export interface PdfDrawing {
   groups?: string[]
   images: PdfInkImage[]
   states: { opacity: number; blend?: string }[]
+  // Smooth color fades, each a ready PDF shading (/Sh0, /Sh1…).
+  shadings?: string[]
 }
 
 export interface PdfPage {
@@ -163,8 +165,10 @@ export function buildPdf(pages: PdfPage[], title: string, date = new Date(), she
     const { image, imageBox, drawing } = page
     const xObjects: string[] = []
     let states = ''
+    let shadings = ''
     let content = ''
     if (drawing) {
+      if (drawing.shadings?.length) shadings = ` /Shading << ${drawing.shadings.map((s, i) => `/Sh${i} ${s}`).join(' ')} >>`
       drawing.images.forEach((picture, i) => {
         const object = reserve()
         let mask = ''
@@ -179,7 +183,7 @@ export function buildPdf(pages: PdfPage[], title: string, date = new Date(), she
       drawing.groups?.forEach((part, i) => {
         const object = reserve()
         // As big as any page, in the design's own measure.
-        set(object, stream('/Type /XObject /Subtype /Form /BBox [-100000 -100000 100000 100000] /Resources << >> /Group << /Type /Group /S /Transparency /I true /CS /DeviceCMYK >>', encoder.encode(part)))
+        set(object, stream(`/Type /XObject /Subtype /Form /BBox [-100000 -100000 100000 100000] /Resources <<${shadings} >> /Group << /Type /Group /S /Transparency /I true /CS /DeviceCMYK >>`, encoder.encode(part)))
         xObjects.push(`/Fm${i} ${object} 0 R`)
       })
       if (drawing.states.length) {
@@ -223,7 +227,7 @@ export function buildPdf(pages: PdfPage[], title: string, date = new Date(), she
     const pictures = xObjects.length ? `/XObject << ${xObjects.join(' ')} >>` : ''
     // See-through parts and blend modes are mixed in print inks, as a press would.
     const group = drawing ? ' /Group << /Type /Group /S /Transparency /CS /DeviceCMYK >>' : ''
-    const resources = `/Resources << ${pictures}${states}${fonts} >>${group}`
+    const resources = `/Resources << ${pictures}${states}${shadings}${fonts} >>${group}`
     if (sheets) {
       set(ref, stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${num(page.width)} ${num(h)}] ${resources}`, encoder.encode(content)))
       return ref

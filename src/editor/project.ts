@@ -503,7 +503,9 @@ function readPath(value: unknown): ShapePath {
   const nodes = value.nodes.map((node: unknown): PathNode => {
     if (!isRecord(node) || typeof node.smooth !== 'boolean') damaged()
     const { x, y } = readPoint(node)
-    return { x, y, in: readPoint(node.in), out: readPoint(node.out), smooth: node.smooth }
+    const round = node.round
+    if (round !== undefined && !isBetween(round, 0, 1)) damaged()
+    return { x, y, in: readPoint(node.in), out: readPoint(node.out), smooth: node.smooth, ...(round !== undefined ? { round } : {}) }
   })
   return { nodes, closed: value.closed }
 }
@@ -512,6 +514,12 @@ function readGeometry(value: unknown): ShapeGeometry {
   if (!isRecord(value) || !SHAPE_TYPES.includes(value.type as ShapeType)) damaged()
   if (!isBetween(value.corners, 0, 1) || !isWhole(value.sides, 3, 64) || typeof value.arrow !== 'boolean') damaged()
   const geometry: ShapeGeometry = { type: value.type as ShapeType, corners: value.corners, sides: value.sides, arrow: value.arrow }
+  for (const key of ['round', 'inner', 'slice', 'hole'] as const) {
+    const amount = value[key]
+    if (amount === undefined) continue
+    if (!isBetween(amount, 0, 1)) damaged()
+    geometry[key] = amount
+  }
   if (value.arrowStart === true) geometry.arrowStart = true
   if (value.arrowLook !== undefined) {
     if (!ARROW_LOOKS.includes(value.arrowLook as ArrowLook)) damaged()

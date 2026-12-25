@@ -191,6 +191,10 @@ export interface AppCommands {
   wordsIntoShapes: () => void
   // Shapes in between the two picked shapes, shown first.
   stepsBetween: () => void
+  buildShape: () => void
+  // Bend, give a side to or recolor everything picked, as one logo.
+  logoTool: (tool: 'bend' | 'side' | 'colors') => void
+  logoFiles: () => void
   collage: () => void
   // What is picked becomes a brush tip.
   makeBrush: () => void
@@ -261,7 +265,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       group: 'Design',
       title: t('Ready layouts…'),
       description: t('Start from a ready-made invitation, flyer or poster, made of shapes, words and colors you can change.'),
-      keywords: ['template', 'templates', 'layout', 'invitation', 'invite', 'flyer', 'poster', 'card', 'ready', 'design', 'example', 'start'],
+      keywords: ['template', 'templates', 'layout', 'invitation', 'invite', 'flyer', 'poster', 'logo', 'badge', 'card', 'ready', 'design', 'example', 'start'],
       run: c.readyLayouts,
     },
     {
@@ -982,6 +986,57 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: noLayerPicked,
       run: c.makeBrush,
+    },
+    {
+      id: 'build-shape',
+      group: 'Layers',
+      extra: true,
+      title: t('Build a shape…'),
+      description: t('Where shapes cross, they fall into pieces. Join the pieces you want into one shape, and take away the rest.'),
+      keywords: ['shape builder', 'pathfinder', 'divide', 'merge', 'pieces', 'logo', 'combine', 'boolean', 'live paint', 'build', 'join shapes', 'take away'],
+      needsDocument: true,
+      disabledReason: doc && !(organize.picked && organize.picked.length > 1) ? t('Pick two or more shapes that overlap first: hold Shift and click each one.') : undefined,
+      run: c.buildShape,
+    },
+    {
+      id: 'logo-colors',
+      group: 'Layers',
+      extra: true,
+      title: t('Change all colors…'),
+      description: t('Try colors that go together on everything picked, mix them up, or slide them all at once.'),
+      keywords: ['recolor', 'recolor artwork', 'palette', 'color scheme', 'swatch', 'harmony', 'logo', 'theme', 'color theme', 'random colors', 'shuffle colors'],
+      needsDocument: true,
+      run: () => c.logoTool('colors'),
+    },
+    {
+      id: 'logo-bend',
+      group: 'Layers',
+      extra: true,
+      title: t('Bend together…'),
+      description: t('Bends the words and shapes as one: an arch, a wave, a bulge and more.'),
+      keywords: ['envelope', 'distort', 'warp', 'arc', 'arch', 'bend', 'wave', 'flag', 'bulge', 'logo', 'words', 'make with warp'],
+      needsDocument: true,
+      run: () => c.logoTool('bend'),
+    },
+    {
+      id: 'logo-side',
+      group: 'Layers',
+      extra: true,
+      title: t('3D side…'),
+      description: t('Makes it look like a thick solid block, or gives it a long shadow.'),
+      keywords: ['3d', 'extrude', 'depth', 'block letters', 'long shadow', 'thick', 'logo', '3d text', '3d words', 'emboss'],
+      needsDocument: true,
+      run: () => c.logoTool('side'),
+    },
+    {
+      id: 'logo-files',
+      group: 'Design',
+      extra: true,
+      title: t('Logo files…'),
+      description: t('All the files shops and websites ask for, in one zip: full color, black, white, one color and small icons.'),
+      keywords: ['logo', 'logo package', 'export', 'svg', 'png', 'pdf', 'vector', 'black and white', 'one color', 'favicon', 'icon', 'asset export', 'brand', 'zip'],
+      needsDocument: true,
+      run: c.logoFiles,
     },
     {
       id: 'steps-between',

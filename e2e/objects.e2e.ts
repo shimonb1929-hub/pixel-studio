@@ -119,7 +119,7 @@ test('stars, polygons and lines with arrow heads', async ({ page }) => {
   const points = shapePanel(page).getByRole('slider', { name: 'Points' })
   await points.focus()
   await page.keyboard.press('End')
-  await expect(points).toHaveAttribute('aria-valuetext', '12')
+  await expect(points).toHaveAttribute('aria-valuetext', '60')
   expect(await undoLabel(page)).toContain('Undo change sides')
 
   await drawShape(page, size, 'Line', [40, 250], [360, 250])

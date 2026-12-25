@@ -171,14 +171,15 @@ import {
 } from './editor/layers.ts'
 import { listDesigns, loadDesign, loadMyLayout, loadVersion, saveDesign, saveMyLayout, type DesignVersion, type SavedDesign } from './editor/library.ts'
 import { startMove, type MoveSession } from './editor/move.ts'
-import { arrowsOf, canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, outlineIsPlain, polygonPoints, settleLayer } from './editor/objects.ts'
+import { arrowsOf, canFill, hitsLayer, isLineShape, layerAt, layerBounds, layerPixels, polygonPoints, settleLayer } from './editor/objects.ts'
 import { wholePhoto } from './editor/wholePhoto.ts'
 import { layerPhoto, photoWhereItWas, withPhoto } from './editor/photoFill.ts'
 import { addFade, DEFAULT_HIDE_BRUSH, FADES, type FadeSide, type HideBrush, type HideMode } from './editor/hide.ts'
 import { FadePanel } from './components/FadeOptions.tsx'
 import { fitPathToBox, geometryToPath, type ShapePath } from './editor/path.ts'
 import { freehandPath, type HandSpot } from './editor/freehand.ts'
-import { combinable, combineAreas, combinedShape, type CombineMode } from './editor/combine.ts'
+import { combinable, combinePaths, type CombineMode } from './editor/combine.ts'
+import { shapeWithPaths } from './editor/cutPaths.ts'
 import { cutDesign, eraseOnShape, growShape, joinable, joinEnds, outlineToShape, type CutResult } from './editor/cutActions.ts'
 import { gradientFrom, type Gradient } from './editor/gradient.ts'
 import { onGapFilled, type GapFill } from './editor/gapFill.ts'
@@ -215,12 +216,19 @@ import { CleanScanPanel } from './components/CleanScanPanel.tsx'
 import { useCleanScan } from './hooks/useCleanScan.ts'
 import { RepeatPanel } from './components/RepeatPanel.tsx'
 import { CollagePanel } from './components/CollagePanel.tsx'
+import { BuildPieces, BuildShapePanel } from './components/BuildShapePanel.tsx'
+import { WholeLogoPanel } from './components/WholeLogoPanel.tsx'
+import { LogoFilesDialog } from './components/LogoFilesDialog.tsx'
+import { canGoTogether } from './editor/together.ts'
+import { sanitizeFileName } from './editor/fileNames.ts'
 import { StepsPanel } from './components/StepsPanel.tsx'
 import { FindDialog } from './components/FindDialog.tsx'
 import { softTint, startingPattern, type Pattern } from './editor/pattern.ts'
 import { replaceEverywhere } from './editor/findReplace.ts'
 import { useRepeat } from './hooks/useRepeat.ts'
 import { isCollagePhoto, useCollage } from './hooks/useCollage.ts'
+import { useBuildShape } from './hooks/useBuildShape.ts'
+import { useWholeLogo, type LogoTool } from './hooks/useWholeLogo.ts'
 import { useSteps } from './hooks/useSteps.ts'
 import { stepPair } from './editor/blend.ts'
 import { useCorners } from './hooks/useCorners.ts'
@@ -240,11 +248,13 @@ import { useFontsVersion } from './hooks/useFontsVersion.ts'
 import { canBeOnEveryPage, hasPageNumbers, setOnEveryPage } from './editor/everyPage.ts'
 import { contentsText, findContents, headingsOf, updateContents } from './editor/contents.ts'
 import { canLink, linkCopies, unlink } from './editor/linked.ts'
-import { isWarped, warpedPaths, type Warp } from './editor/warp.ts'
+import { isSliced } from './editor/rounding.ts'
+import { isBent, warpedPaths, type Warp } from './editor/warp.ts'
 import { DEFAULT_PUSH, type PushSettings } from './editor/push.ts'
 import { brushShapeFrom } from './editor/brushPicture.ts'
 import { shapePreset } from './editor/brushShapes.ts'
-import { canBeShapes, placeWordShapes, traceWords, wordPictures, wordShapes } from './editor/wordShapes.ts'
+import { piecesOf, splitAll, withBuilt } from './editor/pieces.ts'
+import { canBeShapes, placeWordShapes, wordShapes } from './editor/wordShapes.ts'
 import { fillPages, runsOffPage } from './text/fillPages.ts'
 import { changeTexts, continueText, editFlowPart, storyBoxes } from './text/textFlow.ts'
 import { changeText, fitText, keepOnPage, newTextBox, textIndexAt, textLayout, textLocalPoint, textName } from './text/textLayer.ts'
@@ -256,7 +266,7 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'refill' | 'pageIdeas' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons' | 'ideas'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'refill' | 'pageIdeas' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons' | 'ideas' | 'logo'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
@@ -744,6 +754,8 @@ export default function App() {
     }
   }, [])
   const [dialog, setDialog] = useState<DialogId | null>(null)
+  // What goes into the logo files.
+  const [logoIds, setLogoIds] = useState<string[]>([])
   // The lesson going on now, if any. `go` counts them, so the same lesson can start over.
   const [lessonOn, setLesson] = useState<{ lesson: Lesson; watch: boolean; go: number; docId: string } | null>(null)
   // Opening another design, or closing this one, ends it.
@@ -903,10 +915,15 @@ export default function App() {
   const repeat = useRepeat(editor, problem)
   const steps = useSteps(editor, problem)
   const collage = useCollage(editor, problem)
+  const buildShape = useBuildShape(editor, problem)
+  const wholeLogo = useWholeLogo(editor, problem, inform)
+  // The newer things tried out right on the design, each with its own card, kept with Done and left with
+  // Cancel. Only one is open at a time.
+  const trial = [buildShape, wholeLogo].find((one) => one.pending) ?? null
   // A card at the top of the view takes the place of the hint, and of the buttons that open the panels.
   // Where there is hardly any height, the cards at the bottom reach the top too.
   const topCard = !!(straightenPhoto.panel || cleanScan.panel || corners.panel)
-  const cardOpen = topCard || (short && !!(repeat.panel || steps.panel || collage.panel))
+  const cardOpen = topCard || (short && !!(repeat.panel || steps.panel || collage.panel || trial))
   // Commands read the design through this, so they see changes made earlier in the same click.
   const current = () => editor.getDoc()
 
@@ -1140,7 +1157,7 @@ export default function App() {
       const shape = newPenShape(path, d.layers.map((l) => l.name))
       editor.change(path.closed ? t('Draw shape') : t('Draw curve'), (doc) => ({ ...insertLayerAboveActive(doc, shape), selection: null }))
     },
-    onChange: (layerId, patch, label) => editor.change(label, (d) => updateShape(d, layerId, patch)),
+    onChange: (layerId, patch, label, mergeKey) => editor.change(label, (d) => updateShape(d, layerId, patch), mergeKey ? { mergeKey } : undefined),
     preview: (path) => newPenShape(path, []),
   })
 
@@ -1148,7 +1165,7 @@ export default function App() {
   // browser and haven't been downloaded either, or while something is being tried out that only
   // becomes part of the design when it's finished.
   const tryingOut =
-    transformChanged || cropChanged || adjustChanged || pen.drawing || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending
+    transformChanged || cropChanged || adjustChanged || pen.drawing || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending || !!trial
   const unsafeToLeave =
     tryingOut || autosave.status === 'unsaved' || autosave.status === 'saving' || (autosave.status === 'failed' && editor.isDirty)
   useEffect(() => {
@@ -1210,10 +1227,10 @@ export default function App() {
     const reason = combineProblem(d, ids)
     if (reason) return problem(reason)
     const shapes = d.layers.filter((l): l is ShapeLayer => ids.includes(l.id) && l.kind === 'shape')
-    const outlines = combineAreas(shapes, mode)
+    const paths = combinePaths(shapes, mode)
     const bottom = shapes[0]
-    const shape = combinedShape(bottom, outlines, createId('layer'), nextNumberedName(t('Shape'), d.layers.map((l) => l.name)))
-    if (!shape) return problem(mode === 'overlap' ? t('These shapes don’t overlap, so nothing would be left.') : t('Nothing would be left of the shapes.'))
+    if (!paths.length) return problem(mode === 'overlap' ? t('These shapes don’t overlap, so nothing would be left.') : t('Nothing would be left of the shapes.'))
+    const shape = shapeWithPaths(bottom, paths, createId('layer'), nextNumberedName(t('Shape'), d.layers.map((l) => l.name)))
     const label = COMBINE_LABELS[mode]
     editor.change(label, (doc) => {
       const at = doc.layers.findIndex((l) => l.id === bottom.id)
@@ -1261,18 +1278,22 @@ export default function App() {
     const d = current()
     const layer = d?.layers.find((l) => l.id === layerId)
     if (layer?.kind !== 'shape') return
-    if (isWarped(layer.geometry)) {
+    // Round corners stay changeable: only a bend, a slice or a hole becomes real points.
+    if (isBent(layer.geometry) || isSliced(layer.geometry)) {
       // A bent shape keeps its bend as real points, so they can be moved one by one.
       const w = Math.max(Math.abs(layer.box.width), 1e-6)
       const h = Math.max(Math.abs(layer.box.height), 1e-6)
       const [path, ...parts] = warpedPaths(layer.geometry, w, h, polygonPoints(layer.geometry, w, h))
-      const { warp: _, ...straight } = layer.geometry
+      const { warp: _w, round: _r, slice: _s, hole: _h, ...straight } = layer.geometry
       editor.change(t('Edit points'), (doc) => updateShape(doc, layer.id, { geometry: { ...straight, type: 'path', path, ...(parts.length ? { parts } : {}) } }))
     } else if (layer.geometry.type !== 'path') {
       const w = Math.abs(layer.box.width)
       const h = Math.abs(layer.box.height)
-      const path = geometryToPath(layer.geometry, Math.max(w, 1e-6), Math.max(h, 1e-6), polygonPoints(layer.geometry, w, h))
-      editor.change(t('Edit points'), (doc) => updateShape(doc, layer.id, { geometry: { ...layer.geometry, type: 'path', path } }))
+      // Its corners stay as round as they were, and can each be changed.
+      const sharp = { ...layer.geometry, corners: 0 }
+      const round = layer.geometry.type === 'rectangle' ? layer.geometry.corners : layer.geometry.round
+      const path = geometryToPath(sharp, Math.max(w, 1e-6), Math.max(h, 1e-6), polygonPoints(layer.geometry, w, h))
+      editor.change(t('Edit points'), (doc) => updateShape(doc, layer.id, { geometry: { ...sharp, type: 'path', path, ...(round ? { round } : {}) } }))
     }
     editor.select(layer.id)
     setTool('pen')
@@ -1420,14 +1441,14 @@ export default function App() {
   }
 
   function changeGeometry(patch: Partial<ShapeGeometry>) {
-    const label = 'corners' in patch ? t('Round corners') : 'sides' in patch ? t('Change sides') : 'arrow' in patch || 'arrowLook' in patch || 'arrowSize' in patch ? t('Arrow heads') : t('Change shape')
+    const label = 'corners' in patch || 'round' in patch ? t('Round corners') : 'sides' in patch ? t('Change sides') : 'arrow' in patch || 'arrowLook' in patch || 'arrowSize' in patch ? t('Arrow heads') : t('Change shape')
     const changed = (geometry: ShapeGeometry) => {
       const next = { ...geometry, ...patch }
       // A choice put back to how it was isn't kept.
-      for (const key of ['arrowStart', 'arrowLook', 'arrowSize'] as const) if (next[key] === undefined) delete next[key]
+      for (const key of ['arrowStart', 'arrowLook', 'arrowSize', 'round', 'slice', 'hole'] as const) if (next[key] === undefined) delete next[key]
       return next
     }
-    changeShape(label, (s) => ({ geometry: changed(s.geometry) }), (d) => ({ ...d, geometry: changed(d.geometry) }), `shape-${Object.keys(patch)[0]}`)
+    changeShape(label, (s) => ({ geometry: changed(s.geometry) }), (d) => ('slice' in patch || 'hole' in patch ? d : { ...d, geometry: changed(d.geometry) }), `shape-${Object.keys(patch)[0]}`)
   }
 
   // Round corners on the picked photos, or 'circle' to cut them to circles.
@@ -2459,13 +2480,9 @@ export default function App() {
     const layer = d && activeLayer(d)
     if (!layer || layer.kind !== 'text' || !canBeShapes(layer)) return problem(t('Pick some words on your design first.'))
     inform(t('Turning the words into shapes…'))
-    const pictures = await wordPictures(layer)
-    const results = await traceWords(pictures)
+    const shapes = await wordShapes(layer)
     const now = editor.getDoc()?.layers.find((l) => l.id === layer.id)
-    if (!results || now !== layer) return
-    const words = layer.text.trim().replace(/\s+/g, ' ')
-    const name = words.length > 24 ? `${words.slice(0, 24)}…` : words
-    const shapes = wordShapes(layer, pictures, results, name)
+    if (!shapes || now !== layer) return
     if (shapes.length === 0) return problem(t('These words have no letters to turn into shapes.'))
     editor.change(t('Words into shapes'), (doc) => placeWordShapes(doc, layer.id, shapes))
     setTool('move')
@@ -2609,6 +2626,55 @@ export default function App() {
     if (ids) pickMany(ids)
   }
 
+  // Keeps what is being tried out, and picks what came of it.
+  function applyTrial() {
+    const ids = trial?.apply()
+    if (ids?.length) pickMany(ids)
+  }
+
+  // Working on everything picked as one logo.
+  function startLogo(what: LogoTool, ids = targets()) {
+    settle()
+    if (tool !== 'move') setTool('move')
+    void wholeLogo.start(what, ids)
+  }
+
+  function saveLogo(ids = targets()) {
+    settle()
+    const layers = current()?.layers.filter((l) => ids.includes(l.id) && l.visible) ?? []
+    if (!canGoTogether(layers.map((l) => ({ ...l, locked: false })))) return problem(t('Pick the shapes and words of your logo first. Photos can’t be in these files; use Download for those.'))
+    setLogoIds(layers.map((l) => l.id))
+    setDialog('logo')
+  }
+
+  // The logo tools of the bar above the design, when only shapes and words are picked.
+  function logoTools(ids: string[]) {
+    const layers = doc?.layers.filter((l) => ids.includes(l.id) && l.visible) ?? []
+    if (!canGoTogether(layers)) return undefined
+    return { bend: () => startLogo('bend', ids), side: () => startLogo('side', ids), colors: () => startLogo('colors', ids), files: () => saveLogo(ids) }
+  }
+
+  // Every piece where the picked shapes cross becomes a shape of its own.
+  function splitWhereCrossing(ids: string[]) {
+    const d = current()
+    if (!d) return
+    const reason = combineProblem(d, ids)
+    if (reason) return problem(reason)
+    const shapes = d.layers.filter((l): l is ShapeLayer => ids.includes(l.id) && l.kind === 'shape')
+    const pieces = piecesOf(shapes)
+    if (!pieces) return problem(t('These shapes cross in too many places to brush over. Pick fewer of them.'))
+    if (!pieces.some((p) => p.covers.length > 1)) return problem(t('These shapes don’t overlap. Move them over each other first.'))
+    const names = d.layers.map((l) => l.name)
+    const { doc: next, made } = withBuilt(d, ids, pieces, splitAll(pieces), () => {
+      const name = nextNumberedName(t('Shape'), names)
+      names.push(name)
+      return name
+    })
+    editor.change(t('Split where they cross'), () => next)
+    pickMany(made)
+    inform(t('Now each piece is a shape of its own. Drag one away to see.'))
+  }
+
   // Lays photos out together: the picked ones, or every photo on the page. With fewer than two, it asks
   // for some first.
   function makeCollage() {
@@ -2656,6 +2722,7 @@ export default function App() {
     if (repeat.pending) applyRepeat()
     if (steps.pending) applySteps()
     if (collage.pending) applyCollage()
+    if (trial) applyTrial()
     return true
   }
 
@@ -2667,6 +2734,7 @@ export default function App() {
     if (repeat.pending) applyRepeat()
     if (steps.pending) applySteps()
     if (collage.pending) applyCollage()
+    if (trial) applyTrial()
     if (next !== tool) {
       if (tool === 'move') {
         if (!applyTransform()) return
@@ -4569,12 +4637,13 @@ export default function App() {
       if (repeat.pending) return repeat.cancel()
       if (steps.pending) return steps.cancel()
       if (collage.pending) return collage.cancel()
+      if (trial) return trial.undo()
       editor.undo()
     },
     redo: () => {
       if (pen.drawing) return
       if (stepTyping(stepForward)) return
-      if (busyRef.current() || smart.preview || blurBackground.controls || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending) return
+      if (busyRef.current() || smart.preview || blurBackground.controls || edgeChanged || transformChanged || cropChanged || adjustChanged || straightenPhoto.pending || cleanScan.pending || corners.pending || repeat.pending || steps.pending || collage.pending || trial) return
       finishText()
       editor.redo()
     },
@@ -4813,6 +4882,7 @@ export default function App() {
       if (corners.pending) return corners.apply(), true
       if (steps.pending) return applySteps(), true
       if (collage.pending) return applyCollage(), true
+      if (trial) return applyTrial(), true
       if (edgeShown) return applyEdge(), true
       return false
     },
@@ -4825,6 +4895,7 @@ export default function App() {
       if (repeat.pending) return repeat.cancel(), true
       if (steps.pending) return steps.cancel(), true
       if (collage.pending) return collage.cancel(), true
+      if (trial) return trial.cancel(), true
       if (picked) return pickOne(''), true
       if (tool === 'crop' && cropChanged) return setCropEdit(null), true
       if (adjustChanged) return cancelAdjust(), true
@@ -5061,6 +5132,17 @@ export default function App() {
     wordsIntoShapes: () => void wordsIntoShapes(),
     makeBrush: () => makeBrush(),
     collage: makeCollage,
+    buildShape: () => {
+      settle()
+      const d = current()
+      const ids = targets()
+      const reason = d && combineProblem(d, ids)
+      if (reason) return problem(reason)
+      if (tool !== 'move') setTool('move')
+      buildShape.start(ids)
+    },
+    logoTool: (what) => startLogo(what),
+    logoFiles: () => saveLogo(),
     stepsBetween: () => {
       settle()
       const ids = targets()
@@ -5098,6 +5180,7 @@ export default function App() {
     : repeat.pending ? t('Make copies')
     : steps.pending ? t('Steps between')
     : collage.pending ? t('Photo collage')
+    : trial ? trial.label
     : null
   const undoLabel = pendingLabel ?? (textEdit?.steps?.past.length ? typingLabel : editor.undoLabel)
   const redoLabel = pendingLabel ? null : textEdit?.steps?.future.length ? typingLabel : editor.redoLabel
@@ -5113,7 +5196,7 @@ export default function App() {
   )
 
   // The quick bar shows next to what is picked with Arrange, unless something else is going on.
-  const quickPicked = doc && tool === 'move' && !doc.selection && !pressing && !textEdit && !transformEdit && !cropEdit && !contextMenu && !collage.pending ? (manyIn(doc) ?? (activeLayer(doc) ? [doc.activeLayerId] : [])) : []
+  const quickPicked = doc && tool === 'move' && !doc.selection && !pressing && !textEdit && !transformEdit && !cropEdit && !contextMenu && !collage.pending && !trial ? (manyIn(doc) ?? (activeLayer(doc) ? [doc.activeLayerId] : [])) : []
   const quickFrame = quickPicked.length && doc ? frameOf(doc.layers.filter((l) => quickPicked.includes(l.id) && l.visible)) : null
   // Around the frame that is drawn, so the bar never covers the handles of something tiny.
   const quickBounds = quickFrame ? polygonBounds(boxCorners(frameAround(quickFrame, viewport.zoom))) : null
@@ -5547,7 +5630,10 @@ export default function App() {
         rotate90: (direction) => placeAll(rotateBox90(frame, direction), direction > 0 ? t('Turn right') : t('Turn left')),
         combine: (mode) => combineShapes(picked, mode),
         combineBlocked: combineProblem(doc, picked),
+        buildShape: commands.buildShape,
+        splitCrossing: () => splitWhereCrossing(picked),
         alongShape: alongPair(doc) ? wordsAlongShape : undefined,
+        logo: logoTools(picked),
         round: roundControls(doc.layers.filter((l) => picked.includes(l.id) && l.visible)),
       }
     }
@@ -5584,6 +5670,7 @@ export default function App() {
       cropPhoto: canCropPhoto(activeNow) ? commands.cropPhoto : undefined,
       swapPhoto: canSwapPhoto(activeNow) ? commands.swapPhoto : undefined,
       round: roundControls([activeNow]),
+      logo: logoTools([activeNow.id]),
       fillPage: activeNow.kind === 'raster' && !activeNow.character ? commands.fillPage : undefined,
       putInside: activeNow.kind === 'raster' && insideTarget(doc, activeNow) ? { name: insideTarget(doc, activeNow)!.name, put: () => putInside(activeNow.id) } : undefined,
       textWrap: canWrapText(activeNow) ? textWrapControls(doc, activeNow) : undefined,
@@ -5621,7 +5708,7 @@ export default function App() {
   }
 
   const arrangeControls: ArrangeControls | null =
-    tool === 'move' && doc && !doc.selection && !collage.pending
+    tool === 'move' && doc && !doc.selection && !collage.pending && !trial
       ? {
           keepProportions,
           picked,
@@ -5984,6 +6071,7 @@ export default function App() {
           removeLast: pen.removeLast,
           setSmooth: (smooth) => pen.selectedPoint && pen.selectedPoint.smooth !== smooth && pen.toggleSmooth(),
           deletePoint: pen.deletePoint,
+          roundCorner: pen.roundCorner,
         }}
         onShapeTypeChange={(type) => setShapeDefaults((d) => ({ ...d, ready: null, geometry: { ...d.geometry, type } }))}
         drawSteady={drawSteady}
@@ -6089,7 +6177,7 @@ export default function App() {
                   editor.goToPage(index)
                 }}
                 grid={showGrid}
-                doc={smart.shown ?? repeat.shown ?? steps.shown ?? collage.shown ?? shownDoc ?? doc}
+                doc={smart.shown ?? repeat.shown ?? steps.shown ?? collage.shown ?? trial?.shown ?? shownDoc ?? doc}
                 revision={editor.revision}
                 viewport={viewport}
                 onViewportChange={setViewport}
@@ -6144,10 +6232,10 @@ export default function App() {
                 }
                 onBlocked={problem}
                 override={override}
-                box={corners.pending ? null : box}
+                box={corners.pending || trial ? null : box}
                 onFill={handleFill}
                 onCompareChange={(on) => setComparing(on && adjustChanged)}
-                arrange={corners.pending ? null : arrangeControls}
+                arrange={corners.pending || trial ? null : arrangeControls}
                 shapes={shapeDrawing}
                 pen={tool === 'pen' ? pen : null}
                 draw={tool === 'draw' ? { color: shapeDefaults.line.color, width: shapeDefaults.line.width, onDrawn: drawnLine } : null}
@@ -6202,6 +6290,9 @@ export default function App() {
               {repeat.panel && <RepeatPanel state={{ ...repeat.panel, apply: applyRepeat }} />}
               {steps.panel && <StepsPanel state={{ ...steps.panel, apply: applySteps }} />}
               {collage.panel && <CollagePanel state={{ ...collage.panel, apply: applyCollage }} />}
+              {buildShape.canvas && <BuildPieces state={buildShape.canvas} viewport={viewport} />}
+              {buildShape.panel && <BuildShapePanel state={{ ...buildShape.panel, apply: applyTrial }} />}
+              {wholeLogo.panel && <WholeLogoPanel state={{ ...wholeLogo.panel, apply: applyTrial }} />}
               {corners.dots && <CornerHandles state={corners.dots} viewport={viewport} />}
               {corners.panel && <CornersPanel state={corners.panel} />}
               {doc.layers.length === 0 && tool === 'move' && !textEdit && !lesson ? (
@@ -6471,11 +6562,11 @@ export default function App() {
                       setColorTarget('fill')
                       setGradientStop(index)
                     }}
-                    onEditPoints={editingShape && pickedShapes < 2 && !editingShape.geometry.parts && !(tool === 'pen' && editingShape.geometry.type === 'path' && !isWarped(editingShape.geometry)) ? () => editPoints(editingShape.id) : undefined}
+                    onEditPoints={editingShape && pickedShapes < 2 && !(tool === 'pen' && editingShape.geometry.type === 'path' && !isBent(editingShape.geometry)) ? () => editPoints(editingShape.id) : undefined}
                     onChoosePhoto={editingShape && pickedShapes < 2 ? () => pickFile({ into: editingShape.id }) : undefined}
                     join={doc && joinable(doc, targets()) ? (targets().length > 1 ? 'join' : 'close') : null}
                     onJoin={() => joinLineEnds(targets())}
-                    onLineIntoShape={editingShape && pickedShapes < 2 && editingShape.outline && editingShape.outline.width > 0 && outlineIsPlain(editingShape.outline) ? () => lineIntoShape(editingShape.id) : undefined}
+                    onLineIntoShape={editingShape && pickedShapes < 2 && editingShape.outline && editingShape.outline.width > 0 ? () => lineIntoShape(editingShape.id) : undefined}
                     onGrow={editingShape && pickedShapes < 2 && canFill(editingShape.geometry) ? (amount, key) => growOrShrink(editingShape.id, amount, key) : undefined}
                     photo={photoControls(editingShape)}
                   />
@@ -6815,6 +6906,19 @@ export default function App() {
           cutOut={cutOutForBatch}
           onStart={(files, recipe) => void changeManyPhotos(files, recipe)}
           onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'logo' && doc && (
+        <LogoFilesDialog
+          doc={doc}
+          ids={logoIds}
+          onProblem={problem}
+          onClose={() => setDialog(null)}
+          onDone={(zip, name) => {
+            setDialog(null)
+            downloadBlob(zip, `${sanitizeFileName(name) || 'logo'}.zip`)
+            inform(t('Your logo files are saved. They are in one zip file, usually in your Downloads folder.'))
+          }}
         />
       )}
       {dialog === 'sizes' && doc && (

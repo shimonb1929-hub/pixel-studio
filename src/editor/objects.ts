@@ -1,4 +1,4 @@
-import { isWarped, warpedPaths } from './warp.ts'
+import { isBent, isWarped, warpedPaths } from './warp.ts'
 import { drawText, textCurve, textLocalPoint, textReach, textRowHeight } from '../text/textLayer.ts'
 import { avoidSlots } from '../text/avoid.ts'
 import { tableParts } from './table.ts'
@@ -9,7 +9,7 @@ import { canvasGradient } from './gradient.ts'
 import { photoPlacement } from './photoFill.ts'
 import { patternPath, type Pattern } from './pattern.ts'
 import { thickThinOutline, thicknessAt, outlineCap, outlineIsPlain, outlineJoin, MITER_LIMIT, sharpestPoint } from './outlineStyle.ts'
-import { cornerNode, endDirection, mapPath, reversePath, segmentCount, trimForArrow, trimPathStart, tracePath, type ShapePath } from './path.ts'
+import { cornerNode, endDirection, isStraight, mapPath, reversePath, segmentAt, segmentCount, trimForArrow, trimPathStart, tracePath, type ShapePath } from './path.ts'
 import { layerVersion } from './pixelVersion.ts'
 import { drawSharp, sharpMisses } from './sharp.ts'
 import { applyAffine, boxCorners, boxMatrix, invertAffine, multiplyAffine, type Affine, type TransformBox } from './transform.ts'
@@ -72,7 +72,10 @@ export function isLineShape(geometry: ShapeGeometry): boolean {
 // Whether a shape has an inside that can be filled.
 export function canFill(geometry: ShapeGeometry): boolean {
   if (isLineShape(geometry)) return false
-  return geometry.type !== 'path' || (geometry.path?.nodes.length ?? 0) > 2
+  if (geometry.type !== 'path') return true
+  // Two points have an inside when a curve joins them, like a leaf or a half moon.
+  const nodes = geometry.path?.nodes.length ?? 0
+  return nodes > 2 || (nodes === 2 && [0, 1].some((i) => !isStraight(segmentAt(geometry.path!, i))))
 }
 
 // A pen path in a w × h shape centered on 0, 0.
@@ -87,7 +90,7 @@ export function polygonPoints(geometry: ShapeGeometry, w: number, h: number): Po
   const count = star ? n * 2 : n
   const raw = Array.from({ length: count }, (_, i) => {
     const angle = -Math.PI / 2 + (i * Math.PI * 2) / count
-    const r = star && i % 2 === 1 ? STAR_INNER : 1
+    const r = star && i % 2 === 1 ? (geometry.inner ?? STAR_INNER) : 1
     return { x: Math.cos(angle) * r, y: Math.sin(angle) * r }
   })
   return fittedPoints(raw, w, h)
@@ -102,6 +105,11 @@ function fittedPoints(points: Point[], w: number, h: number): Point[] {
   const spanX = Math.max(...xs) - minX || 1
   const spanY = Math.max(...ys) - minY || 1
   return points.map((p) => ({ x: ((p.x - minX) / spanX - 0.5) * w, y: ((p.y - minY) / spanY - 0.5) * h }))
+}
+
+// Whether any of a pen shape's points is a corner that could be rounded.
+export function hasCorners(geometry: ShapeGeometry): boolean {
+  return [geometry.path, ...(geometry.parts ?? [])].some((path) => !!path && path.nodes.some((n, i) => !n.smooth && (path.closed || (i > 0 && i < path.nodes.length - 1))))
 }
 
 export const STAR_INNER = 0.45
@@ -123,7 +131,7 @@ const DOT_RADIUS = 0.36
 
 // A shape made by joining or cutting shapes has holes where an even number of its outlines go around.
 export function fillRule(geometry: ShapeGeometry): CanvasFillRule {
-  return geometry.parts?.length ? 'evenodd' : 'nonzero'
+  return geometry.parts?.length || (geometry.type === 'ellipse' && geometry.hole) ? 'evenodd' : 'nonzero'
 }
 
 // What a shape's outline can be traced into: a canvas path, or the words of an SVG path.
@@ -134,8 +142,14 @@ export function shapePath(geometry: ShapeGeometry, w: number, h: number, outline
 export function shapePath<T extends PathSink>(geometry: ShapeGeometry, w: number, h: number, outlineWidth: number, path: T): T
 export function shapePath(geometry: ShapeGeometry, w: number, h: number, outlineWidth = 0, path: PathSink = new Path2D()): PathSink {
   if (isWarped(geometry)) {
-    // A bent shape is drawn from its outlines, bent; open lines leave out their arrow heads.
-    for (const part of warpedPaths(geometry, w, h, polygonPoints(geometry, w, h))) tracePath(path, mapPath(part, (p) => ({ x: p.x * w, y: p.y * h })))
+    // A bent or rounded shape is drawn from its worked-out outlines; bent lines leave out their arrow heads.
+    const arrows = hasArrow(geometry) && !isBent(geometry)
+    const room = arrows ? arrowRoom(outlineWidth, geometry) : 0
+    for (const part of warpedPaths(geometry, w, h, polygonPoints(geometry, w, h))) {
+      let line = mapPath(part, (p) => ({ x: p.x * w, y: p.y * h }))
+      if (arrows && geometry.arrowStart) line = trimPathStart(line, room)
+      tracePath(path, line, arrows && geometry.arrow ? trimForArrow(line, room) : 1)
+    }
     return path
   }
   if (geometry.type === 'rectangle') {
@@ -279,7 +293,7 @@ function outsideOf(path: Path2D, w: number, h: number, width: number): Path2D {
 // A line's path from its start to its end, for drawing it thicker and thinner along the way.
 export function linePath(geometry: ShapeGeometry, w: number, h: number): ShapePath | null {
   if (geometry.type === 'line') return { closed: false, nodes: [cornerNode({ x: -w / 2, y: 0 }), cornerNode({ x: w / 2, y: 0 })] }
-  if (geometry.type === 'path' && geometry.path && !geometry.path.closed && !isWarped(geometry)) return scaledPath(geometry, w, h)
+  if (geometry.type === 'path' && geometry.path && !geometry.path.closed && !isBent(geometry)) return mapPath(warpedPaths(geometry, w, h, [])[0], (p) => ({ x: p.x * w, y: p.y * h }))
   return null
 }
 

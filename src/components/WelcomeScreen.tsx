@@ -59,7 +59,7 @@ function ReadyLayouts({ onLayouts }: { onLayouts: (kind: 'all' | LayoutKind, lay
   return (
     <>
       <h2 className="mt-10 text-[15px] font-semibold tracking-tight text-ink">{t('Or start from a ready layout')}</h2>
-      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {firsts.map((layout, i) => {
           const kind = LAYOUT_KINDS[i]
           return (

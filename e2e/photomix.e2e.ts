@@ -67,7 +67,8 @@ test('cutting, erasing and joining keep a shape’s photo, faded side and bend w
   const results = await page.evaluate(async () => {
     const { kit } = window as unknown as { kit: Kit }
     const { cutDesign, eraseOnShape } = await import('/src/editor/cutActions.ts')
-    const { combineAreas, combinedShape } = await import('/src/editor/combine.ts')
+    const { combinePaths } = await import('/src/editor/combine.ts')
+    const { shapeWithPaths } = await import('/src/editor/cutPaths.ts')
     const { addFade } = await import('/src/editor/hide.ts')
     const out: Record<string, number> = {}
     const fill = { kind: 'photo', canvas: kit.blocks(), zoom: 1.3, x: 0.4, y: -0.7 }
@@ -89,7 +90,7 @@ test('cutting, erasing and joining keep a shape’s photo, faded side and bend w
       for (let y = 0; y < 300; y++) for (let x = 0; x < 280; x++) if (kit.at(before, x, y).some((v: number, i: number) => Math.abs(v - kit.at(after, x, y)[i]) > 50)) moved++
       out[`${name} rubbed`] = moved
       const small = kit.shape({ width: 10, height: 10 })
-      const joined = combinedShape(shape, combineAreas([shape, small], 'join'), 'j', 'j')
+      const joined = shapeWithPaths(shape, combinePaths([shape, small], 'join'), 'j', 'j')
       out[`${name} joined`] = kit.different(before, kit.look([joined]))
     }
     return out

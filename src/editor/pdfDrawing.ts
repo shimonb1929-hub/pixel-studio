@@ -4,7 +4,7 @@ import { drawLayer, layerArea } from './compose.ts'
 import { createCanvas, getContext2d } from './document.ts'
 import { hasEffects, type BlendMode } from './effects.ts'
 import type { Rect } from './geometry.ts'
-import { paintPage } from './gradient.ts'
+import { gradientLine, paintPage, stopAt, type Gradient } from './gradient.ts'
 import { arrowHeads, canFill, fillRule, hasArrow, isLineShape, outlineCap, outlineDash, outlineIsPlain, outlineJoin, partsOverlap, shapePath, type PathSink } from './objects.ts'
 import type { PdfDrawing, PdfInkImage } from './pdf.ts'
 import type { PdfLayout } from './pdfLayout.ts'
@@ -16,7 +16,7 @@ import type { TextBar } from '../text/textLayer.ts'
 
 // A page for print shops, drawn the way professional programs save it: shapes and letters as real
 // lines that print sharp at any size, every color in print inks (cyan, magenta, yellow, black), and
-// only what has to be a picture (photos, painting, effects, soft fades, gradients and patterns) as a
+// only what has to be a picture (photos, painting, effects, soft fades and patterns) as a
 // picture, at full print detail. Layers stay in their order, with how solid they are and how they
 // mix, so the page prints just as it looks.
 
@@ -106,22 +106,45 @@ function plainLayer(layer: Layer): boolean {
   return !layer.hide && !hasEffects(layer.effects) && (!layer.adjust || isNeutral(layer.adjust))
 }
 
-// Shapes filled with one color (or nothing) and outlined with one color are drawn as lines.
+// Solid color fades can be drawn as they are; ones with see-through parts are pictures.
+const solidGradient = (gradient: Gradient) => gradient.stops.every((s) => s.opacity >= 1)
+
+// Between two colors, this many more are worked out, so the inks fade the way the screen does.
+const FADE_STEPS = 4
+
+// A color fade over a w × h area around 0, 0, written as a PDF shading in print inks.
+export function shading(gradient: Gradient, w: number, h: number): string {
+  const ends = [...new Set([0, ...gradient.stops.map((s) => Math.max(0, Math.min(1, s.at))), 1])].sort((a, b) => a - b)
+  const places = ends.flatMap((at, i) => (i === ends.length - 1 ? [at] : Array.from({ length: FADE_STEPS }, (_, k) => at + ((ends[i + 1] - at) * k) / FADE_STEPS)))
+  const colors = places.map((at) => inks(stopAt(gradient, at).color))
+  const steps = colors.slice(1).map((to, i) => `<< /FunctionType 2 /Domain [0 1] /C0 [${colors[i]}] /C1 [${to}] /N 1 >>`)
+  const fade = `<< /FunctionType 3 /Domain [0 1] /Functions [${steps.join(' ')}] /Bounds [${places.slice(1, -1).map((p) => p.toFixed(5)).join(' ')}] /Encode [${steps.map(() => '0 1').join(' ')}] >>`
+  const { x0, y0, x1, y1 } = gradientLine(gradient.angle, w, h)
+  const where = gradient.type === 'radial' ? `/ShadingType 3 /Coords [0 0 0 0 0 ${n(Math.max(Math.hypot(w, h) / 2, 0.5))}]` : `/ShadingType 2 /Coords [${[x0, y0, x1, y1].map(n).join(' ')}]`
+  return `<< ${where} /ColorSpace /DeviceCMYK /Extend [true true] /Function ${fade} >>`
+}
+
+// Shapes filled with one color, a solid fade or nothing, and outlined with one color are drawn as lines.
 export function shapeIsLines(layer: ShapeLayer): boolean {
   if (!plainLayer(layer)) return false
   const fills = canFill(layer.geometry) && layer.fill.kind !== 'none'
-  if (fills && layer.fill.kind !== 'color') return false
+  if (fills && layer.fill.kind !== 'color' && !(layer.fill.kind === 'gradient' && solidGradient(layer.fill.gradient))) return false
   // Outlines with a gradient, changing thickness, or sitting inside or outside the edge are pictures.
   return outlineIsPlain(layer.outline)
 }
 
-export function shapeOps(layer: ShapeLayer): string {
+// `shadings` collects the color fades it uses.
+export function shapeOps(layer: ShapeLayer, shadings: string[]): string {
   const { geometry, fill, outline, box } = layer
   const w = Math.abs(box.width)
   const h = Math.abs(box.height)
   let ops = 'q\n' + matrixOps(new DOMMatrix().translate(box.cx, box.cy).rotate((box.rotation * 180) / Math.PI).scale(box.width < 0 ? -1 : 1, box.height < 0 ? -1 : 1))
   const path = shapePath(geometry, w, h, outline?.width ?? 0, new PdfPath()).d
   if (canFill(geometry) && fill.kind === 'color') ops += `${inks(fill.color)} k ${path}${fillRule(geometry) === 'evenodd' ? 'f*' : 'f'}\n`
+  if (canFill(geometry) && fill.kind === 'gradient') {
+    shadings.push(shading(fill.gradient, w, h))
+    ops += `q ${path}${fillRule(geometry) === 'evenodd' ? 'W*' : 'W'} n /Sh${shadings.length - 1} sh Q\n`
+  }
   if (outline && outline.width > 0) {
     const dash = outlineDash(outline)
     const cap = { butt: 0, round: 1, square: 2 }[outlineCap(outline, isLineShape(geometry))]
@@ -225,6 +248,7 @@ export async function pageDrawing(doc: EditorDocument, layout: PdfLayout): Promi
   const images: PdfInkImage[] = []
   const states: PdfDrawing['states'] = []
   const groups: string[] = []
+  const shadings: string[] = []
   const stateIndex = new Map<string, number>()
   // From the design (y down, in design pixels) to the page.
   let content = `q\n${matrixOps(new DOMMatrix([k, 0, 0, -k, imageBox.x - area.x * k, pageHeight - imageBox.y + area.y * k]))}${n(area.x)} ${n(area.y)} ${n(area.width)} ${n(area.height)} re W n\n`
@@ -260,12 +284,12 @@ export async function pageDrawing(doc: EditorDocument, layout: PdfLayout): Promi
       content += `/GS${index} gs\n`
     }
     let drawn: string | null = null
-    if (layer.kind === 'shape' && shapeIsLines(layer)) drawn = shapeOps(layer)
+    if (layer.kind === 'shape' && shapeIsLines(layer)) drawn = shapeOps(layer, shadings)
     else if (layer.kind === 'text' && textIsLetters(layer)) drawn = await textOps(layer)
     else if (layer.kind === 'table' && plainLayer(layer)) {
       drawn = ''
       for (const part of tableParts(layer)) {
-        const ops = part.kind === 'shape' && shapeIsLines(part) ? shapeOps(part) : part.kind === 'text' && textIsLetters(part) ? await textOps(part) : null
+        const ops = part.kind === 'shape' && shapeIsLines(part) ? shapeOps(part, shadings) : part.kind === 'text' && textIsLetters(part) ? await textOps(part) : null
         if (ops === null) {
           drawn = null
           break
@@ -285,5 +309,5 @@ export async function pageDrawing(doc: EditorDocument, layout: PdfLayout): Promi
     content += 'Q\n'
   }
   content += 'Q\n'
-  return { content, images, states, groups }
+  return { content, images, states, groups, shadings }
 }

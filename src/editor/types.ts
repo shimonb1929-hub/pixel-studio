@@ -138,6 +138,15 @@ export interface ShapeGeometry {
   type: ShapeType
   // How round a rectangle's corners are, 0 (sharp) to 1 (as round as they can be).
   corners: number
+  // How round the corners of any other shape are, 0 to 1 the same way. Missing means sharp.
+  round?: number
+  // How deep the notches between a star's points go: how far they are from the middle, 0 to 1.
+  // Missing means STAR_INNER.
+  inner?: number
+  // How much of an ellipse is there, like a pie (missing: all of it), and how big the hole in its middle
+  // is next to it, like a ring (missing: none).
+  slice?: number
+  hole?: number
   // Sides of a polygon, or points of a star.
   sides: number
   // Lines (and open pen paths) can end in an arrow head, and start with one.

@@ -1,6 +1,6 @@
 import { brushShapes, removeBrushShape, shapePreset, subscribeBrushShapes } from '../editor/brushShapes.ts'
 import type { PushMode, PushSettings } from '../editor/push.ts'
-import { Layers, X, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareRoundCorner, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, CalendarDays, QrCode, type LucideIcon, Droplet, Blend, MapPin, Brush, Focus, Cloud, File, Image, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
+import { Layers, X, Spline, CornerDownLeft, Undo2, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceBetween, BringToFront, Check, ChevronDown, ChevronLeft, ChevronRight, Circle, Contrast, Copy, Crosshair, Columns2, Combine, SquareSplitHorizontal, FlipHorizontal2, FlipVertical2, Group, Lasso, LayoutGrid, Link, LockOpen, Minus, Pentagon, Plus, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Scan, SendToBack, Square, SquareDashed, SquareMinus, SquarePlus, SquareRoundCorner, SquareSlash, Star, Trash2, ImageDown, WrapText, CircleOff, BetweenHorizontalStart, Shapes, Ungroup, Unlink, WandSparkles, Sparkles, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Table2, ChartColumnBig, CalendarDays, QrCode, type LucideIcon, Droplet, Blend, Box, FolderDown, Hexagon, Palette, MapPin, Brush, Focus, Cloud, File, Image, Equal, MoveHorizontal, MoveVertical } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -694,6 +694,12 @@ export interface ArrangeBarControls {
   makeCopies: () => void
   // Set when exactly two shapes are picked: shapes in between them.
   stepsBetween?: () => void
+  // Building a shape from the pieces of overlapping ones, and splitting them all apart.
+  buildShape?: () => void
+  splitCrossing?: () => void
+  // Set when only shapes and words are picked: bending them as one, giving them a side, changing all
+  // their colors, and saving them as logo files.
+  logo?: { bend: () => void; side: () => void; colors: () => void; files: () => void }
   // Set when one photo or drawing is picked: AI makes everything around the main thing see-through.
   removeBackground?: () => void
   cropPhoto?: () => void
@@ -1117,7 +1123,7 @@ function PhotoToolsMenu({ name, tools }: { name: string; tools: PhotoTool[] }) {
 }
 
 // Making one shape out of several: a small menu of pictures, each saying what it does.
-function CombineMenu({ blocked, onCombine }: { blocked: string | null; onCombine: (mode: CombineMode) => void }) {
+function CombineMenu({ blocked, onCombine, onBuild, onSplit }: { blocked: string | null; onCombine: (mode: CombineMode) => void; onBuild?: () => void; onSplit?: () => void }) {
   const { open, setOpen, position, setPosition, buttonRef, menuRef } = useFloatingMenu('[role="menuitem"]:not([disabled])')
   const item = 'flex flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-[11px] font-medium text-ink-2 outline-none hover:bg-subtle hover:text-ink focus-visible:bg-subtle focus-visible:text-ink disabled:pointer-events-none disabled:opacity-40'
   return (
@@ -1179,6 +1185,99 @@ function CombineMenu({ blocked, onCombine }: { blocked: string | null; onCombine
                 </Tooltip>
               ))}
             </div>
+            <div className="mt-1 flex flex-col gap-0.5 border-t border-line pt-1">
+              {[
+                { run: onBuild, label: t('Build a shape'), description: t('Brush over the pieces you want to make them one shape, and take away the rest. Best for logos.'), icon: Combine },
+                { run: onSplit, label: t('Split where they cross'), description: t('Every piece where the shapes cross becomes a shape of its own, to color or move.'), icon: SquareSplitHorizontal },
+              ].map(({ run, label, description, icon: Icon }) => (
+                <Tooltip key={label} title={label} description={description} className="flex">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!!blocked}
+                    onClick={() => {
+                      setOpen(false)
+                      setPosition(null)
+                      run?.()
+                    }}
+                    className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-[13px] font-medium text-ink outline-none hover:bg-subtle focus-visible:bg-subtle disabled:pointer-events-none disabled:opacity-40"
+                  >
+                    <Icon size={16} className="shrink-0 text-ink-2" />
+                    {label}
+                  </button>
+                </Tooltip>
+              ))}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
+
+// Everything for working on a whole logo at once.
+function LogoMenu({ logo }: { logo: NonNullable<ArrangeBarControls['logo']> }) {
+  const { open, setOpen, position, setPosition, buttonRef, menuRef } = useFloatingMenu('[role="menuitem"]')
+  const items = [
+    { run: logo.colors, label: t('Change all colors'), description: t('Try colors that go together on everything picked, mix them up, or slide them all at once.'), icon: Palette },
+    { run: logo.bend, label: t('Bend together'), description: t('Bends the words and shapes as one: an arch, a wave, a bulge and more.'), icon: Spline },
+    { run: logo.side, label: t('3D side'), description: t('Makes it look like a thick solid block, or gives it a long shadow.'), icon: Box },
+    { run: logo.files, label: t('Save logo files'), description: t('All the files shops and websites ask for, in one zip: full color, black, white, one color and small icons.'), icon: FolderDown },
+  ]
+  return (
+    <>
+      <Tooltip title={t('Logo')} description={t('Work on everything picked as one logo: change all its colors, bend it, give it a 3D side, and save every file it needs.')}>
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-label={t('Logo')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => {
+            setPosition(null)
+            setOpen(!open)
+          }}
+          className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-colors ${open ? 'bg-subtle text-ink' : 'text-ink-2 hover:bg-subtle hover:text-ink'}`}
+        >
+          <Hexagon size={15} />
+          <span className="hidden xl:inline">{t('Logo')}</span>
+          <ChevronDown size={13} />
+        </button>
+      </Tooltip>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={t('Logo')}
+            onKeyDown={(event) => {
+              const all = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+              const step = arrowStep(event.key)
+              if (step === 0 || all.length === 0) return
+              event.preventDefault()
+              event.stopPropagation()
+              all[(all.indexOf(document.activeElement as HTMLElement) + step + all.length) % all.length]?.focus()
+            }}
+            className="fixed z-40 flex w-60 flex-col gap-0.5 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-float"
+            style={menuPlace(position)}
+          >
+            {items.map(({ run, label, description, icon: Icon }) => (
+              <Tooltip key={label} title={label} description={description} className="flex">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false)
+                    setPosition(null)
+                    run()
+                  }}
+                  className="flex flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-[13px] font-medium text-ink outline-none hover:bg-subtle focus-visible:bg-subtle"
+                >
+                  <Icon size={16} className="shrink-0 text-ink-2" />
+                  {label}
+                </button>
+              </Tooltip>
+            ))}
           </div>,
           document.body,
         )}
@@ -1600,7 +1699,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
             )}
             {target.kind === 'many' && <BarButton icon={LayoutGrid} label={t("Tidy up")} title={t("Tidy up")} description={t("Put them in a neat row or column, with even gaps, lined up through their middles.")} onClick={controls.tidyUp} />}
             {target.kind === 'many' && <LineUpMenu several onLineUp={controls.lineUp} onSpread={controls.spreadOut} onMatch={controls.matchSize} />}
-            {controls.combine && <CombineMenu blocked={controls.combineBlocked ?? null} onCombine={controls.combine} />}
+            {controls.combine && <CombineMenu blocked={controls.combineBlocked ?? null} onCombine={controls.combine} onBuild={controls.buildShape} onSplit={controls.splitCrossing} />}
             {controls.alongShape && (
               <BarButton icon={Spline} label={t('Along the shape')} title={t('Along the shape')} description={t('The words follow the edge of the shape picked with them, like words around a round badge. The shape stays; delete it if you want only the words.')} onClick={controls.alongShape} />
             )}
@@ -1608,6 +1707,7 @@ function ArrangeOptions({ controls }: { controls: ArrangeBarControls }) {
           <Divider />
         </>
       )}
+      {controls.logo && <LogoMenu logo={controls.logo} />}
       <TurnMenu several={several} onFlip={controls.flip} onTurn={controls.rotate90} />
       {!several && (
         <Tooltip
@@ -1888,7 +1988,8 @@ export interface PenBarControls {
   drawing: boolean
   pointCount: number
   canClose: boolean
-  selectedPoint: { smooth: boolean } | null
+  selectedPoint: { smooth: boolean; round: number | null } | null
+  roundCorner: (round: number) => void
   finish: () => void
   close: () => void
   removeLast: () => void
@@ -1945,6 +2046,16 @@ function PenOptions({ controls }: { controls: PenBarControls }) {
     return (
       <>
         <Segmented label={t("Point")} value={controls.selectedPoint.smooth ? 'smooth' : 'sharp'} choices={POINT_KINDS} onChange={(kind) => controls.setSmooth(kind === 'smooth')} />
+        {controls.selectedPoint.round !== null && (
+          <Slider
+            className="w-44 shrink-0"
+            label={t('Round this corner')}
+            help={t('How round just this corner is. The other corners stay as they are.')}
+            value={controls.selectedPoint.round}
+            display={`${Math.round(controls.selectedPoint.round * 100)}%`}
+            onChange={(value) => controls.roundCorner(Math.round(value * 100) / 100)}
+          />
+        )}
         <Button variant="ghost" className="h-8 shrink-0 px-3 text-[13px]" onClick={controls.deletePoint} tip={{ title: t('Delete point'), shortcut: 'Delete', description: t('Take this point out. The lines on either side join up.') }}>
           <Trash2 size={15} />
           {t('Delete point')}

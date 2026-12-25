@@ -1,4 +1,4 @@
-import { shapePath } from '../editor/objects.ts'
+import { fillRule, shapePath } from '../editor/objects.ts'
 import { SvgPath } from '../editor/svgExport.ts'
 import type { ShapeGeometry } from '../editor/types.ts'
 import { WARP_KINDS, type Warp, type WarpKind } from '../editor/warp.ts'
@@ -14,6 +14,8 @@ const KINDS: Record<WarpKind | 'none', { label: string; description: string }> =
   wave: { label: msg('Wave'), description: msg('Rolls up and down like a wave.') },
   flag: { label: msg('Flag'), description: msg('Waves more and more toward the end, like a flag in the wind.') },
   twist: { label: msg('Twist'), description: msg('Turns around its middle, like a whirlpool.') },
+  slant: { label: msg('Slant'), description: msg('Leans over to one side, like slanted letters.') },
+  narrow: { label: msg('Narrow'), description: msg('Gets narrower at the top or at the bottom, like a road going far away.') },
 })
 
 // A small sample: the shape itself, bent this way.
@@ -23,7 +25,7 @@ function Sample({ geometry, warp }: { geometry: ShapeGeometry; warp: Warp | null
   const d = shapePath(sample, 30, 22, 0, new SvgPath()).d
   return (
     <svg width="36" height="28" viewBox="-18 -14 36 28" aria-hidden>
-      <path d={d} fill="currentColor" fillRule={geometry.parts?.length ? 'evenodd' : 'nonzero'} />
+      <path d={d} fill="currentColor" fillRule={fillRule(geometry)} />
     </svg>
   )
 }
@@ -40,7 +42,7 @@ export function BendEditor({ geometry, onChange }: BendEditorProps) {
   const kinds: (WarpKind | 'none')[] = ['none', ...WARP_KINDS]
   return (
     <div className="flex flex-col gap-2">
-      <Tooltip title={t('Bend shape')} description={t('Bends the shape into an arch, a bulge, a wave, a flag or a twist. It stays changeable: No bend takes it off.')} className="flex self-start">
+      <Tooltip title={t('Bend shape')} description={t('Bends the shape into an arch, a bulge, a wave, a flag or a twist, leans it over or makes one end narrower. It stays changeable: No bend takes it off.')} className="flex self-start">
         <span className="cursor-help text-[12px] font-medium text-ink-2">{t('Bend shape')}</span>
       </Tooltip>
       <div role="radiogroup" aria-label={t('Bend shape')} className="grid grid-cols-3 gap-1.5">

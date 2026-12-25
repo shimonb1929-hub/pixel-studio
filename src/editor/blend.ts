@@ -1,8 +1,9 @@
 import { hexToRgb, normalizeHex, rgbToHex } from './color.ts'
 import { createId } from './document.ts'
 import { keepTogether } from './layers.ts'
-import { polygonPoints } from './objects.ts'
-import { geometryToPath, insertNode, pointOnSegment, segmentAt, segmentCount, type PathNode, type ShapePath } from './path.ts'
+import { polygonPoints, STAR_INNER } from './objects.ts'
+import { insertNode, pointOnSegment, segmentAt, segmentCount, type PathNode, type ShapePath } from './path.ts'
+import { warpedPaths } from './warp.ts'
 import type { EditorDocument, LayerGroup, Point, ShapeFill, ShapeGeometry, ShapeLayer, ShapeOutline } from './types.ts'
 
 // Steps between two shapes (pro: Blend tool): shapes in between that slowly turn one into the
@@ -95,7 +96,7 @@ const lerpPoint = (a: Point, b: Point, t: number): Point => ({ x: lerp(a.x, b.x,
 function asPath(layer: ShapeLayer): ShapePath {
   const w = Math.max(Math.abs(layer.box.width), 1e-6)
   const h = Math.max(Math.abs(layer.box.height), 1e-6)
-  return geometryToPath(layer.geometry, w, h, polygonPoints(layer.geometry, w, h))
+  return warpedPaths(layer.geometry, w, h, polygonPoints(layer.geometry, w, h))[0]
 }
 
 // What the shape's outline is like at `t`, for every step: worked out once.
@@ -104,7 +105,9 @@ function geometryMixer(a: ShapeLayer, b: ShapeLayer): (t: number) => ShapeGeomet
   const gb = b.geometry
   const plain = (g: ShapeGeometry) => g.type !== 'path' && !g.parts && !g.warp
   if (ga.type === gb.type && plain(ga) && plain(gb)) {
-    return (t) => ({ ...ga, corners: lerp(ga.corners, gb.corners, t), sides: Math.round(lerp(ga.sides, gb.sides, t)) })
+    const part = (key: 'round' | 'inner' | 'slice' | 'hole', plainly: number, t: number) => (ga[key] === undefined && gb[key] === undefined ? {} : { [key]: lerp(ga[key] ?? plainly, gb[key] ?? plainly, t) })
+    const more = (t: number) => ({ ...part('round', 0, t), ...part('inner', STAR_INNER, t), ...part('slice', 1, t), ...part('hole', 0, t) })
+    return (t) => ({ ...ga, ...more(t), corners: lerp(ga.corners, gb.corners, t), sides: Math.round(lerp(ga.sides, gb.sides, t)) })
   }
   let pa = asPath(a)
   let pb = asPath(b)
