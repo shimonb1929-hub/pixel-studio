@@ -28,7 +28,7 @@ function LogoLook({ logo, on, width, height, label }: { logo: EditorDocument | n
       drawLayer(ctx, logo, layer)
     }
   }, [logo, width, height])
-  return <canvas ref={ref} role="img" aria-label={label} className="block rounded-lg ring-1 ring-line" style={{ width, height, background: on }} />
+  return <canvas ref={ref} role="img" aria-label={label} className="block max-w-full rounded-lg ring-1 ring-line" style={{ width, aspectRatio: `${width} / ${height}`, background: on }} />
 }
 
 interface LogoFilesDialogProps {
@@ -104,7 +104,7 @@ export function LogoFilesDialog({ doc, ids, onDone, onProblem, onClose }: LogoFi
         <p className="mb-2 text-[13px] font-medium text-ink">{t('How it looks')}</p>
         <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
           {looks.map((look) => (
-            <figure key={look.id} className="flex flex-col items-center gap-1">
+            <figure key={look.id} className="flex min-w-0 flex-col items-center gap-1">
               <LogoLook logo={look.logo} on={look.on} width={196} height={96} label={look.label} />
               <figcaption className="text-[12px] text-ink-2">{look.label}</figcaption>
             </figure>

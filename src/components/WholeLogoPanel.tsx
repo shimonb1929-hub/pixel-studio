@@ -94,7 +94,7 @@ export function WholeLogoPanel({ state }: { state: WholeLogoState }) {
       aria-label={title}
       // Arrow keys move the sliders here instead of nudging what's picked; Enter and Esc still apply or cancel.
       onKeyDown={(event) => event.key !== 'Enter' && event.key !== 'Escape' && !event.ctrlKey && !event.metaKey && event.stopPropagation()}
-      className="absolute bottom-20 end-3 [@media(max-height:500px)]:bottom-3 z-20 flex max-h-[calc(100%-5.75rem)] [@media(max-height:500px)]:max-h-[calc(100%-1.5rem)] w-[320px] max-w-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-card border border-line bg-surface/95 p-4 shadow-card backdrop-blur"
+      className="absolute bottom-20 end-3 [@media(max-height:500px)]:bottom-3 z-20 flex max-h-[calc(100%-5.75rem)] max-sm:max-h-[55%] [@media(max-height:500px)]:max-h-[calc(100%-1.5rem)] w-[320px] max-w-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto rounded-card border border-line bg-surface/95 p-4 shadow-card backdrop-blur"
     >
       <Tooltip title={title} description={description}>
         <h2 className="flex cursor-help items-center gap-1.5 text-[14px] font-semibold text-ink">
@@ -122,7 +122,7 @@ export function WholeLogoPanel({ state }: { state: WholeLogoState }) {
         </>
       )}
       {tool === 'colors' && <Colors state={state} />}
-      <div className="flex justify-end gap-2">
+      <div className="sticky -bottom-4 -mx-4 -mb-4 flex justify-end gap-2 bg-surface px-4 pb-4 pt-2">
         <Button variant="ghost" className="h-8 px-3 text-[13px]" onClick={state.cancel} tip={{ title: t('Cancel'), description: t('Leave everything as it was.'), shortcut: 'Esc' }}>
           <X size={14} />
           {t('Cancel')}
