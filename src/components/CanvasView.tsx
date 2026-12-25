@@ -5,7 +5,8 @@ import { coverRect } from '../editor/document.ts'
 import { ellipsePolygon, polygonBounds, rectFromCorners, rectPolygon, squareFromCorners, type Rect } from '../editor/geometry.ts'
 import { activeLayer, pickedWith } from '../editor/layers.ts'
 import { wordsInside } from '../editor/roomInside.ts'
-import { canFill, drawShape, hitsLayer, layerAt, photoPlacement, settleLayer } from '../editor/objects.ts'
+import { blendsIn } from '../editor/inSight.ts'
+import { canFill, drawShape, drawShapeEdge, hitsLayer, layerAt, photoPlacement, settleLayer } from '../editor/objects.ts'
 import { layerPhoto, withPhoto } from '../editor/photoFill.ts'
 import { HideStroke, type HideBrush, type HideMode } from '../editor/hide.ts'
 import { onGapFilled } from '../editor/gapFill.ts'
@@ -547,6 +548,20 @@ function drawLineGesture(ctx: CanvasRenderingContext2D, line: { kind: 'cut' | 'e
 }
 
 // A thin outline around what the pointer is over, showing what a click would pick.
+// Whether a picked shape has the same color as what's behind it, worked out once for each change.
+let hardToSee: { doc: EditorDocument; id: string; is: boolean } | null = null
+function isHardToSee(doc: EditorDocument, shape: ShapeLayer): boolean {
+  if (hardToSee?.doc !== doc || hardToSee.id !== shape.id) hardToSee = { doc, id: shape.id, is: blendsIn(doc, shape) }
+  return hardToSee.is
+}
+
+function drawEdge(ctx: CanvasRenderingContext2D, shape: ShapeLayer, viewport: Viewport, dpr: number) {
+  ctx.save()
+  ctx.setTransform(dpr * viewport.zoom, 0, 0, dpr * viewport.zoom, dpr * viewport.panX, dpr * viewport.panY)
+  drawShapeEdge(ctx, shape, 1.25 / viewport.zoom)
+  ctx.restore()
+}
+
 function drawHoverOutline(ctx: CanvasRenderingContext2D, box: TransformBox, viewport: Viewport) {
   const corners = boxCorners(box).map((p) => toScreen(p, viewport))
   ctx.beginPath()
@@ -1148,6 +1163,8 @@ export function CanvasView(props: CanvasViewProps) {
         }
       }
       const box = activeBox(p)
+      const picked = many ? undefined : activeLayer(p.doc)
+      if (box && picked?.kind === 'shape' && isHardToSee(p.doc, picked)) drawEdge(ctx, { ...picked, box }, p.viewport, dpr)
       if (box) drawBox(ctx, { kind: 'transform', value: box, edges: activeEdges(p) }, p.viewport, p.width, p.height)
     }
     const arranging = arrangeRef.current
@@ -1171,8 +1188,10 @@ export function CanvasView(props: CanvasViewProps) {
       const box = shapeDragBox(shape, draft.geometry.type === 'line', draft.outline?.width ?? 1, p.shapes.ratio)
       ctx.save()
       ctx.setTransform(dpr * p.viewport.zoom, 0, 0, dpr * p.viewport.zoom, dpr * p.viewport.panX, dpr * p.viewport.panY)
-      drawShape(ctx, p.shapes.draft(box))
+      const drawn = p.shapes.draft(box)
+      drawShape(ctx, drawn)
       ctx.restore()
+      if (blendsIn(p.doc, drawn)) drawEdge(ctx, drawn, p.viewport, dpr)
       if (shape.lined && draft.geometry.type !== 'line') drawGuides(ctx, shape.lined, p.viewport, documentPpi(p.doc))
     }
 

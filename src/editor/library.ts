@@ -1,4 +1,5 @@
 import { t } from '../i18n/i18n.ts'
+import { keepBlobs, unpackBlob, type Kept } from './blobStore.ts'
 import { createDesignId } from './document.ts'
 import { renameProject } from './project.ts'
 // "Your designs": every design is kept in the browser (IndexedDB) as you work, so closing the
@@ -40,9 +41,13 @@ export interface DesignVersion {
   thumbnail: Blob
 }
 
-interface StoredVersion extends Omit<DesignVersion, 'key'> {
+// How a summary is kept (see blobStore.ts).
+type StoredDesign = Omit<SavedDesign, 'thumbnail'> & { thumbnail: Kept }
+
+interface StoredVersion extends Omit<DesignVersion, 'key' | 'thumbnail'> {
   key?: number
-  project: Blob
+  thumbnail: Kept
+  project: Kept
   // When the stretch of work this version holds began; later saves in it replace the version.
   startedAt: number
   // Kept on purpose (before going back to another version): later saves never replace it.
@@ -117,25 +122,31 @@ function database(name = DB_NAME): Promise<IDBDatabase> {
 // Newest first.
 export async function listDesigns(name = DB_NAME): Promise<SavedDesign[]> {
   const db = await database(name)
-  const designs = await request(db.transaction(SUMMARIES).objectStore(SUMMARIES).getAll() as IDBRequest<SavedDesign[]>)
-  return designs.sort((a, b) => b.updatedAt - a.updatedAt)
+  const designs = await request(db.transaction(SUMMARIES).objectStore(SUMMARIES).getAll() as IDBRequest<StoredDesign[]>)
+  return designs.map((design) => ({ ...design, thumbnail: unpackBlob(design.thumbnail) })).sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
 // Keeps the design, and (for designs being worked on) its earlier versions (see VersionKeeping).
 export async function saveDesign(summary: SavedDesign, project: Blob, name = DB_NAME, keeping: VersionKeeping = name === DB_NAME ? 'auto' : 'none'): Promise<void> {
   try {
     const db = await database(name)
-    const tx = db.transaction(keeping === 'none' ? [SUMMARIES, PROJECTS] : [SUMMARIES, PROJECTS, VERSIONS], 'readwrite')
-    tx.objectStore(SUMMARIES).put(summary)
-    tx.objectStore(PROJECTS).put(project, summary.id)
-    if (keeping !== 'none') await keepVersion(tx.objectStore(VERSIONS), summary, project, keeping === 'keep')
-    await done(tx)
+    await keepBlobs([project, summary.thumbnail], async ([project, thumbnail]) => {
+      const tx = db.transaction(keeping === 'none' ? [SUMMARIES, PROJECTS] : [SUMMARIES, PROJECTS, VERSIONS], 'readwrite')
+      const finished = done(tx)
+      // What went wrong is told by the last step, also when an earlier one already failed.
+      finished.catch(() => {})
+      const kept: StoredDesign = { ...summary, thumbnail }
+      tx.objectStore(SUMMARIES).put(kept)
+      tx.objectStore(PROJECTS).put(project, summary.id)
+      if (keeping !== 'none') await keepVersion(tx.objectStore(VERSIONS), kept, project, keeping === 'keep')
+      await finished
+    })
   } catch (error) {
     throw describe(error)
   }
 }
 
-async function keepVersion(versions: IDBObjectStore, summary: SavedDesign, project: Blob, fixed: boolean) {
+async function keepVersion(versions: IDBObjectStore, summary: StoredDesign, project: Kept, fixed: boolean) {
   const keys = await request(versions.index(BY_DESIGN).getAllKeys(summary.id) as IDBRequest<number[]>)
   const newest = keys.length ? await request(versions.get(keys[keys.length - 1]) as IDBRequest<StoredVersion | undefined>) : undefined
   const version = { designId: summary.id, savedAt: summary.updatedAt, thumbnail: summary.thumbnail, project }
@@ -152,19 +163,19 @@ async function keepVersion(versions: IDBObjectStore, summary: SavedDesign, proje
 export async function listVersions(designId: string): Promise<DesignVersion[]> {
   const db = await database()
   const stored = await request(db.transaction(VERSIONS).objectStore(VERSIONS).index(BY_DESIGN).getAll(designId) as IDBRequest<StoredVersion[]>)
-  return stored.map(({ key, designId, savedAt, thumbnail }) => ({ key: key!, designId, savedAt, thumbnail })).sort((a, b) => b.savedAt - a.savedAt || b.key - a.key)
+  return stored.map(({ key, designId, savedAt, thumbnail }) => ({ key: key!, designId, savedAt, thumbnail: unpackBlob(thumbnail) })).sort((a, b) => b.savedAt - a.savedAt || b.key - a.key)
 }
 
 export async function loadVersion(key: number): Promise<Blob | null> {
   const db = await database()
   const stored = await request(db.transaction(VERSIONS).objectStore(VERSIONS).get(key) as IDBRequest<StoredVersion | undefined>)
-  return stored?.project ?? null
+  return unpackBlob(stored?.project) ?? null
 }
 
 export async function loadDesign(id: string, name = DB_NAME): Promise<Blob | null> {
   const db = await database(name)
-  const project = await request(db.transaction(PROJECTS).objectStore(PROJECTS).get(id) as IDBRequest<Blob | undefined>)
-  return project ?? null
+  const project = await request(db.transaction(PROJECTS).objectStore(PROJECTS).get(id) as IDBRequest<Kept | undefined>)
+  return unpackBlob(project) ?? null
 }
 
 // Gives a design another name. When it was last changed stays, so it keeps its place in the list.
@@ -195,8 +206,8 @@ export async function listStoredProjects(): Promise<Blob[]> {
   for (const name of [DB_NAME, LAYOUTS_DB]) {
     const db = await database(name)
     const tx = db.transaction([PROJECTS, VERSIONS])
-    const [current, earlier] = await Promise.all([request(tx.objectStore(PROJECTS).getAll() as IDBRequest<Blob[]>), request(tx.objectStore(VERSIONS).getAll() as IDBRequest<StoredVersion[]>)])
-    projects.push(...current, ...earlier.map((version) => version.project))
+    const [current, earlier] = await Promise.all([request(tx.objectStore(PROJECTS).getAll() as IDBRequest<Kept[]>), request(tx.objectStore(VERSIONS).getAll() as IDBRequest<StoredVersion[]>)])
+    projects.push(...[...current, ...earlier.map((version) => version.project)].map((kept) => unpackBlob(kept)))
   }
   return projects
 }

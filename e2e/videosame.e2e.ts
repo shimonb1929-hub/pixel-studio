@@ -43,6 +43,7 @@ test('cutting a clip’s scene in two changes nothing that is seen or heard', as
     // The same clip again and again, faster, in a scene that is longer than it.
     let looped = { ...whole, layers: whole.layers.map((layer: { clip?: unknown }) => (layer.clip ? withClip(layer, { again: true, speed: 1.5 }) : layer)) }
     looped = withScene(looped, allPages(looped)[0].id, { seconds: 7 })
+    const slow = { ...whole, layers: whole.layers.map((layer: { clip?: unknown }) => (layer.clip ? withClip(layer, { speed: 0.75 }) : layer)) }
     const times = [0.3, 1.2, 1.45, 1.55, 1.9, 2.4]
     const long = [0.3, 1, 1.7, 2.5, 2.7, 3.1, 4.5, 6.2]
     return {
@@ -53,6 +54,8 @@ test('cutting a clip’s scene in two changes nothing that is seen or heard', as
       scenes: allPages(cut).length,
       loud: furthest(await heard(whole), new Float32Array(48000 * 3)),
       apart: furthest(await heard(whole), await heard(cut)),
+      loopedApart: furthest(await heard(looped), await heard(cutScene(looped, 2.6))),
+      slowApart: furthest(await heard(slow), await heard(cutScene(slow, 1.3))),
       // A clip that stands still at its end has no sound left to play.
       quiet: clipSounds(cutScene(withScene(whole, allPages(whole)[0].id, { seconds: 6 }), 4)).length,
     }
@@ -64,6 +67,8 @@ test('cutting a clip’s scene in two changes nothing that is seen or heard', as
   expect(result.loopedCut).toEqual(result.looped)
   expect(result.loud).toBeGreaterThan(0.05)
   expect(result.apart).toBeLessThan(0.02)
+  expect(result.loopedApart).toBeLessThan(0.02)
+  expect(result.slowApart).toBeLessThan(0.02)
   expect(result.quiet).toBe(1)
 })
 

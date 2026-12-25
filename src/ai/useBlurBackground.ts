@@ -83,9 +83,9 @@ export function useBlurBackground({ editor, active, showing, setNotice }: Option
     if (!layer || layer.kind !== 'raster' || finding.current === layerId) return
     finding.current = layerId
     const source = layer.canvas
-    setNotice({ message: t('Finding the main thing…'), tone: 'info' })
+    setNotice({ message: t('Finding the main thing…'), tone: 'info', stays: true })
     const stop = onAiProgress((share) =>
-      setNotice({ message: t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }), tone: 'info' }),
+      setNotice({ message: share < 1 ? t('Getting the AI ready. This happens only the first time: {percent}%', { percent: Math.round(share * 100) }) : t('Finding the main thing…'), tone: 'info', stays: true }),
     )
     try {
       const found = await findMainThing(source, photoKey(layer))
