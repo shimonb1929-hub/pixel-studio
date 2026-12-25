@@ -347,6 +347,22 @@ export interface TextLayer extends LayerBase {
   avoid?: AvoidArea[]
   // Set when the words run along the edge of a shape instead of in straight lines.
   along?: TextPath
+  refill?: RefillInfo
+}
+
+// What "Fill in the words" remembers about a text or a table (see text/refill.ts).
+export interface RefillInfo {
+  // The same every time, like the name of a weekly sheet, so it waits apart from what changes.
+  keep?: true
+  // The size it was designed at, and the size it got so its words fit. Next time it starts from the
+  // designed size again. It counts only while the text still has the `fitted` size.
+  size?: number
+  fitted?: number
+  // How the headings inside a story look, for new words that come without any looks.
+  heading?: SpanStyle
+  // The sentence its sample words are made of, until the real words are put in (text/sampleWords.ts).
+  // Every box of a story has it.
+  sample?: string
 }
 
 // The same for every note of a design, apart from the id.
@@ -439,6 +455,7 @@ export interface TableLayer extends LayerBase {
   place?: 'top' | 'bottom'
   // The first column is on the right, the way Hebrew and Yiddish tables read.
   rtl: boolean
+  refill?: RefillInfo
   // While a cell is being typed in, its words are shown in the typing box, not on the table.
   // Never saved.
   hiddenCell?: { row: number; column: number }
@@ -497,6 +514,10 @@ export interface EditorDocument {
   colors?: string[]
   // The design's own text styles ("Title", "Details"): texts that use one change with it.
   textStyles?: SavedTextStyle[]
+  // Made to be filled in again and again, like a weekly sheet: the button for it shows by the pages.
+  // `pages`: long words get more pages instead of smaller letters. `filled`: it has been filled in
+  // once, so the next time is most likely a new one.
+  refill?: { pages?: true; filled?: true }
   // Set once the design has been made into a video: how long each page (scene) lasts and how it
   // changes into the next. Missing means every page gets the usual length.
   video?: VideoSettings

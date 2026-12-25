@@ -55,6 +55,9 @@ export interface AppCommands {
   downloadSvg: () => void
   // Opens Download with a less common kind of file picked.
   downloadAs: (format: 'webp' | 'gif' | 'psd') => void
+  // Fill in the words: new words into the same design, or into a new one like it.
+  fillWords: () => void
+  pageIdeas: () => void
   // Make one for each: the page made again for every line of a list.
   makeFromList: () => void
   // The same change on many photos at once, downloaded together.
@@ -433,7 +436,7 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       id: 'booklet',
       group: 'Design',
       extra: true,
-      title: t('Make a booklet…'),
+      title: t('Print a folded booklet…'),
       description: t('Print your pages as a little book: two on each side of the paper, in the right order for folding in the middle. It can open from the right for Hebrew and Yiddish.'),
       keywords: ['booklet', 'book', 'fold', 'bencher', 'program', 'pamphlet', 'zine', 'staple', 'saddle stitch', 'kuntres', 'imposition', 'both sides', 'duplex'],
       needsDocument: true,
@@ -573,6 +576,23 @@ export function buildActions({ doc, undoLabel, redoLabel, organize, view }: Acti
       needsDocument: true,
       disabledReason: noLayerPicked,
       run: c.addLink,
+    },
+    {
+      id: 'page-ideas',
+      group: 'Pages',
+      title: t('Booklet or sheet…'),
+      description: t('Pick how the pages are arranged, one by one or side by side like an open book, and make it your own. Next week, only put in the new words.'),
+      keywords: ['booklet', 'sheet', 'layout', 'layout ideas', 'page layout', 'double page', 'spread', 'columns', 'newsletter', 'newspaper', 'magazine', 'bulletin', 'weekly', 'kuntres', 'both sides', 'long text', 'text boxes', 'master page', 'template'],
+      run: c.pageIdeas,
+    },
+    {
+      id: 'fill-words',
+      group: 'Pages',
+      title: t('Fill in the words…'),
+      description: t('All the words of your design in one list. Paste this week’s words over last week’s, and get a new sheet or booklet with the same design.'),
+      keywords: ['weekly', 'every week', 'refill', 'again', 'booklet', 'sheet', 'newsletter', 'bulletin', 'parsha', 'template', 'content', 'replace text', 'new issue', 'copyfit', 'fit text', 'form'],
+      needsDocument: true,
+      run: c.fillWords,
     },
     {
       id: 'make-from-list',

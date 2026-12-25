@@ -47,10 +47,12 @@ interface YourDesignsProps {
   // When the list was read, for "Edited 5 minutes ago".
   now: number
   onOpen: (design: SavedDesign) => Promise<void>
+  // Opens it to make the next one from it, with new words.
+  onNext: (design: SavedDesign) => Promise<void>
   onChanged: () => void
 }
 
-export function YourDesigns({ designs, now, onOpen, onChanged }: YourDesignsProps) {
+export function YourDesigns({ designs, now, onOpen, onNext, onChanged }: YourDesignsProps) {
   const [opening, setOpening] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<SavedDesign | null>(null)
   const [showAll, setShowAll] = useState(false)
@@ -73,6 +75,14 @@ export function YourDesigns({ designs, now, onOpen, onChanged }: YourDesignsProp
 
   const choices = (design: SavedDesign): Action[][] => [
     [
+      {
+        id: 'next-kept',
+        group: 'Design',
+        title: t('Make the next one…'),
+        description: t('A new design just like it with new words, like next week’s sheet. This one stays as it is.'),
+        keywords: [],
+        run: () => void open(design, onNext),
+      },
       {
         id: 'rename-kept',
         group: 'Design',
@@ -101,11 +111,11 @@ export function YourDesigns({ designs, now, onOpen, onChanged }: YourDesignsProp
     [{ id: 'delete-kept', group: 'Design', title: t('Delete…'), description: t("Remove this design from this browser. You'll be asked first."), keywords: [], run: () => setDeleting(design) }],
   ]
 
-  async function open(design: SavedDesign) {
+  async function open(design: SavedDesign, how = onOpen) {
     if (opening) return
     setOpening(design.id)
     try {
-      await onOpen(design)
+      await how(design)
     } finally {
       setOpening(null)
     }
@@ -168,7 +178,7 @@ export function YourDesigns({ designs, now, onOpen, onChanged }: YourDesignsProp
                 </span>
               </button>
             </Tooltip>
-            <Tooltip side="top" title={t('More')} description={t('Rename it, make a copy, or save it to your computer.')} className="absolute end-11 top-2">
+            <Tooltip side="top" title={t('More')} description={t('Make the next one like it, rename it, make a copy, or save it to your computer.')} className="absolute end-11 top-2">
               <button
                 type="button"
                 aria-label={t('More for {name}', { name: design.name })}

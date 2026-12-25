@@ -299,6 +299,12 @@ export const PRO_NAMES: Record<string, string> = {
   'Your panels': 'Workspace, Window menu',
   // Many at once
   'Make one for each': 'Data Merge',
+  'Booklet or sheet': 'Parent pages, Text frames, Layout templates',
+  'Double pages': 'Facing pages, Spreads',
+  'Fill in the words': 'Placeholder text, Content replacement',
+  'Fit the letters': 'Copyfitting',
+  'Fit the pages': 'Smart Text Reflow, Autoflow',
+  'Make the next one…': 'New from template',
   'Change many photos at once': 'Batch, Actions, Image Processor',
   'Moving picture': 'Animated GIF',
   'Each page shows for': 'Frame delay',
