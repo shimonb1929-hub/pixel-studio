@@ -70,14 +70,16 @@ export function useWholeLogo(editor: Editor, onProblem: (message: string) => voi
     if (!base) return
     const layers = base.layers.filter((l) => ids.includes(l.id) && l.visible)
     if (tool === 'colors') {
-      const colors = colorsOf(layers)
+      const open = layers.filter((l) => !l.locked)
+      const colors = colorsOf(open)
       if (!colors.length) return onProblem(t('Pick some shapes or words first.'))
-      setSession({ tool, base, ready: base, ids, warp: { kind: 'arch', amount: 0.5 }, side: { depth: 0, angle: 45, color: '#000000' }, most: 1, colors, change: NO_COLOR_CHANGE })
+      setSession({ tool, base, ready: base, ids: open.map((l) => l.id), warp: { kind: 'arch', amount: 0.5 }, side: { depth: 0, angle: 45, color: '#000000' }, most: 1, colors, change: NO_COLOR_CHANGE })
       return
     }
     if (!canGoTogether(layers)) return onProblem(layers.some((l) => l.locked) ? t('Something picked is locked. Unlock it first.') : t('Pick some shapes or words first.'))
-    if (layers.some((l) => l.kind === 'text')) onInfo(t('Turning the words into shapes…'))
-    const ready = await wordsReady(base, layers.map((l) => l.id))
+    // Said only when it takes a while, as when a font has to be fetched.
+    const slow = setTimeout(() => onInfo(t('Turning the words into shapes…')), 900)
+    const ready = await wordsReady(base, layers.map((l) => l.id)).finally(() => clearTimeout(slow))
     if (turn !== asked.current || editor.getDoc() !== base) return
     if (!ready) return onProblem(t('These words have no letters to turn into shapes.'))
     const frame = frameOf(ready.doc.layers.filter((l) => ready.ids.includes(l.id)))

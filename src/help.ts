@@ -30,6 +30,14 @@ export const GOALS: Goal[] = [
     keywords: ['video', 'animation', 'animate', 'movie', 'film', 'clip', 'mp4', 'transition', 'slideshow', 'reel', 'motion', 'animaker'],
   },
   {
+    id: 'logo',
+    goal: msg('Make a logo'),
+    how: msg('Put words and shapes on the page and pick them all with Arrange. Build a shape joins the pieces you want and takes away the rest. The Logo button bends it all together, gives it a 3D side, changes all its colors, and saves every file a shop or website asks for.'),
+    action: 'logo-files',
+    pro: 'Illustrator, Vector logo, Logo package',
+    keywords: ['logo', 'brand', 'emblem', 'badge', 'illustrator', 'sign', 'business card', 'letterhead', 'favicon', 'mark', 'symbol'],
+  },
+  {
     id: 'table',
     goal: msg('Make a price list, a menu or a timetable'),
     how: msg('Choose Text, then Table, and type; Tab goes to the next cell. While typing in a cell, the Table panel can color it, join it with its neighbor or move its row and column. Pull the line between two columns to make one wider.'),

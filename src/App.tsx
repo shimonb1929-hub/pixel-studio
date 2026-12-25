@@ -211,6 +211,10 @@ import { useCleanScan } from './hooks/useCleanScan.ts'
 import { RepeatPanel } from './components/RepeatPanel.tsx'
 import { CollagePanel } from './components/CollagePanel.tsx'
 import { BuildPieces, BuildShapePanel } from './components/BuildShapePanel.tsx'
+import { WholeLogoPanel } from './components/WholeLogoPanel.tsx'
+import { LogoFilesDialog } from './components/LogoFilesDialog.tsx'
+import { canGoTogether } from './editor/together.ts'
+import { sanitizeFileName } from './editor/fileNames.ts'
 import { StepsPanel } from './components/StepsPanel.tsx'
 import { FindDialog } from './components/FindDialog.tsx'
 import { softTint, startingPattern, type Pattern } from './editor/pattern.ts'
@@ -218,6 +222,7 @@ import { replaceEverywhere } from './editor/findReplace.ts'
 import { useRepeat } from './hooks/useRepeat.ts'
 import { isCollagePhoto, useCollage } from './hooks/useCollage.ts'
 import { useBuildShape } from './hooks/useBuildShape.ts'
+import { useWholeLogo, type LogoTool } from './hooks/useWholeLogo.ts'
 import { useSteps } from './hooks/useSteps.ts'
 import { stepPair } from './editor/blend.ts'
 import { useCorners } from './hooks/useCorners.ts'
@@ -255,7 +260,7 @@ import { TOOLS } from './tools.ts'
 import { useTurnIntoShapes } from './hooks/useTurnIntoShapes.tsx'
 import { isRtl, live, msg, t, useLanguage } from './i18n/i18n.ts'
 
-type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons' | 'ideas'
+type DialogId = 'new' | 'export' | 'search' | 'help' | 'discard' | 'resize' | 'rename' | 'layout' | 'sizes' | 'layouts' | 'install' | 'find' | 'versions' | 'fromList' | 'batch' | 'link' | 'show' | 'chart' | 'code' | 'calendar' | 'lessons' | 'ideas' | 'logo'
 
 // Room left around a fitted design for the floating hint and zoom controls.
 const FIT_PADDING = 64
@@ -731,6 +736,8 @@ export default function App() {
     }
   }, [])
   const [dialog, setDialog] = useState<DialogId | null>(null)
+  // What goes into the logo files.
+  const [logoIds, setLogoIds] = useState<string[]>([])
   // The lesson going on now, if any. `go` counts them, so the same lesson can start over.
   const [lessonOn, setLesson] = useState<{ lesson: Lesson; watch: boolean; go: number; docId: string } | null>(null)
   // Opening another design, or closing this one, ends it.
@@ -891,9 +898,10 @@ export default function App() {
   const steps = useSteps(editor, problem)
   const collage = useCollage(editor, problem)
   const buildShape = useBuildShape(editor, problem)
+  const wholeLogo = useWholeLogo(editor, problem, inform)
   // The newer things tried out right on the design, each with its own card, kept with Done and left with
   // Cancel. Only one is open at a time.
-  const trial = [buildShape].find((one) => one.pending) ?? null
+  const trial = [buildShape, wholeLogo].find((one) => one.pending) ?? null
   // A card at the top of the view takes the place of the hint, and of the buttons that open the panels.
   // Where there is hardly any height, the cards at the bottom reach the top too.
   const topCard = !!(straightenPhoto.panel || cleanScan.panel || corners.panel)
@@ -2587,6 +2595,28 @@ export default function App() {
   function applyTrial() {
     const ids = trial?.apply()
     if (ids?.length) pickMany(ids)
+  }
+
+  // Working on everything picked as one logo.
+  function startLogo(what: LogoTool, ids = targets()) {
+    settle()
+    if (tool !== 'move') setTool('move')
+    void wholeLogo.start(what, ids)
+  }
+
+  function saveLogo(ids = targets()) {
+    settle()
+    const layers = current()?.layers.filter((l) => ids.includes(l.id) && l.visible) ?? []
+    if (!canGoTogether(layers.map((l) => ({ ...l, locked: false })))) return problem(t('Pick the shapes and words of your logo first. Photos can’t be in these files; use Download for those.'))
+    setLogoIds(layers.map((l) => l.id))
+    setDialog('logo')
+  }
+
+  // The logo tools of the bar above the design, when only shapes and words are picked.
+  function logoTools(ids: string[]) {
+    const layers = doc?.layers.filter((l) => ids.includes(l.id) && l.visible) ?? []
+    if (!canGoTogether(layers)) return undefined
+    return { bend: () => startLogo('bend', ids), side: () => startLogo('side', ids), colors: () => startLogo('colors', ids), files: () => saveLogo(ids) }
   }
 
   // Every piece where the picked shapes cross becomes a shape of its own.
@@ -4974,6 +5004,8 @@ export default function App() {
       if (tool !== 'move') setTool('move')
       buildShape.start(ids)
     },
+    logoTool: (what) => startLogo(what),
+    logoFiles: () => saveLogo(),
     stepsBetween: () => {
       settle()
       const ids = targets()
@@ -5464,6 +5496,7 @@ export default function App() {
         buildShape: commands.buildShape,
         splitCrossing: () => splitWhereCrossing(picked),
         alongShape: alongPair(doc) ? wordsAlongShape : undefined,
+        logo: logoTools(picked),
         round: roundControls(doc.layers.filter((l) => picked.includes(l.id) && l.visible)),
       }
     }
@@ -5500,6 +5533,7 @@ export default function App() {
       cropPhoto: canCropPhoto(activeNow) ? commands.cropPhoto : undefined,
       swapPhoto: canSwapPhoto(activeNow) ? commands.swapPhoto : undefined,
       round: roundControls([activeNow]),
+      logo: logoTools([activeNow.id]),
       fillPage: activeNow.kind === 'raster' && !activeNow.character ? commands.fillPage : undefined,
       putInside: activeNow.kind === 'raster' && insideTarget(doc, activeNow) ? { name: insideTarget(doc, activeNow)!.name, put: () => putInside(activeNow.id) } : undefined,
       textWrap: canWrapText(activeNow) ? textWrapControls(doc, activeNow) : undefined,
@@ -6121,6 +6155,7 @@ export default function App() {
               {collage.panel && <CollagePanel state={{ ...collage.panel, apply: applyCollage }} />}
               {buildShape.canvas && <BuildPieces state={buildShape.canvas} viewport={viewport} />}
               {buildShape.panel && <BuildShapePanel state={{ ...buildShape.panel, apply: applyTrial }} />}
+              {wholeLogo.panel && <WholeLogoPanel state={{ ...wholeLogo.panel, apply: applyTrial }} />}
               {corners.dots && <CornerHandles state={corners.dots} viewport={viewport} />}
               {corners.panel && <CornersPanel state={corners.panel} />}
               {doc.layers.length === 0 && tool === 'move' && !textEdit && !lesson ? (
@@ -6732,6 +6767,19 @@ export default function App() {
           cutOut={cutOutForBatch}
           onStart={(files, recipe) => void changeManyPhotos(files, recipe)}
           onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'logo' && doc && (
+        <LogoFilesDialog
+          doc={doc}
+          ids={logoIds}
+          onProblem={problem}
+          onClose={() => setDialog(null)}
+          onDone={(zip, name) => {
+            setDialog(null)
+            downloadBlob(zip, `${sanitizeFileName(name) || 'logo'}.zip`)
+            inform(t('Your logo files are saved. They are in one zip file, usually in your Downloads folder.'))
+          }}
         />
       )}
       {dialog === 'sizes' && doc && (
